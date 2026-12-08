@@ -1,5 +1,6 @@
 using Wheelhouse.Core.Formats;
 using Wheelhouse.Core.Tags;
+using Wheelhouse.IPod.ArtworkDb;
 using Wheelhouse.IPod.Device;
 using Wheelhouse.IPod.ITunesDb;
 
@@ -45,7 +46,9 @@ public static class IpodTestAlbum
 
         var now = DateTimeOffset.UtcNow;
         var add = songs.Select(s => IpodTrackMapper.ToIpodSong(s, now)).ToList();
-        log($"Adding \"{album}\": {add.Count} song(s), {add.Sum(a => (long)a.Track.SizeBytes) / 1048576.0:0.0} MB.");
+        var withCover = add.Count(a => a.Cover is not null);
+        log($"Adding \"{album}\": {add.Count} song(s), {add.Sum(a => (long)a.Track.SizeBytes) / 1048576.0:0.0} MB, "
+            + (withCover == 0 ? "no cover." : $"{withCover} with a cover."));
         return Save(device, before.Tracks.Count, [], add, confirm, log, backupRoot, usbSerials, pathStart,
             after => after.Tracks.Count(t => string.Equals(t.Album, album, StringComparison.OrdinalIgnoreCase)) == add.Count);
     }
@@ -63,6 +66,27 @@ public static class IpodTestAlbum
         log($"Removing \"{album}\": {ids.Count} song(s).");
         return Save(device, before.Tracks.Count, ids, [], confirm, log, backupRoot, usbSerials, null,
             after => after.Tracks.All(t => !string.Equals(t.Album, album, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>Every song that should have a cover points at a cover entry whose pictures all read back. Null = fine.</summary>
+    public static string? CheckCovers(string ipodRoot, byte[] database, IReadOnlyList<AddedIpodTrack> covered)
+    {
+        if (covered.Count == 0) return null;
+        var artworkDir = Path.Combine(ipodRoot, "iPod_Control", "Artwork");
+        var artworkDb = Path.Combine(artworkDir, "ArtworkDB");
+        if (!File.Exists(artworkDb)) return "there's no ArtworkDB on the iPod.";
+        var images = ArtworkDbDocument.Parse(File.ReadAllBytes(artworkDb)).Images.ToDictionary(i => i.ImageId);
+        var tracks = ITunesDbDocument.Load(database).Tracks.ToDictionary(t => t.U32(0x10));
+        foreach (var song in covered)
+        {
+            if (!tracks.TryGetValue(song.TrackId, out var mhit)) return $"song {song.TrackId} is missing.";
+            var imageId = mhit.U32(0x160);
+            if (mhit.U8(0xA4) != 1 || !images.TryGetValue(imageId, out var image)) return $"song {song.TrackId} isn't linked to a cover.";
+            if (image.Thumbnails.Count == 0) return $"cover {imageId} has no pictures.";
+            try { foreach (var thumb in image.Thumbnails) Ithmb.Read(artworkDir, thumb); }
+            catch (Exception e) when (e is IOException or ArgumentException or InvalidDataException) { return $"cover {imageId} can't be read: {e.Message}"; }
+        }
+        return null;
     }
 
     private static IpodDevice? Open(string ipodRoot, Action<string> log)
@@ -98,7 +122,7 @@ public static class IpodTestAlbum
             log("The prepared database failed its checks. Nothing was changed.");
             return false;
         }
-        log($"Dry run OK: {countBefore} → {expected} songs.");
+        log($"Dry run OK: {countBefore} → {expected} songs" + (trial.CoversAdded > 0 ? $", {trial.CoversAdded} new cover(s)." : "."));
         if (!confirm) { log("Dry run only: nothing was written. Add --yes to save to the iPod."); return true; }
 
         var backup = IpodBackup.Create(device, backupRoot);
@@ -113,6 +137,9 @@ public static class IpodTestAlbum
         var ok = after.Tracks.Count == expected && albumCheck(after)
             && (guid is null || !signed || Hash58.Verify(written, guid.Bytes))
             && result.Added.All(a => File.Exists(Path.Combine(device.Root, a.Location.Replace('/', Path.DirectorySeparatorChar))));
+        var coverProblem = CheckCovers(device.Root, written, result.Added.Where((a, i) => add[i].Cover is not null).ToList());
+        if (coverProblem is not null) { log($"  cover check: {coverProblem}"); ok = false; }
+        else if (result.CoversAdded > 0) log($"  {result.CoversAdded} cover(s) added and read back.");
         log(ok ? $"Saved and checked: the iPod now has {after.Tracks.Count} songs. Eject it safely before unplugging."
                : $"Saved, but the read-back check failed. The backup is at {backup}.");
         return ok;

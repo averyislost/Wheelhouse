@@ -106,6 +106,9 @@ public static class IpodTests
         BackupTest(t, empty);
         WriterTests(t, dir);
         IpodTestAlbumTests.Run(t, dir);
+        ArtworkTests.Run(t);
+        ArtworkTests.EncodeTests(t);
+        ArtworkTests.WriteTests(t);
     }
 
     /// <summary>

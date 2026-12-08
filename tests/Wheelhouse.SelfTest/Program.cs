@@ -75,6 +75,8 @@ if (args.Length is 1 or 2 && args[0] == "--ipod-guid")
     }
     return 0;
 }
+// `-- --ipod-art <iPod root or ArtworkDB> [export folder]`: cover summary, byte-identical rewrite check, decode all. Read-only.
+if (args.Length is 2 or 3 && args[0] == "--ipod-art") return ArtworkTests.Dump(args[1], args.Length == 3 ? args[2] : null);
 // `-- --ipod-test-album add <iPod root> <folder> [--yes]` / `remove <iPod root> "<album>" [--yes]`: Phase C/D on a real
 // iPod. The album name must contain "Wheelhouse Test". Without --yes it's a dry run that writes nothing.
 if (args.Length is 4 or 5 && args[0] == "--ipod-test-album" && args[1] is "add" or "remove")
@@ -87,13 +89,15 @@ if (args.Length is 4 or 5 && args[0] == "--ipod-test-album" && args[1] is "add" 
         : Wheelhouse.Presentation.Sync.IpodTestAlbum.Remove(args[2], args[3], confirm, Console.WriteLine, backupRoot);
     return ok ? 0 : 1;
 }
-// `-- --ipod-make-test-album <folder>`: write three short silent MP3s tagged "Wheelhouse Test Album" for the trial.
+// `-- --ipod-make-test-album <folder>`: write three short silent MP3s tagged "Wheelhouse Test Album" for the trial,
+// plus a cover.png (a white "W" on a teal-to-blue background) that the songs pick up as their album cover.
 if (args.Length == 2 && args[0] == "--ipod-make-test-album")
 {
     Directory.CreateDirectory(args[1]);
     for (var i = 1; i <= 3; i++)
         IpodTestAlbumTests.WriteSilentMp3(Path.Combine(args[1], $"0{i} Wheelhouse Test {i}.mp3"), 400, $"Wheelhouse Test {i}", "Wheelhouse Test Album", i, 3);
-    Console.WriteLine($"Wrote 3 silent songs (about 10 seconds each) to {args[1]}");
+    ArtworkTests.WritePng(Path.Combine(args[1], "cover.png"), IpodTestAlbumTests.TestCover(600));
+    Console.WriteLine($"Wrote 3 silent songs (about 10 seconds each) and cover.png to {args[1]}");
     return 0;
 }
 // `-- --ipod-backup <iPod root, e.g. E:\>`: copy its database folders to %LOCALAPPDATA%\Wheelhouse\iPod Backups (read-only on the iPod).

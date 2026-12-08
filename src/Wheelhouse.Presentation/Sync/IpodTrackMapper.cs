@@ -22,8 +22,11 @@ public static class IpodTrackMapper
         return null;
     }
 
-    /// <summary>The database entry for a copyable song. <paramref name="addedUtc"/> becomes its "date added".</summary>
-    public static IpodSongToAdd ToIpodSong(Track t, DateTimeOffset addedUtc)
+    /// <summary>
+    /// The database entry for a copyable song. <paramref name="addedUtc"/> becomes its "date added". With
+    /// <paramref name="withCover"/>, the song's cover (embedded front cover, else a cover/folder image beside it) goes too.
+    /// </summary>
+    public static IpodSongToAdd ToIpodSong(Track t, DateTimeOffset addedUtc, bool withCover = true)
     {
         if (WhyNotCopyable(t) is { } reason) throw new ArgumentException($"\"{t.DisplayTitle}\" can't go on the iPod: {reason}.");
         var encoding = t.Format switch
@@ -62,6 +65,6 @@ public static class IpodTrackMapper
             Rating = (byte)Math.Clamp(t.Rating, 0, 100),
             DateAdded = addedUtc.ToUnixTimeSeconds(),
             LastModified = modified,
-        });
+        }, Cover: withCover ? Wheelhouse.Core.Tags.ArtworkExtractor.TryGetImageBytes(t.Path) : null);
     }
 }

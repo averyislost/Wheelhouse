@@ -7,10 +7,15 @@ using System.Text.Json;
 
 namespace Wheelhouse.IPod.Device;
 
-/// <summary>A file to put on the iPod: from a file on this PC, or from bytes in memory.</summary>
-public sealed record IpodWrite(string Path, string? SourceFile = null, byte[]? Data = null)
+/// <summary>
+/// A file to put on the iPod: from a file on this PC, from bytes in memory, or (both given) the first
+/// <paramref name="PrefixLength"/> bytes of <paramref name="SourceFile"/> followed by <paramref name="Data"/>, which is
+/// how new cover pictures are added to the end of an existing .ithmb file without changing its existing bytes.
+/// </summary>
+public sealed record IpodWrite(string Path, string? SourceFile = null, byte[]? Data = null, long PrefixLength = 0)
 {
-    public long Length => Data?.LongLength ?? new FileInfo(SourceFile!).Length;
+    public bool IsAppend => SourceFile is not null && Data is not null;
+    public long Length => IsAppend ? PrefixLength + Data!.LongLength : Data?.LongLength ?? new FileInfo(SourceFile!).Length;
 }
 
 /// <summary>What the target must look like right before publishing (null hash = must not exist).</summary>
@@ -60,7 +65,25 @@ public sealed class IpodTransaction
         return Convert.ToHexString(SHA256.HashData(s));
     }
 
-    private static string Sha256Of(IpodWrite w) => w.Data is { } d ? Convert.ToHexString(SHA256.HashData(d)) : Sha256Of(w.SourceFile!);
+    private static string Sha256Of(IpodWrite w)
+    {
+        if (!w.IsAppend) return w.Data is { } d ? Convert.ToHexString(SHA256.HashData(d)) : Sha256Of(w.SourceFile!);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using (var input = new FileStream(w.SourceFile!, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
+        {
+            if (input.Length < w.PrefixLength) throw new IOException($"{w.Path} is shorter than expected.");
+            var buffer = new byte[1 << 20];
+            for (var left = w.PrefixLength; left > 0;)
+            {
+                var n = input.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
+                if (n == 0) throw new EndOfStreamException();
+                hash.AppendData(buffer, 0, n);
+                left -= n;
+            }
+        }
+        hash.AppendData(w.Data!);
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
 
     private void Check(IEnumerable<IpodPrecondition> conditions)
     {
@@ -101,7 +124,8 @@ public sealed class IpodTransaction
                 var target = Full(w.Path);
                 var stage = $"stage-{i}";
                 var stagePath = System.IO.Path.Combine(folder, stage);
-                if (w.Data is { } data) WriteDurably(stagePath, data);
+                if (w.IsAppend) CopyPrefixThenData(w.SourceFile!, w.PrefixLength, w.Data!, stagePath);
+                else if (w.Data is { } data) WriteDurably(stagePath, data);
                 else CopyDurably(w.SourceFile!, stagePath);
                 var hash = Sha256Of(w);
                 if (!string.Equals(Sha256Of(stagePath), hash, StringComparison.OrdinalIgnoreCase))
@@ -223,6 +247,24 @@ public sealed class IpodTransaction
         using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20);
         input.CopyTo(output, 1 << 20);
         output.Flush(flushToDisk: true);
+    }
+
+    private static void CopyPrefixThenData(string source, long prefix, byte[] data, string destination)
+    {
+        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
+        using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20))
+        {
+            var buffer = new byte[1 << 20];
+            for (var left = prefix; left > 0;)
+            {
+                var n = input.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
+                if (n == 0) throw new EndOfStreamException($"{source} is shorter than expected.");
+                output.Write(buffer, 0, n);
+                left -= n;
+            }
+            output.Write(data);
+            output.Flush(flushToDisk: true);
+        }
     }
 
     private static void TryDeleteEmpty(string dir)
