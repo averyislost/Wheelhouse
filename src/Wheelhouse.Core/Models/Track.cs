@@ -1,0 +1,145 @@
+using System.Text.Json.Serialization;
+
+namespace Wheelhouse.Core.Models;
+
+/// <summary>The audio container/codec of a file, as far as the iPod cares.</summary>
+public enum AudioFormat
+{
+    Unknown = 0,
+    Mp3,
+    Aac,
+    Alac,
+    Flac,
+    Wav,
+    Aiff,
+    Ogg,
+    Opus,
+    Wma,
+}
+
+/// <summary>One song in the library. Everything here is persisted except members marked [JsonIgnore].</summary>
+public sealed class Track
+{
+    public long Id { get; set; }
+
+    // File identity: used by the incremental scanner to skip files that haven't changed.
+    public string Path { get; set; } = "";
+    public long FileSize { get; set; }
+    public DateTime FileModifiedUtc { get; set; }
+
+    // Tags
+    public string Title { get; set; } = "";
+    public string Artist { get; set; } = "";
+    public string AlbumArtist { get; set; } = "";
+    public string Album { get; set; } = "";
+    public string Genre { get; set; } = "";
+    public string Composer { get; set; } = "";
+    public int Year { get; set; }
+    public int TrackNumber { get; set; }
+    public int TrackCount { get; set; }
+    public int DiscNumber { get; set; }
+    public int DiscCount { get; set; }
+    public bool Compilation { get; set; }
+    public string SortTitle { get; set; } = "";
+    public string SortArtist { get; set; } = "";
+    public string SortAlbumArtist { get; set; } = "";
+    public string SortAlbum { get; set; } = "";
+    public bool HasEmbeddedArtwork { get; set; }
+
+    // Audio properties
+    public long DurationMs { get; set; }
+    public int Bitrate { get; set; }        // kbps
+    public int SampleRate { get; set; }     // Hz
+    public int BitsPerSample { get; set; }  // 0 for lossy formats
+    public int Channels { get; set; }
+    public AudioFormat Format { get; set; }
+
+    // Library-only data (kept even if the file's tags change)
+    public int Rating { get; set; }         // 0-100, 20 per star
+    public int PlayCount { get; set; }
+    public int SkipCount { get; set; }
+    public DateTime? LastPlayedUtc { get; set; }
+    public DateTime? LastSkippedUtc { get; set; }
+    public DateTime DateAddedUtc { get; set; }
+
+    [JsonIgnore]
+    public TimeSpan Duration => TimeSpan.FromMilliseconds(DurationMs);
+
+    [JsonIgnore]
+    public int Stars => (Rating + 10) / 20;
+
+    /// <summary>Album artist if set, otherwise "Various Artists" for compilations, otherwise the track artist.</summary>
+    [JsonIgnore]
+    public string EffectiveAlbumArtist =>
+        !string.IsNullOrWhiteSpace(AlbumArtist) ? AlbumArtist
+        : Compilation ? "Various Artists"
+        : Artist;
+
+    [JsonIgnore]
+    public string DisplayTitle => !string.IsNullOrWhiteSpace(Title) ? Title : System.IO.Path.GetFileNameWithoutExtension(Path);
+
+    /// <summary>Groups tracks into albums: same (effective) album artist + same album name.</summary>
+    [JsonIgnore]
+    public string AlbumKey => (EffectiveAlbumArtist.Trim() + "\u001f" + Album.Trim()).ToLowerInvariant();
+
+    private string? _searchText;
+
+    /// <summary>Lower-cased text used by search. Cached; call <see cref="InvalidateCaches"/> after editing tags.</summary>
+    [JsonIgnore]
+    public string SearchText => _searchText ??= string.Join('\u001f', DisplayTitle, Artist, AlbumArtist, Album, Genre, Composer).ToLowerInvariant();
+
+    /// <summary>Cached sort keys owned by LibraryQuery. Cleared with the other caches.</summary>
+    [JsonIgnore]
+    internal object? SortCache { get; set; }
+
+    public void InvalidateCaches()
+    {
+        _searchText = null;
+        SortCache = null;
+    }
+
+    public Track Clone()
+    {
+        var copy = (Track)MemberwiseClone();
+        copy._searchText = null;
+        copy.SortCache = null;
+        return copy;
+    }
+
+    /// <summary>Copies the tag fields (not stats, not identity) from another track.</summary>
+    public void CopyTagsFrom(Track other)
+    {
+        Title = other.Title;
+        Artist = other.Artist;
+        AlbumArtist = other.AlbumArtist;
+        Album = other.Album;
+        Genre = other.Genre;
+        Composer = other.Composer;
+        Year = other.Year;
+        TrackNumber = other.TrackNumber;
+        TrackCount = other.TrackCount;
+        DiscNumber = other.DiscNumber;
+        DiscCount = other.DiscCount;
+        Compilation = other.Compilation;
+        SortTitle = other.SortTitle;
+        SortArtist = other.SortArtist;
+        SortAlbumArtist = other.SortAlbumArtist;
+        SortAlbum = other.SortAlbum;
+        InvalidateCaches();
+    }
+
+    /// <summary>Copies what a re-scan of the file learns: tags and audio properties, but not ratings or play counts.</summary>
+    public void CopyFileDataFrom(Track scanned)
+    {
+        CopyTagsFrom(scanned);
+        FileSize = scanned.FileSize;
+        FileModifiedUtc = scanned.FileModifiedUtc;
+        HasEmbeddedArtwork = scanned.HasEmbeddedArtwork;
+        DurationMs = scanned.DurationMs;
+        Bitrate = scanned.Bitrate;
+        SampleRate = scanned.SampleRate;
+        BitsPerSample = scanned.BitsPerSample;
+        Channels = scanned.Channels;
+        Format = scanned.Format;
+    }
+}

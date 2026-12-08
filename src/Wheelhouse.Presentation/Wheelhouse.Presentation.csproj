@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Wheelhouse.Presentation</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Wheelhouse.SelfTest" />
+    <ProjectReference Include="../Wheelhouse.Core/Wheelhouse.Core.csproj" />
+  </ItemGroup>
+</Project>

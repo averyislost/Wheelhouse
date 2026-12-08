@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Wheelhouse.Playback</RootNamespace>
+    <!-- Uses Windows audio APIs (Media Foundation, WASAPI); compiles anywhere, runs on Windows. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Wheelhouse.SelfTest" />
+    <ProjectReference Include="../Wheelhouse.Core/Wheelhouse.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(LocalDeps)' == 'true'">
+    <ProjectReference Include="$(LocalDepsDir)/NAudioShim/NAudioShim.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(LocalDeps)' != 'true'">
+    <PackageReference Include="NAudio.Core" Version="2.2.1" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,485 @@
+using System.Collections;
+using System.Collections.ObjectModel;
+using Wheelhouse.Core.Library;
+using Wheelhouse.Core.Models;
+using Wheelhouse.Core.Playback;
+using Wheelhouse.Core.Tags;
+using Wheelhouse.Core.Util;
+using Wheelhouse.Presentation.Mvvm;
+using Wheelhouse.Presentation.Services;
+
+namespace Wheelhouse.Presentation.ViewModels;
+
+public sealed partial class MainViewModel : ObservableObject, IDisposable
+{
+    private readonly MusicLibrary _library;
+    private readonly LibraryScanner _scanner;
+    private readonly TagEditor _editor;
+    private readonly IAudioPlayer _player;
+    private readonly IUiServices _ui;
+    private readonly AppSettings _settings;
+    private readonly SettingsStore _settingsStore;
+    private readonly PlaybackQueue _queue = new();
+    private readonly Dictionary<long, TrackRowViewModel> _rows = new();
+    private readonly Timer _searchTimer;
+    private readonly Timer _libraryRefreshTimer;
+
+    private SourceItem? _selectedSource;
+    private string _searchText = "";
+    private IReadOnlyList<TrackRowViewModel> _tracks = Array.Empty<TrackRowViewModel>();
+    private IReadOnlyList<AlbumViewModel> _albums = Array.Empty<AlbumViewModel>();
+    private int _coverFlowIndex;
+    private IReadOnlyList<BrowserItem> _genres = Array.Empty<BrowserItem>();
+    private IReadOnlyList<BrowserItem> _artists = Array.Empty<BrowserItem>();
+    private IReadOnlyList<BrowserItem> _albumItems = Array.Empty<BrowserItem>();
+    private BrowserItem? _selectedGenre, _selectedArtist, _selectedAlbumItem;
+    private bool _suppressBrowserRefresh;
+    private int _refreshVersion;
+    private string _statusText = "";
+    private string? _activity;
+    private bool _isScanning;
+    private IList _selectedRows = new List<object>();
+
+    public MainViewModel(MusicLibrary library, LibraryScanner scanner, TagEditor editor, IAudioPlayer player, IUiServices ui, AppSettings settings, SettingsStore settingsStore)
+    {
+        _library = library;
+        _scanner = scanner;
+        _editor = editor;
+        _player = player;
+        _ui = ui;
+        _settings = settings;
+        _settingsStore = settingsStore;
+
+        _queue.Shuffle = settings.Shuffle;
+        _queue.Repeat = settings.Repeat;
+        _player.Volume = (float)settings.Volume;
+        _searchTimer = new Timer(_ => _ui.Post(() => Refresh()), null, Timeout.Infinite, Timeout.Infinite);
+        _libraryRefreshTimer = new Timer(_ => _ui.Post(() => Refresh()), null, Timeout.Infinite, Timeout.Infinite);
+
+        MusicSource = new SourceItem(SourceKind.Music, "Music");
+        LibrarySources = new ObservableCollection<SourceItem> { MusicSource };
+        Playlists = new ObservableCollection<SourceItem>();
+        UpNext = new ObservableCollection<QueueItemViewModel>();
+
+        CreateCommands();
+        RebuildPlaylists();
+        _selectedSource = MusicSource;
+
+        _library.Changed += OnLibraryChanged;
+        _library.SaveFailed += (_, ex) => _ui.Post(() => Activity = $"Couldn't save the library: {ex.Message}");
+        _editor.UndoStateChanged += (_, _) => _ui.Post(() => { OnPropertyChanged(nameof(CanUndo)); OnPropertyChanged(nameof(UndoLabel)); UndoCommand.RaiseCanExecuteChanged(); });
+        _player.TrackStarted += (_, e) => _ui.Post(() => OnTrackStarted(e));
+        _player.QueueEnded += (_, id) => _ui.Post(() => OnQueueEnded(id));
+        _player.Error += (_, e) => _ui.Post(() => OnPlaybackError(e));
+        _queue.Changed += (_, _) => { RebuildUpNext(); PreloadNext(); };
+
+        Refresh();
+    }
+
+    // ================= Sidebar =================
+
+    public SourceItem MusicSource { get; }
+    public ObservableCollection<SourceItem> LibrarySources { get; }
+    public ObservableCollection<SourceItem> Playlists { get; }
+
+    public SourceItem? SelectedSource
+    {
+        get => _selectedSource;
+        set
+        {
+            if (value is null || !Set(ref _selectedSource, value)) return;
+            OnPropertyChanged(nameof(IsMusicSource));
+            OnPropertyChanged(nameof(IsPlaylistSource));
+            OnPropertyChanged(nameof(ShowCoverFlow));
+            OnPropertyChanged(nameof(ShowBrowser));
+            OnPropertyChanged(nameof(SourceTitle));
+            Refresh();
+        }
+    }
+
+    public bool IsMusicSource => _selectedSource?.Kind == SourceKind.Music;
+    public bool IsPlaylistSource => _selectedSource?.IsPlaylist == true;
+    public string SourceTitle => _selectedSource?.Name ?? "";
+
+    private void RebuildPlaylists()
+    {
+        var selectedId = _selectedSource?.PlaylistId ?? 0;
+        Playlists.Clear();
+        foreach (var p in _library.Playlists.OrderBy(p => p.IsSmart ? 1 : 0).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase))
+            Playlists.Add(new SourceItem(p.IsSmart ? SourceKind.SmartPlaylist : SourceKind.Playlist, p.Name, p.Id));
+        if (selectedId != 0)
+        {
+            var again = Playlists.FirstOrDefault(p => p.PlaylistId == selectedId);
+            _selectedSource = again ?? MusicSource;
+            OnPropertyChanged(nameof(SelectedSource));
+            if (again is null) Refresh();
+        }
+    }
+
+    // ================= View mode =================
+
+    public bool IsCoverFlowMode => _settings.ViewMode == LibraryViewMode.CoverFlow;
+    public bool IsBrowserMode => _settings.ViewMode == LibraryViewMode.Browser;
+    public bool ShowCoverFlow => IsMusicSource && IsCoverFlowMode;
+    public bool ShowBrowser => IsMusicSource && IsBrowserMode;
+
+    private void SetViewMode(LibraryViewMode mode)
+    {
+        if (_selectedSource?.Kind != SourceKind.Music) SelectedSource = MusicSource;
+        if (_settings.ViewMode == mode) return;
+        _settings.ViewMode = mode;
+        OnPropertyChanged(nameof(IsCoverFlowMode));
+        OnPropertyChanged(nameof(IsBrowserMode));
+        OnPropertyChanged(nameof(ShowCoverFlow));
+        OnPropertyChanged(nameof(ShowBrowser));
+        Refresh();
+    }
+
+    // ================= Search =================
+
+    public string SearchText
+    {
+        get => _searchText;
+        set
+        {
+            if (!Set(ref _searchText, value ?? "")) return;
+            _searchTimer.Change(TimeSpan.FromMilliseconds(180), Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    // ================= Column browser =================
+
+    public IReadOnlyList<BrowserItem> GenreColumn { get => _genres; private set => Set(ref _genres, value); }
+    public IReadOnlyList<BrowserItem> ArtistColumn { get => _artists; private set => Set(ref _artists, value); }
+    public IReadOnlyList<BrowserItem> AlbumColumn { get => _albumItems; private set => Set(ref _albumItems, value); }
+
+    public BrowserItem? SelectedGenre
+    {
+        get => _selectedGenre;
+        set
+        {
+            if (!Set(ref _selectedGenre, value) || _suppressBrowserRefresh) return;
+            _selectedArtist = null;
+            _selectedAlbumItem = null;
+            Refresh();
+        }
+    }
+
+    public BrowserItem? SelectedArtist
+    {
+        get => _selectedArtist;
+        set
+        {
+            if (!Set(ref _selectedArtist, value) || _suppressBrowserRefresh) return;
+            _selectedAlbumItem = null;
+            Refresh();
+        }
+    }
+
+    public BrowserItem? SelectedAlbumItem
+    {
+        get => _selectedAlbumItem;
+        set
+        {
+            if (!Set(ref _selectedAlbumItem, value) || _suppressBrowserRefresh) return;
+            Refresh();
+        }
+    }
+
+    // ================= Cover Flow =================
+
+    public IReadOnlyList<AlbumViewModel> Albums { get => _albums; private set => Set(ref _albums, value); }
+
+    public int CoverFlowIndex
+    {
+        get => _coverFlowIndex;
+        set
+        {
+            if (_albums.Count == 0) value = 0;
+            else value = Math.Clamp(value, 0, _albums.Count - 1);
+            if (!Set(ref _coverFlowIndex, value)) return;
+            OnPropertyChanged(nameof(CenterAlbum));
+            if (ShowCoverFlow) ShowCenterAlbumTracks();
+        }
+    }
+
+    public AlbumViewModel? CenterAlbum => _albums.Count > 0 && _coverFlowIndex < _albums.Count ? _albums[_coverFlowIndex] : null;
+
+    public int MaxCoverFlowIndex => Math.Max(0, _albums.Count - 1);
+
+    private void ShowCenterAlbumTracks()
+    {
+        var album = CenterAlbum;
+        Tracks = album is null ? Array.Empty<TrackRowViewModel>() : album.Group.Tracks.Select(Row).ToList();
+        UpdateStatus();
+    }
+
+    // ================= Track list =================
+
+    public IReadOnlyList<TrackRowViewModel> Tracks
+    {
+        get => _tracks;
+        private set
+        {
+            if (Set(ref _tracks, value)) OnPropertyChanged(nameof(IsListEmpty));
+        }
+    }
+
+    public bool IsListEmpty => _tracks.Count == 0;
+
+    public bool IsLibraryEmpty => _library.Count == 0;
+
+    /// <summary>The view keeps this in sync with the list's selection.</summary>
+    public IList SelectedRows
+    {
+        get => _selectedRows;
+        set
+        {
+            _selectedRows = value ?? new List<object>();
+            GetInfoCommand.RaiseCanExecuteChanged();
+            OnPropertyChanged(nameof(HasSelection));
+            OnPropertyChanged(nameof(SelectionStars));
+        }
+    }
+
+    public bool HasSelection => SelectedTrackList().Count > 0;
+
+    public int SelectionStars
+    {
+        get
+        {
+            var sel = SelectedTrackList();
+            return sel.Count > 0 && sel.All(t => t.Stars == sel[0].Stars) ? sel[0].Stars : 0;
+        }
+    }
+
+    public TrackSortColumn SortColumn => _settings.SortColumn;
+    public bool SortAscending => _settings.SortAscending;
+
+    public void SortBy(TrackSortColumn column)
+    {
+        if (_settings.SortColumn == column) _settings.SortAscending = !_settings.SortAscending;
+        else
+        {
+            _settings.SortColumn = column;
+            _settings.SortAscending = column is not (TrackSortColumn.Rating or TrackSortColumn.Plays or TrackSortColumn.DateAdded or TrackSortColumn.LastPlayed);
+        }
+        OnPropertyChanged(nameof(SortColumn));
+        OnPropertyChanged(nameof(SortAscending));
+        if (ShowCoverFlow) SetViewMode(LibraryViewMode.Browser); // Cover Flow always lists the album in order
+        else Refresh();
+    }
+
+    private TrackRowViewModel Row(Track t)
+    {
+        if (!_rows.TryGetValue(t.Id, out var row))
+        {
+            row = new TrackRowViewModel(t);
+            _rows[t.Id] = row;
+        }
+        row.IsNowPlaying = t.Id == NowPlayingId;
+        return row;
+    }
+
+    private List<Track> SelectedTrackList() =>
+        _selectedRows.OfType<TrackRowViewModel>().Select(r => r.Track).ToList();
+
+    // ================= Refresh pipeline =================
+
+    private sealed record RefreshResult(
+        IReadOnlyList<Track> Tracks,
+        IReadOnlyList<LibraryQuery.AlbumGroup>? Albums,
+        LibraryQuery.BrowserColumns? Columns);
+
+    private TaskCompletionSource _refreshDone = CompletedSource();
+
+    /// <summary>Completes when the most recent refresh has been applied (used by tests).</summary>
+    internal Task WhenRefreshed => _refreshDone.Task;
+
+    private static TaskCompletionSource CompletedSource()
+    {
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tcs.SetResult();
+        return tcs;
+    }
+
+    /// <summary>Recomputes what's shown, on a background thread, keeping only the latest result.</summary>
+    public async void Refresh()
+    {
+        var version = ++_refreshVersion;
+        if (_refreshDone.Task.IsCompleted) _refreshDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = _refreshDone;
+        try
+        {
+            await RefreshCore(version);
+        }
+        finally
+        {
+            if (version == _refreshVersion) done.TrySetResult();
+        }
+    }
+
+    private async Task RefreshCore(int version)
+    {
+        var source = _selectedSource ?? MusicSource;
+        var search = _searchText;
+        var mode = _settings.ViewMode;
+        var sortColumn = _settings.SortColumn;
+        var ascending = _settings.SortAscending;
+        var genre = _selectedGenre?.Value;
+        var artist = _selectedArtist?.Value;
+        var album = _selectedAlbumItem?.Value;
+        var previousAlbumKey = CenterAlbum?.Key;
+
+        RefreshResult result;
+        try
+        {
+            result = await Task.Run(() =>
+            {
+                IReadOnlyList<Track> baseList = source.Kind == SourceKind.Music
+                    ? _library.Snapshot()
+                    : _library.GetPlaylistTracks(source.PlaylistId);
+                var filtered = LibraryQuery.Search(baseList, search);
+
+                if (source.Kind != SourceKind.Music)
+                {
+                    var list = sortColumn == TrackSortColumn.None ? filtered : LibraryQuery.Sort(filtered, sortColumn, ascending);
+                    return new RefreshResult(list, null, null);
+                }
+                if (mode == LibraryViewMode.CoverFlow)
+                    return new RefreshResult(filtered, LibraryQuery.Albums(filtered), null);
+
+                var cols = LibraryQuery.Browse(filtered, genre, artist, album);
+                var sorted = LibraryQuery.Sort(cols.Tracks, sortColumn, ascending);
+                return new RefreshResult(sorted, null, cols);
+            });
+        }
+        catch (Exception ex)
+        {
+            Activity = "Something went wrong updating the list: " + ex.Message;
+            return;
+        }
+
+        if (version != _refreshVersion) return; // a newer refresh is on its way
+
+        OnPropertyChanged(nameof(IsLibraryEmpty));
+        if (result.Albums is not null)
+        {
+            Albums = result.Albums.Select(a => new AlbumViewModel(a)).ToList();
+            OnPropertyChanged(nameof(MaxCoverFlowIndex));
+            var idx = previousAlbumKey is null ? -1 : Albums.ToList().FindIndex(a => a.Key == previousAlbumKey);
+            if (idx < 0 && NowPlayingTrack is not null) idx = Albums.ToList().FindIndex(a => a.Key == NowPlayingTrack.AlbumKey);
+            _coverFlowIndex = -1; // force change notification
+            CoverFlowIndex = idx >= 0 ? idx : 0;
+            ShowCenterAlbumTracks();
+        }
+        else
+        {
+            if (result.Columns is { } cols)
+            {
+                _suppressBrowserRefresh = true;
+                GenreColumn = WithAll(cols.Genres, "Genres");
+                ArtistColumn = WithAll(cols.Artists, "Artists");
+                AlbumColumn = WithAll(cols.Albums, "Albums");
+                SelectedGenre = Match(GenreColumn, genre);
+                SelectedArtist = Match(ArtistColumn, artist);
+                SelectedAlbumItem = Match(AlbumColumn, album);
+                _suppressBrowserRefresh = false;
+            }
+            Tracks = result.Tracks.Select(Row).ToList();
+            UpdateStatus();
+        }
+    }
+
+    private static IReadOnlyList<BrowserItem> WithAll(IReadOnlyList<string> values, string noun)
+    {
+        var list = new List<BrowserItem>(values.Count + 1) { new($"All ({values.Count:N0} {noun})", null) };
+        list.AddRange(values.Select(v => new BrowserItem(v, v)));
+        return list;
+    }
+
+    private static BrowserItem? Match(IReadOnlyList<BrowserItem> items, string? value) =>
+        items.FirstOrDefault(i => string.Equals(i.Value, value, StringComparison.OrdinalIgnoreCase)) ?? items.FirstOrDefault();
+
+    private void OnLibraryChanged(object? sender, LibraryChangedEventArgs e)
+    {
+        _ui.Post(() =>
+        {
+            switch (e.Kind)
+            {
+                case LibraryChangeKind.PlaylistsChanged:
+                    RebuildPlaylists();
+                    if (IsPlaylistSource) ScheduleRefresh(TimeSpan.FromMilliseconds(100));
+                    break;
+                case LibraryChangeKind.StatsUpdated:
+                    foreach (var id in e.TrackIds)
+                        if (_rows.TryGetValue(id, out var r)) r.Refresh();
+                    OnPropertyChanged(nameof(SelectionStars));
+                    if (_selectedSource?.IsSmart == true) ScheduleRefresh(TimeSpan.FromSeconds(2));
+                    break;
+                case LibraryChangeKind.TracksRemoved:
+                    foreach (var id in e.TrackIds) _rows.Remove(id);
+                    _queue.RemoveTracks(e.TrackIds.ToHashSet());
+                    ScheduleRefresh(TimeSpan.FromMilliseconds(400));
+                    break;
+                case LibraryChangeKind.TracksUpdated:
+                    foreach (var id in e.TrackIds)
+                        if (_rows.TryGetValue(id, out var r)) r.Refresh();
+                    if (NowPlayingTrack is not null && e.TrackIds.Contains(NowPlayingTrack.Id)) UpdateNowPlaying();
+                    ScheduleRefresh(TimeSpan.FromMilliseconds(600));
+                    break;
+                case LibraryChangeKind.TracksAdded:
+                case LibraryChangeKind.Reloaded:
+                    ScheduleRefresh(_isScanning ? TimeSpan.FromSeconds(1.5) : TimeSpan.FromMilliseconds(400));
+                    break;
+            }
+        });
+    }
+
+    private void ScheduleRefresh(TimeSpan delay) => _libraryRefreshTimer.Change(delay, Timeout.InfiniteTimeSpan);
+
+    // ================= Status bar =================
+
+    public string StatusText { get => _statusText; private set => Set(ref _statusText, value); }
+
+    /// <summary>A temporary message (import progress, errors) shown instead of the totals.</summary>
+    public string? Activity
+    {
+        get => _activity;
+        set
+        {
+            if (Set(ref _activity, value)) UpdateStatus();
+        }
+    }
+
+    private void UpdateStatus()
+    {
+        if (_activity is not null)
+        {
+            StatusText = _activity;
+            return;
+        }
+        var list = _tracks;
+        if (list.Count == 0)
+        {
+            StatusText = _library.Count == 0 ? "Your library is empty. Choose Add Music Folder to get started." : "No songs";
+            return;
+        }
+        var duration = TimeSpan.FromMilliseconds(list.Sum(r => r.Track.DurationMs));
+        var size = list.Sum(r => r.Track.FileSize);
+        var prefix = ShowCoverFlow && CenterAlbum is { } a ? $"{a.Title} · " : "";
+        StatusText = $"{prefix}{TimeFormat.Count(list.Count, "song", "songs")}, {TimeFormat.Total(duration)} total, {TimeFormat.Size(size)}"
+                     + (ShowCoverFlow ? $"   ·   {TimeFormat.Count(_library.Count, "song", "songs")} in library" : "");
+    }
+
+    public void Dispose()
+    {
+        SaveSettings();
+        _searchTimer.Dispose();
+        _libraryRefreshTimer.Dispose();
+    }
+
+    public void SaveSettings() => _settingsStore.Save(_settings);
+
+    public AppSettings Settings => _settings;
+}

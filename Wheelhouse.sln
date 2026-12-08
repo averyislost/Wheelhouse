@@ -1,0 +1,57 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{969E04D3-5791-4666-A24D-2A8DC2B106A8}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Wheelhouse.Core", "src\Wheelhouse.Core\Wheelhouse.Core.csproj", "{98646385-807A-425A-B5B8-D83D0CB90F6B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Wheelhouse.Playback", "src\Wheelhouse.Playback\Wheelhouse.Playback.csproj", "{820FAB26-DA7E-4F32-8AB5-C3DBFF59B6A8}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Wheelhouse.Presentation", "src\Wheelhouse.Presentation\Wheelhouse.Presentation.csproj", "{B405DD02-FC3C-469A-88BA-924BF2C5F8C8}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{701826BC-50F5-415C-A919-5236A8E9383F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Wheelhouse.SelfTest", "tests\Wheelhouse.SelfTest\Wheelhouse.SelfTest.csproj", "{8DB6ED83-CEBD-4D08-BA93-F7B22EFA21BD}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Wheelhouse.App", "src\Wheelhouse.App\Wheelhouse.App.csproj", "{ECC9622F-4058-4884-9051-A250A708763F}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{98646385-807A-425A-B5B8-D83D0CB90F6B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{98646385-807A-425A-B5B8-D83D0CB90F6B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{98646385-807A-425A-B5B8-D83D0CB90F6B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{98646385-807A-425A-B5B8-D83D0CB90F6B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{ECC9622F-4058-4884-9051-A250A708763F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{ECC9622F-4058-4884-9051-A250A708763F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{ECC9622F-4058-4884-9051-A250A708763F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{ECC9622F-4058-4884-9051-A250A708763F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{820FAB26-DA7E-4F32-8AB5-C3DBFF59B6A8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{820FAB26-DA7E-4F32-8AB5-C3DBFF59B6A8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{820FAB26-DA7E-4F32-8AB5-C3DBFF59B6A8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{820FAB26-DA7E-4F32-8AB5-C3DBFF59B6A8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B405DD02-FC3C-469A-88BA-924BF2C5F8C8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B405DD02-FC3C-469A-88BA-924BF2C5F8C8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B405DD02-FC3C-469A-88BA-924BF2C5F8C8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B405DD02-FC3C-469A-88BA-924BF2C5F8C8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8DB6ED83-CEBD-4D08-BA93-F7B22EFA21BD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8DB6ED83-CEBD-4D08-BA93-F7B22EFA21BD}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8DB6ED83-CEBD-4D08-BA93-F7B22EFA21BD}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8DB6ED83-CEBD-4D08-BA93-F7B22EFA21BD}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{98646385-807A-425A-B5B8-D83D0CB90F6B} = {969E04D3-5791-4666-A24D-2A8DC2B106A8}
+		{ECC9622F-4058-4884-9051-A250A708763F} = {969E04D3-5791-4666-A24D-2A8DC2B106A8}
+		{820FAB26-DA7E-4F32-8AB5-C3DBFF59B6A8} = {969E04D3-5791-4666-A24D-2A8DC2B106A8}
+		{B405DD02-FC3C-469A-88BA-924BF2C5F8C8} = {969E04D3-5791-4666-A24D-2A8DC2B106A8}
+		{8DB6ED83-CEBD-4D08-BA93-F7B22EFA21BD} = {701826BC-50F5-415C-A919-5236A8E9383F}
+	EndGlobalSection
+EndGlobal

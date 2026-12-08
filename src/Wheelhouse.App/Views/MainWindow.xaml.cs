@@ -1,0 +1,408 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Wheelhouse.App.Interop;
+using Wheelhouse.Core.Library;
+using Wheelhouse.Presentation.Services;
+using Wheelhouse.Presentation.ViewModels;
+
+namespace Wheelhouse.App.Views;
+
+public partial class MainWindow : Window
+{
+    private readonly MainViewModel _vm;
+    private readonly DispatcherTimer _tick;
+    private MediaKeys? _mediaKeys;
+    private Point _dragStart;
+    private QueueItemViewModel? _dragItem;
+
+    public MainWindow(MainViewModel vm)
+    {
+        _vm = vm;
+        DataContext = vm;
+        InitializeComponent();
+        RestorePlacement();
+
+        _tick = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+        _tick.Tick += (_, _) => _vm.Tick();
+        _tick.Start();
+
+        _vm.NowPlayingFocusRequested += (_, id) => ScrollToTrack(id);
+        _vm.PropertyChanged += OnViewModelPropertyChanged;
+
+        SourceInitialized += (_, _) =>
+        {
+            NativeMethods.SetDarkTitleBar(this, App.IsDark);
+            _mediaKeys = new MediaKeys(this, () => _vm.PlayPause(), () => _vm.Next(), () => _vm.Previous(), () => _vm.StopPlayback());
+        };
+        Loaded += (_, _) => UpdateSortArrows();
+        Closing += OnClosing;
+    }
+
+    // ---------- Window placement ----------
+
+    private void RestorePlacement()
+    {
+        var s = _vm.Settings;
+        if (s.WindowWidth >= MinWidth) Width = s.WindowWidth;
+        if (s.WindowHeight >= MinHeight) Height = s.WindowHeight;
+        var onScreen = !double.IsNaN(s.WindowLeft) && !double.IsNaN(s.WindowTop)
+                       && s.WindowLeft > SystemParameters.VirtualScreenLeft - 50
+                       && s.WindowTop > SystemParameters.VirtualScreenTop - 50
+                       && s.WindowLeft < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 100
+                       && s.WindowTop < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 100;
+        if (onScreen)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = s.WindowLeft;
+            Top = s.WindowTop;
+        }
+        else
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+        if (s.WindowMaximized) WindowState = WindowState.Maximized;
+    }
+
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        var s = _vm.Settings;
+        var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        s.WindowLeft = bounds.Left;
+        s.WindowTop = bounds.Top;
+        s.WindowWidth = bounds.Width;
+        s.WindowHeight = bounds.Height;
+        s.WindowMaximized = WindowState == WindowState.Maximized;
+        _tick.Stop();
+        _mediaKeys?.Dispose();
+        _vm.SaveSettings();
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MainViewModel.SortColumn) or nameof(MainViewModel.SortAscending)) UpdateSortArrows();
+        if (e.PropertyName == nameof(MainViewModel.IsDarkTheme)) NativeMethods.SetDarkTitleBar(this, App.IsDark);
+    }
+
+    // ---------- Keyboard shortcuts ----------
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        var typing = Keyboard.FocusedElement is TextBox;
+
+        if (typing && e.Key == Key.Escape && ReferenceEquals(Keyboard.FocusedElement, SearchBox))
+        {
+            _vm.SearchText = "";
+            SongGrid.Focus();
+            e.Handled = true;
+            return;
+        }
+
+        if (ctrl)
+        {
+            switch (e.Key)
+            {
+                case Key.F: SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; return;
+                case Key.I: if (_vm.GetInfoCommand.CanExecute(null)) _vm.GetInfoCommand.Execute(null); e.Handled = true; return;
+                case Key.Z when !typing: _vm.UndoCommand.Execute(null); e.Handled = true; return;
+                case Key.Right when !typing: _vm.Next(); e.Handled = true; return;
+                case Key.Left when !typing: _vm.Previous(); e.Handled = true; return;
+                case Key.Up: _vm.Volume += 0.05; e.Handled = true; return;
+                case Key.Down: _vm.Volume -= 0.05; e.Handled = true; return;
+                case Key.L: _vm.FocusNowPlayingCommand.Execute(null); e.Handled = true; return;
+                case Key.N when shift: _vm.NewPlaylistFromSelectionCommand.Execute(null); e.Handled = true; return;
+                case Key.N: _vm.NewPlaylistCommand.Execute(null); e.Handled = true; return;
+                case Key.O: _vm.AddMusicFolderCommand.Execute(null); e.Handled = true; return;
+                case Key.D1: _vm.ShowCoverFlowCommand.Execute(null); e.Handled = true; return;
+                case Key.D2: _vm.ShowBrowserCommand.Execute(null); e.Handled = true; return;
+                case Key.U: _vm.ShowUpNext = !_vm.ShowUpNext; e.Handled = true; return;
+                case Key.D0 when !typing: _vm.SetRatingCommand.Execute(0); e.Handled = true; return;
+                case Key.D3 when !typing: _vm.SetRatingCommand.Execute(3); e.Handled = true; return;
+                case Key.D4 when !typing: _vm.SetRatingCommand.Execute(4); e.Handled = true; return;
+                case Key.D5 when !typing: _vm.SetRatingCommand.Execute(5); e.Handled = true; return;
+            }
+        }
+
+        if (!typing)
+        {
+            switch (e.Key)
+            {
+                case Key.Space:
+                    _vm.PlayPause();
+                    e.Handled = true;
+                    break;
+                case Key.F5:
+                    _vm.RescanCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+            }
+        }
+    }
+
+    // ---------- Song list ----------
+
+    private void OnSongSelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        _vm.SelectedRows = SongGrid.SelectedItems.Cast<object>().ToList();
+
+    private void OnSongDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject) is { DataContext: TrackRowViewModel row })
+        {
+            _vm.PlayRowCommand.Execute(row);
+            e.Handled = true;
+        }
+    }
+
+    private void OnSongGridKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            _vm.PlaySelectedCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    private void OnSongGridSorting(object sender, DataGridSortingEventArgs e)
+    {
+        e.Handled = true; // the view model sorts (much faster than the grid for big libraries)
+        if (Enum.TryParse<TrackSortColumn>(e.Column.SortMemberPath, out var column)) _vm.SortBy(column);
+    }
+
+    private void UpdateSortArrows()
+    {
+        foreach (var col in SongGrid.Columns)
+        {
+            col.SortDirection = col.SortMemberPath == _vm.SortColumn.ToString() && _vm.SortColumn != TrackSortColumn.None
+                ? (_vm.SortAscending ? ListSortDirection.Ascending : ListSortDirection.Descending)
+                : null;
+        }
+    }
+
+    private void ScrollToTrack(long id)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            var row = _vm.Tracks.FirstOrDefault(r => r.Id == id);
+            if (row is null) return;
+            SongGrid.SelectedItem = row;
+            SongGrid.ScrollIntoView(row);
+        }, DispatcherPriority.Background);
+    }
+
+    private void OnSongContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        var menu = SongGrid.ContextMenu!;
+        menu.Items.Clear();
+        if (!_vm.HasSelection)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        menu.Items.Add(Item("Play", _vm.PlaySelectedCommand, "Enter"));
+        menu.Items.Add(Item("Play Next", _vm.PlayNextCommand));
+        menu.Items.Add(Item("Add to Up Next", _vm.AddToUpNextCommand));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Get Info", _vm.GetInfoCommand, "Ctrl+I"));
+
+        var rating = new MenuItem { Header = "Rating" };
+        for (var stars = 5; stars >= 0; stars--)
+        {
+            var label = stars == 0 ? "None" : new string('★', stars) + new string('☆', 5 - stars);
+            var item = Item(label, _vm.SetRatingCommand);
+            item.CommandParameter = stars;
+            item.IsChecked = _vm.SelectionStars == stars && stars > 0;
+            rating.Items.Add(item);
+        }
+        menu.Items.Add(rating);
+
+        var addTo = new MenuItem { Header = "Add to Playlist" };
+        addTo.Items.Add(Item("New Playlist from Selection…", _vm.NewPlaylistFromSelectionCommand, "Ctrl+Shift+N"));
+        var targets = _vm.Playlists.Where(p => p.CanAcceptSongs).ToList();
+        if (targets.Count > 0) addTo.Items.Add(new Separator());
+        foreach (var p in targets)
+        {
+            var item = Item(p.Name, _vm.AddToPlaylistCommand);
+            item.CommandParameter = p;
+            addTo.Items.Add(item);
+        }
+        menu.Items.Add(addTo);
+
+        if (_vm.SelectedSource?.Kind == SourceKind.Playlist)
+            menu.Items.Add(Item("Remove from Playlist", _vm.RemoveFromPlaylistCommand));
+
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Show in File Explorer", _vm.ShowInExplorerCommand));
+    }
+
+    private static MenuItem Item(string header, ICommand command, string? gesture = null) =>
+        new() { Header = header, Command = command, InputGestureText = gesture ?? "" };
+
+    // ---------- Sidebar playlists ----------
+
+    private void OnPlaylistRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject) is { } item) item.IsSelected = true;
+    }
+
+    private void OnPlaylistContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        var menu = PlaylistList.ContextMenu!;
+        menu.Items.Clear();
+        if (PlaylistList.SelectedItem is not SourceItem playlist)
+        {
+            e.Handled = true;
+            return;
+        }
+        var rename = Item("Rename…", _vm.RenamePlaylistCommand);
+        rename.CommandParameter = playlist;
+        var delete = Item("Delete Playlist", _vm.DeletePlaylistCommand);
+        delete.CommandParameter = playlist;
+        menu.Items.Add(rename);
+        menu.Items.Add(delete);
+    }
+
+    // ---------- Up Next ----------
+
+    private void OnUpNextMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _dragStart = e.GetPosition(UpNextList);
+        _dragItem = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext as QueueItemViewModel;
+    }
+
+    private void OnUpNextMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragItem is null || e.LeftButton != MouseButtonState.Pressed) return;
+        var delta = e.GetPosition(UpNextList) - _dragStart;
+        if (Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        var item = _dragItem;
+        _dragItem = null;
+        DragDrop.DoDragDrop(UpNextList, new DataObject(typeof(QueueItemViewModel), item), DragDropEffects.Move);
+    }
+
+    private void OnUpNextDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(typeof(QueueItemViewModel)) is not QueueItemViewModel dragged) return;
+        var target = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext as QueueItemViewModel;
+        var to = target?.Index ?? (_vm.UpNext.Count - 1);
+        _vm.MoveUpNext(dragged.Index, to);
+        e.Handled = true;
+    }
+
+    private void OnUpNextDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is QueueItemViewModel item)
+            _vm.PlayFromUpNextCommand.Execute(item);
+    }
+
+    private void OnUpNextContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        var menu = UpNextList.ContextMenu!;
+        menu.Items.Clear();
+        if (UpNextList.SelectedItem is not QueueItemViewModel item)
+        {
+            e.Handled = true;
+            return;
+        }
+        var play = Item("Play Now", _vm.PlayFromUpNextCommand);
+        play.CommandParameter = item;
+        var remove = Item("Remove from Up Next", _vm.RemoveFromUpNextCommand);
+        remove.CommandParameter = item;
+        menu.Items.Add(play);
+        menu.Items.Add(remove);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Clear Up Next", _vm.ClearUpNextCommand));
+    }
+
+    // ---------- Now Playing ----------
+
+    private void OnSeekStart(object sender, MouseButtonEventArgs e) => _vm.IsSeeking = true;
+
+    private void OnSeekEnd(object sender, MouseButtonEventArgs e) => _vm.IsSeeking = false;
+
+    private void OnNowPlayingArtClick(object sender, MouseButtonEventArgs e) => _vm.FocusNowPlayingCommand.Execute(null);
+
+    // ---------- Menu ----------
+
+    private void OnMenuButtonClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = MenuButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        menu.Items.Add(Item("Add Music Folder…", _vm.AddMusicFolderCommand, "Ctrl+O"));
+        menu.Items.Add(Item("Check Music Folders for Changes", _vm.RescanCommand, "F5"));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("New Playlist", _vm.NewPlaylistCommand, "Ctrl+N"));
+        menu.Items.Add(Item(_vm.UndoLabel, _vm.UndoCommand, "Ctrl+Z"));
+        menu.Items.Add(new Separator());
+        var dark = Item("Dark Mode", _vm.ToggleThemeCommand);
+        dark.IsChecked = _vm.IsDarkTheme;
+        menu.Items.Add(dark);
+        menu.Items.Add(new MenuItem { Header = "Keyboard Shortcuts…", Command = new Presentation.Mvvm.RelayCommand(ShowShortcuts) });
+        menu.Items.Add(new MenuItem { Header = "About Wheelhouse", Command = new Presentation.Mvvm.RelayCommand(ShowAbout) });
+        menu.IsOpen = true;
+    }
+
+    private void ShowShortcuts() => MessageBox.Show(this,
+        "Space\tPlay / Pause\n" +
+        "Ctrl+Right / Left\tNext / Previous song\n" +
+        "Ctrl+Up / Down\tVolume\n" +
+        "Enter\tPlay the selected song\n" +
+        "Ctrl+F\tSearch (Esc clears)\n" +
+        "Ctrl+I\tGet Info\n" +
+        "Ctrl+Z\tUndo the last edit\n" +
+        "Ctrl+3 / 4 / 5 / 0\tRate the selected songs\n" +
+        "Ctrl+L\tShow the song that's playing\n" +
+        "Ctrl+1 / Ctrl+2\tCover Flow / Browser\n" +
+        "Ctrl+U\tShow or hide Up Next\n" +
+        "Ctrl+N\tNew playlist (Ctrl+Shift+N from selection)\n" +
+        "Ctrl+O\tAdd a music folder\n" +
+        "F5\tCheck music folders for changes\n" +
+        "Left / Right (in Cover Flow)\tPrevious / next album\n\n" +
+        "Keyboard media keys work even when Wheelhouse is in the background" +
+        (_mediaKeys?.IsGlobal == true ? "." : " (another app is using them right now, so they only work while Wheelhouse is active)."),
+        "Keyboard Shortcuts", MessageBoxButton.OK, MessageBoxImage.None);
+
+    private void ShowAbout()
+    {
+        var version = typeof(App).Assembly.GetName().Version;
+        MessageBox.Show(this,
+            $"Wheelhouse {version?.ToString(3)}\n\nA music library and iPod manager for Windows.\n\n" +
+            "Your library and settings are stored in:\n" + App.DataFolder + "\n\n" +
+            "Built with TagLib# (tag reading) and NAudio (playback).",
+            "About Wheelhouse", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // ---------- Drag and drop music onto the window ----------
+
+    private void OnWindowDragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(typeof(QueueItemViewModel))) return; // Up Next reordering
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void OnWindowDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && paths.Length > 0)
+        {
+            e.Handled = true;
+            await _vm.ImportAsync(paths);
+        }
+    }
+
+    // ---------- Helpers ----------
+
+    private static T? FindAncestor<T>(DependencyObject? d) where T : DependencyObject
+    {
+        while (d is not null)
+        {
+            if (d is T match) return match;
+            d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+        }
+        return null;
+    }
+}

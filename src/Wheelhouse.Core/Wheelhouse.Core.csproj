@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Wheelhouse.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(LocalDeps)' == 'true'">
+    <ProjectReference Include="$(LocalDepsDir)/TagLibShim/TagLibShim.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(LocalDeps)' != 'true'">
+    <PackageReference Include="TagLibSharp" Version="2.3.0" />
+  </ItemGroup>
+</Project>

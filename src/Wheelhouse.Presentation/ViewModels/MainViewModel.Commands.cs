@@ -1,0 +1,357 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using Wheelhouse.Core.Library;
+using Wheelhouse.Core.Models;
+using Wheelhouse.Core.Tags;
+using Wheelhouse.Core.Util;
+using Wheelhouse.Presentation.Mvvm;
+using Wheelhouse.Presentation.Services;
+
+namespace Wheelhouse.Presentation.ViewModels;
+
+public sealed partial class MainViewModel
+{
+    // ================= Up Next =================
+
+    public ObservableCollection<QueueItemViewModel> UpNext { get; }
+
+    public bool ShowUpNext
+    {
+        get => _settings.ShowUpNext;
+        set
+        {
+            if (_settings.ShowUpNext == value) return;
+            _settings.ShowUpNext = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string UpNextHeader => _queue.Shuffle ? "SHUFFLING" : (string.IsNullOrEmpty(_queue.ContextName) ? "NEXT" : "NEXT FROM " + _queue.ContextName.ToUpperInvariant());
+
+    public bool HasUpNext => UpNext.Count > 0;
+
+    private void RebuildUpNext()
+    {
+        UpNext.Clear();
+        var i = 0;
+        foreach (var (id, queued) in _queue.Upcoming(200))
+        {
+            var t = _library.Get(id);
+            if (t is not null) UpNext.Add(new QueueItemViewModel(i, t, queued));
+            i++;
+        }
+        OnPropertyChanged(nameof(UpNextHeader));
+        OnPropertyChanged(nameof(HasUpNext));
+    }
+
+    /// <summary>Called by the view when a song is dragged to a new place in Up Next.</summary>
+    public void MoveUpNext(int from, int to) => _queue.MoveUpcoming(from, to);
+
+    // ================= Undo =================
+
+    public bool CanUndo => _editor.CanUndo;
+    public string UndoLabel => _editor.UndoDescription is { } d ? "Undo " + d : "Undo";
+
+    // ================= Theme =================
+
+    public bool IsDarkTheme
+    {
+        get => _settings.Theme == AppTheme.Dark;
+        set
+        {
+            var theme = value ? AppTheme.Dark : AppTheme.Light;
+            if (_settings.Theme == theme) return;
+            _settings.Theme = theme;
+            OnPropertyChanged();
+            ThemeChanged?.Invoke(this, theme);
+        }
+    }
+
+    public event EventHandler<AppTheme>? ThemeChanged;
+
+    // ================= Commands =================
+
+    public RelayCommand PlayPauseCommand { get; private set; } = null!;
+    public RelayCommand NextCommand { get; private set; } = null!;
+    public RelayCommand PreviousCommand { get; private set; } = null!;
+    public RelayCommand ToggleShuffleCommand { get; private set; } = null!;
+    public RelayCommand CycleRepeatCommand { get; private set; } = null!;
+    public RelayCommand ToggleUpNextCommand { get; private set; } = null!;
+    public RelayCommand ShowCoverFlowCommand { get; private set; } = null!;
+    public RelayCommand ShowBrowserCommand { get; private set; } = null!;
+    public RelayCommand PlayRowCommand { get; private set; } = null!;
+    public RelayCommand PlayAlbumCommand { get; private set; } = null!;
+    public RelayCommand PlaySelectedCommand { get; private set; } = null!;
+    public RelayCommand PlayNextCommand { get; private set; } = null!;
+    public RelayCommand AddToUpNextCommand { get; private set; } = null!;
+    public RelayCommand PlayFromUpNextCommand { get; private set; } = null!;
+    public RelayCommand RemoveFromUpNextCommand { get; private set; } = null!;
+    public RelayCommand ClearUpNextCommand { get; private set; } = null!;
+    public RelayCommand GetInfoCommand { get; private set; } = null!;
+    public RelayCommand SetRatingCommand { get; private set; } = null!;
+    public RelayCommand UndoCommand { get; private set; } = null!;
+    public RelayCommand ShowInExplorerCommand { get; private set; } = null!;
+    public RelayCommand AddMusicFolderCommand { get; private set; } = null!;
+    public RelayCommand RescanCommand { get; private set; } = null!;
+    public RelayCommand NewPlaylistCommand { get; private set; } = null!;
+    public RelayCommand NewPlaylistFromSelectionCommand { get; private set; } = null!;
+    public RelayCommand AddToPlaylistCommand { get; private set; } = null!;
+    public RelayCommand RemoveFromPlaylistCommand { get; private set; } = null!;
+    public RelayCommand RenamePlaylistCommand { get; private set; } = null!;
+    public RelayCommand DeletePlaylistCommand { get; private set; } = null!;
+    public RelayCommand ToggleThemeCommand { get; private set; } = null!;
+    public RelayCommand CoverFlowStepCommand { get; private set; } = null!;
+    public RelayCommand FocusNowPlayingCommand { get; private set; } = null!;
+
+    private void CreateCommands()
+    {
+        PlayPauseCommand = new RelayCommand(PlayPause);
+        NextCommand = new RelayCommand(Next);
+        PreviousCommand = new RelayCommand(Previous);
+        ToggleShuffleCommand = new RelayCommand(() => Shuffle = !Shuffle);
+        CycleRepeatCommand = new RelayCommand(() => Repeat = Repeat switch { RepeatMode.Off => RepeatMode.All, RepeatMode.All => RepeatMode.One, _ => RepeatMode.Off });
+        ToggleUpNextCommand = new RelayCommand(() => ShowUpNext = !ShowUpNext);
+        ShowCoverFlowCommand = new RelayCommand(() => SetViewMode(LibraryViewMode.CoverFlow));
+        ShowBrowserCommand = new RelayCommand(() => SetViewMode(LibraryViewMode.Browser));
+        PlayRowCommand = new RelayCommand(p => PlayRow(p as TrackRowViewModel));
+        PlayAlbumCommand = new RelayCommand(p => PlayAlbum(p as AlbumViewModel ?? CenterAlbum));
+        PlaySelectedCommand = new RelayCommand(() => PlayRow(_selectedRows.OfType<TrackRowViewModel>().FirstOrDefault()));
+        PlayNextCommand = new RelayCommand(() => QueueSelection(next: true));
+        AddToUpNextCommand = new RelayCommand(() => QueueSelection(next: false));
+        PlayFromUpNextCommand = new RelayCommand(p =>
+        {
+            if (p is not QueueItemViewModel item) return;
+            _queue.MoveUpcoming(item.Index, 0);
+            Next();
+        });
+        RemoveFromUpNextCommand = new RelayCommand(p =>
+        {
+            if (p is QueueItemViewModel item) _queue.RemoveUpcomingAt(item.Index);
+        });
+        ClearUpNextCommand = new RelayCommand(() => _queue.ClearUpcoming());
+        GetInfoCommand = new RelayCommand(GetInfo, () => HasSelection);
+        SetRatingCommand = new RelayCommand(p => _ = SetRatingAsync(Convert.ToInt32(p, CultureInfo.InvariantCulture)));
+        UndoCommand = new RelayCommand(() => _ = UndoAsync(), () => CanUndo);
+        ShowInExplorerCommand = new RelayCommand(() =>
+        {
+            var t = SelectedTrackList().FirstOrDefault() ?? _nowPlaying;
+            if (t is not null) _ui.RevealInExplorer(t.Path);
+        });
+        AddMusicFolderCommand = new RelayCommand(() =>
+        {
+            var folder = _ui.PickFolder("Choose a folder with your music");
+            if (folder is not null) _ = ImportAsync(new[] { folder });
+        });
+        RescanCommand = new RelayCommand(() => _ = ScanAsync(_library.WatchFolders, "Checking your music folders"), () => !_isScanning);
+        NewPlaylistCommand = new RelayCommand(() => NewPlaylist(withSelection: false));
+        NewPlaylistFromSelectionCommand = new RelayCommand(() => NewPlaylist(withSelection: true));
+        AddToPlaylistCommand = new RelayCommand(p =>
+        {
+            if (p is not SourceItem { CanAcceptSongs: true } target) return;
+            var ids = SelectedTrackList().Select(t => t.Id).ToList();
+            if (ids.Count == 0) return;
+            _library.AddToPlaylist(target.PlaylistId, ids);
+            Activity = $"Added {TimeFormat.Count(ids.Count, "song", "songs")} to “{target.Name}”";
+            ClearActivityLater(3);
+        });
+        RemoveFromPlaylistCommand = new RelayCommand(() =>
+        {
+            if (_selectedSource is not { Kind: SourceKind.Playlist } source) return;
+            var ids = SelectedTrackList().Select(t => t.Id).ToList();
+            if (ids.Count > 0) _library.RemoveFromPlaylist(source.PlaylistId, ids);
+        });
+        RenamePlaylistCommand = new RelayCommand(p =>
+        {
+            if ((p as SourceItem ?? _selectedSource) is not { IsPlaylist: true } item) return;
+            var name = _ui.Prompt("Rename Playlist", "New name:", item.Name);
+            if (!string.IsNullOrWhiteSpace(name)) _library.RenamePlaylist(item.PlaylistId, name);
+        });
+        DeletePlaylistCommand = new RelayCommand(p =>
+        {
+            if ((p as SourceItem ?? _selectedSource) is not { IsPlaylist: true } item) return;
+            if (_ui.Confirm("Delete Playlist", $"Delete the playlist “{item.Name}”? The songs stay in your library.")) _library.DeletePlaylist(item.PlaylistId);
+        });
+        ToggleThemeCommand = new RelayCommand(() => IsDarkTheme = !IsDarkTheme);
+        CoverFlowStepCommand = new RelayCommand(p => CoverFlowIndex += Convert.ToInt32(p, CultureInfo.InvariantCulture));
+        FocusNowPlayingCommand = new RelayCommand(() =>
+        {
+            if (_nowPlaying is null) return;
+            if (!IsMusicSource) SelectedSource = MusicSource;
+            if (ShowCoverFlow)
+            {
+                var idx = _albums.ToList().FindIndex(a => a.Key == _nowPlaying.AlbumKey);
+                if (idx >= 0) CoverFlowIndex = idx;
+            }
+            NowPlayingFocusRequested?.Invoke(this, _nowPlaying.Id);
+        });
+    }
+
+    /// <summary>Asks the view to scroll the list to a song.</summary>
+    public event EventHandler<long>? NowPlayingFocusRequested;
+
+    private void QueueSelection(bool next)
+    {
+        var ids = SelectedTrackList().Select(t => t.Id).ToList();
+        if (ids.Count == 0) return;
+        if (_queue.Current == 0)
+        {
+            // Nothing playing: just play them.
+            PlayFrom(SelectedTrackList(), 0, "Up Next");
+            return;
+        }
+        if (next) _queue.PlayNext(ids);
+        else _queue.AddToUpNext(ids);
+        ShowUpNext = true;
+    }
+
+    private async void GetInfo()
+    {
+        var tracks = SelectedTrackList();
+        if (tracks.Count == 0) return;
+        var vm = new GetInfoViewModel(tracks);
+        if (!_ui.ShowGetInfo(vm)) return;
+        var edit = vm.BuildEdit();
+        if (edit.IsEmpty) return;
+        await SaveEditAsync(tracks.Select(t => t.Id).ToList(), edit);
+    }
+
+    private async Task SaveEditAsync(IReadOnlyList<long> ids, TagEdit edit)
+    {
+        Activity = edit.ChangesTags ? $"Saving changes to {TimeFormat.Count(ids.Count, "song", "songs")}…" : null;
+        TagEditResult result;
+        try
+        {
+            result = await _editor.ApplyAsync(ids, edit);
+        }
+        catch (Exception ex)
+        {
+            Activity = null;
+            _ui.ShowError("Couldn't save changes", ex.Message);
+            return;
+        }
+        Activity = null;
+        ReportFailures(result, "Some files couldn't be updated");
+        UndoCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task SetRatingAsync(int stars)
+    {
+        var ids = SelectedTrackList().Select(t => t.Id).ToList();
+        if (ids.Count == 0 && _nowPlaying is not null) ids.Add(_nowPlaying.Id);
+        if (ids.Count == 0) return;
+        await SaveEditAsync(ids, new TagEdit { Stars = Math.Clamp(stars, 0, 5) });
+        OnPropertyChanged(nameof(SelectionStars));
+    }
+
+    private async Task UndoAsync()
+    {
+        if (!_editor.CanUndo) return;
+        Activity = "Undoing…";
+        var result = await _editor.UndoAsync();
+        Activity = null;
+        if (result is not null) ReportFailures(result, "Some files couldn't be restored");
+    }
+
+    private void ReportFailures(TagEditResult result, string title)
+    {
+        if (result.Failures.Count == 0) return;
+        var lines = result.Failures.Take(8).Select(f => $"• {Path.GetFileName(f.path)}: {f.error}");
+        var more = result.Failures.Count > 8 ? $"\n…and {result.Failures.Count - 8} more." : "";
+        _ui.ShowError(title, "These files may be read-only or open in another program. The library still shows your changes.\n\n" + string.Join("\n", lines) + more);
+    }
+
+    private void NewPlaylist(bool withSelection)
+    {
+        var name = _ui.Prompt("New Playlist", "Playlist name:", "Untitled Playlist");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var playlist = _library.CreatePlaylist(name);
+        if (withSelection)
+        {
+            var ids = SelectedTrackList().Select(t => t.Id).ToList();
+            if (ids.Count > 0) _library.AddToPlaylist(playlist.Id, ids);
+        }
+        var item = Playlists.FirstOrDefault(p => p.PlaylistId == playlist.Id);
+        if (item is not null) SelectedSource = item;
+    }
+
+    // ================= Importing =================
+
+    public bool IsScanning
+    {
+        get => _isScanning;
+        private set
+        {
+            if (Set(ref _isScanning, value)) RescanCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    /// <summary>Adds folders (watched from now on) and loose files (e.g. dropped on the window).</summary>
+    public async Task ImportAsync(IEnumerable<string> paths)
+    {
+        var list = paths.ToList();
+        var folders = list.Where(Directory.Exists).ToList();
+        var files = list.Where(File.Exists).ToList();
+        foreach (var f in folders) _library.AddWatchFolder(f);
+        if (folders.Count > 0) await ScanAsync(folders, "Adding music");
+        if (files.Count > 0) await ScanFilesAsync(files);
+    }
+
+    public async Task ScanAsync(IReadOnlyList<string> folders, string verb)
+    {
+        if (folders.Count == 0 || _isScanning) return;
+        IsScanning = true;
+        var progress = new Progress<ScanProgress>(p => Activity = !_isScanning || p.Finished ? _activity :
+            p.FilesProcessed == 0 ? $"{verb}… found {p.FilesFound:N0} files" : $"{verb}… {p.FilesProcessed:N0} of {p.FilesFound:N0} files");
+        try
+        {
+            var result = await _scanner.ScanFoldersAsync(folders, progress);
+            Activity = Summary(result);
+            ClearActivityLater(6);
+        }
+        catch (Exception ex)
+        {
+            Activity = $"{verb} stopped: {ex.Message}";
+            ClearActivityLater(8);
+        }
+        finally
+        {
+            IsScanning = false;
+            OnPropertyChanged(nameof(IsLibraryEmpty));
+            Refresh();
+        }
+    }
+
+    private async Task ScanFilesAsync(IReadOnlyList<string> files)
+    {
+        IsScanning = true;
+        try
+        {
+            var result = await _scanner.ScanFilesAsync(files);
+            Activity = Summary(result);
+            ClearActivityLater(6);
+        }
+        finally
+        {
+            IsScanning = false;
+            Refresh();
+        }
+    }
+
+    /// <summary>Called when the folder watcher applied changes it noticed on its own.</summary>
+    public void OnWatcherApplied(ScanProgress result)
+    {
+        Activity = Summary(result);
+        ClearActivityLater(5);
+    }
+
+    private static string Summary(ScanProgress r)
+    {
+        var parts = new List<string>();
+        if (r.Added > 0) parts.Add($"added {TimeFormat.Count(r.Added, "song", "songs")}");
+        if (r.Updated > 0) parts.Add($"updated {r.Updated:N0}");
+        if (r.Removed > 0) parts.Add($"removed {r.Removed:N0} missing");
+        if (parts.Count == 0) return "Your library is up to date.";
+        var text = string.Join(", ", parts) + ".";
+        return char.ToUpperInvariant(text[0]) + text[1..];
+    }
+}

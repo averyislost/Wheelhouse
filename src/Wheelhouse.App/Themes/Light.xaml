@@ -1,0 +1,69 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Light theme colors. Every control uses these through DynamicResource, so switching themes is instant. -->
+    <SolidColorBrush x:Key="WindowBackground" Color="#E9ECF0" />
+    <SolidColorBrush x:Key="ChromeBackground" Color="#F4F6F9" />
+    <SolidColorBrush x:Key="SidebarBackground" Color="#EEF1F5" />
+    <SolidColorBrush x:Key="ContentBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="PanelBackground" Color="#FAFBFC" />
+    <SolidColorBrush x:Key="BorderBrush" Color="#D9DEE5" />
+    <SolidColorBrush x:Key="BorderStrong" Color="#B7C0CB" />
+    <SolidColorBrush x:Key="TextBrush" Color="#1B1F24" />
+    <SolidColorBrush x:Key="TextMuted" Color="#4A535E" />
+    <SolidColorBrush x:Key="TextSubtle" Color="#5B6470" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#2563C9" />
+    <SolidColorBrush x:Key="AccentHover" Color="#1A4C9E" />
+    <SolidColorBrush x:Key="AccentText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SelectionBackground" Color="#DCE8FB" />
+    <SolidColorBrush x:Key="SelectionInactive" Color="#E7EDF6" />
+    <SolidColorBrush x:Key="RowAlt" Color="#F6F8FA" />
+    <SolidColorBrush x:Key="RowHover" Color="#EEF3FB" />
+    <SolidColorBrush x:Key="LcdBackground" Color="#EEF2E7" />
+    <SolidColorBrush x:Key="LcdBorder" Color="#C9D1BA" />
+    <SolidColorBrush x:Key="LcdText" Color="#1B1F24" />
+    <SolidColorBrush x:Key="LcdSubtext" Color="#4F5944" />
+    <SolidColorBrush x:Key="LcdInk" Color="#5A6748" />
+    <SolidColorBrush x:Key="LcdTrack" Color="#D3DAC6" />
+    <SolidColorBrush x:Key="CoverFlowBackground" Color="#14171B" />
+    <SolidColorBrush x:Key="CoverFlowText" Color="#F1F3F6" />
+    <SolidColorBrush x:Key="CoverFlowSubtext" Color="#A9B2BE" />
+    <SolidColorBrush x:Key="BadgeCopyBackground" Color="#E6EAF0" />
+    <SolidColorBrush x:Key="BadgeCopyText" Color="#3A434E" />
+    <SolidColorBrush x:Key="BadgeConvertBackground" Color="#DFF1E5" />
+    <SolidColorBrush x:Key="BadgeConvertText" Color="#1F5132" />
+    <SolidColorBrush x:Key="StarBrush" Color="#8A5A0E" />
+    <SolidColorBrush x:Key="InputBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="PlaceholderText" Color="#7A838E" />
+    <SolidColorBrush x:Key="EditedBadgeBackground" Color="#DCE8FB" />
+    <SolidColorBrush x:Key="EditedBadgeText" Color="#1A4C9E" />
+    <SolidColorBrush x:Key="ScrollThumb" Color="#C3CAD3" />
+    <SolidColorBrush x:Key="HeaderBackground" Color="#F4F6F9" />
+    <SolidColorBrush x:Key="MenuBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="NowPlayingBrush" Color="#2563C9" />
+    <SolidColorBrush x:Key="WarningText" Color="#8A4B0A" />
+    <LinearGradientBrush x:Key="RaisedButtonBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#FFFFFF" />
+        <GradientStop Offset="1" Color="#E4E8EE" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="RaisedButtonHover" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#FFFFFF" />
+        <GradientStop Offset="1" Color="#EDF0F4" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="AccentButtonBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#4A86E8" />
+        <GradientStop Offset="1" Color="#1D52AA" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="AccentButtonHover" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#5A92EC" />
+        <GradientStop Offset="1" Color="#2560BE" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="ToolbarBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#F7F8FA" />
+        <GradientStop Offset="1" Color="#ECEFF3" />
+    </LinearGradientBrush>
+    <Color x:Key="ShadowColor">#101828</Color>
+    <Color x:Key="InnerHighlightColor">#FFFFFF</Color>
+    <Color x:Key="ButtonBorderColor">#B7C0CB</Color>
+    <Color x:Key="AccentBorderColor">#1A4C9E</Color>
+    <Color x:Key="LcdShadowColor">#3C4828</Color>
+</ResourceDictionary>

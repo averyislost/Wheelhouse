@@ -1,0 +1,124 @@
+using Wheelhouse.Core.Formats;
+using Wheelhouse.Core.Library;
+using Wheelhouse.Core.Models;
+using Wheelhouse.Core.Util;
+using Wheelhouse.Presentation.Mvvm;
+
+namespace Wheelhouse.Presentation.ViewModels;
+
+/// <summary>One row in the song list. Reads straight from the track, so a refresh is just a property-changed event.</summary>
+public sealed class TrackRowViewModel : ObservableObject
+{
+    private bool _isNowPlaying;
+
+    public TrackRowViewModel(Track track) => Track = track;
+
+    public Track Track { get; }
+    public long Id => Track.Id;
+    public string TrackNumber => Track.TrackNumber > 0 ? Track.TrackNumber.ToString() : "";
+    public string Title => Track.DisplayTitle;
+    public string Time => TimeFormat.Clock(Track.Duration);
+    public string Artist => Track.Artist;
+    public string Album => Track.Album;
+    public string Genre => Track.Genre;
+    public string Year => Track.Year > 0 ? Track.Year.ToString() : "";
+    public int Stars => Track.Stars;
+    public string RatingText => Track.Stars == 0 ? "" : new string('★', Track.Stars) + new string('☆', 5 - Track.Stars);
+    public string Plays => Track.PlayCount > 0 ? Track.PlayCount.ToString("N0") : "";
+    public string SourceFormat => FormatInfo.Describe(Track);
+    public string IpodFormat => FormatInfo.PlanForIpod(Track).Label;
+    public bool IpodConverts => FormatInfo.PlanForIpod(Track).Action is not IpodAction.Copy;
+
+    public bool IsNowPlaying
+    {
+        get => _isNowPlaying;
+        set => Set(ref _isNowPlaying, value);
+    }
+
+    public void Refresh() => OnPropertyChanged(string.Empty);
+}
+
+public sealed class AlbumViewModel
+{
+    public AlbumViewModel(LibraryQuery.AlbumGroup group) => Group = group;
+
+    public LibraryQuery.AlbumGroup Group { get; }
+    public string Key => Group.Key;
+    public string Title => Group.Title;
+    public string Artist => Group.Artist;
+    public string YearText => Group.Year > 0 ? Group.Year.ToString() : "";
+    public string Subtitle => Group.Year > 0 ? $"{Group.Artist} · {Group.Year}" : Group.Artist;
+
+    /// <summary>The file the cover is read from (embedded art or an image beside it).</summary>
+    public string ArtworkPath => Group.FirstTrack.Path;
+
+    /// <summary>Two letters shown on albums with no artwork.</summary>
+    public string Initials
+    {
+        get
+        {
+            var words = Group.Title.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(w => !w.Equals("the", StringComparison.OrdinalIgnoreCase) && char.IsLetterOrDigit(w[0])).ToList();
+            if (words.Count == 0) return "♪";
+            return words.Count == 1 ? words[0][..Math.Min(2, words[0].Length)] : $"{words[0][0]}{words[1][0]}";
+        }
+    }
+}
+
+/// <summary>An entry in a column of the column browser. Value null means "All".</summary>
+public sealed record BrowserItem(string Label, string? Value)
+{
+    public override string ToString() => Label;
+}
+
+public enum SourceKind
+{
+    Music,
+    Playlist,
+    SmartPlaylist,
+}
+
+public sealed class SourceItem : ObservableObject
+{
+    private string _name;
+
+    public SourceItem(SourceKind kind, string name, long playlistId = 0)
+    {
+        Kind = kind;
+        _name = name;
+        PlaylistId = playlistId;
+    }
+
+    public SourceKind Kind { get; }
+    public long PlaylistId { get; }
+    public bool IsPlaylist => Kind is SourceKind.Playlist or SourceKind.SmartPlaylist;
+    public bool IsSmart => Kind == SourceKind.SmartPlaylist;
+    public bool CanAcceptSongs => Kind == SourceKind.Playlist;
+
+    public string Name
+    {
+        get => _name;
+        set => Set(ref _name, value);
+    }
+
+    public override string ToString() => Name;
+}
+
+public sealed class QueueItemViewModel
+{
+    public QueueItemViewModel(int index, Track track, bool queued)
+    {
+        Index = index;
+        Track = track;
+        IsQueued = queued;
+    }
+
+    public int Index { get; }
+    public Track Track { get; }
+    public long Id => Track.Id;
+    public string Title => Track.DisplayTitle;
+    public string Artist => Track.Artist;
+    public string Time => TimeFormat.Clock(Track.Duration);
+    public bool IsQueued { get; }
+    public string ArtworkPath => Track.Path;
+}

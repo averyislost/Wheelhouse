@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>0.1.0</Version>
+    <Company>Wheelhouse</Company>
+    <Product>Wheelhouse</Product>
+    <!-- Developer-only switch: build against local source copies of TagLib# and NAudio
+         instead of NuGet packages (used when NuGet is unreachable). Normal builds ignore it. -->
+    <LocalDeps Condition="'$(LocalDeps)' == ''">false</LocalDeps>
+  </PropertyGroup>
+</Project>

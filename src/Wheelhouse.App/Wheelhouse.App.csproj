@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Wheelhouse.App</RootNamespace>
+    <AssemblyName>Wheelhouse</AssemblyName>
+    <ApplicationIcon>Assets\Wheelhouse.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Run on newer .NET versions too, so installing only a newer SDK still works. -->
+    <RollForward>LatestMajor</RollForward>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Wheelhouse.Core/Wheelhouse.Core.csproj" />
+    <ProjectReference Include="../Wheelhouse.Playback/Wheelhouse.Playback.csproj" />
+    <ProjectReference Include="../Wheelhouse.Presentation/Wheelhouse.Presentation.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\Wheelhouse.png" />
+  </ItemGroup>
+</Project>

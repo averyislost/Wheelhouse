@@ -1,0 +1,267 @@
+using Wheelhouse.Core.Library;
+using Wheelhouse.Core.Playback;
+using Wheelhouse.Core.Tags;
+using Wheelhouse.Presentation.Services;
+using Wheelhouse.Presentation.ViewModels;
+
+namespace Wheelhouse.SelfTest;
+
+internal sealed class FakePlayer : IAudioPlayer
+{
+    public event EventHandler<TrackStartedEventArgs>? TrackStarted;
+    public event EventHandler<long>? QueueEnded;
+    public event EventHandler<PlaybackErrorEventArgs>? Error;
+
+    public PlayerState State { get; private set; }
+    public long CurrentTrackId { get; private set; }
+    public TimeSpan Position { get; set; }
+    public TimeSpan Duration { get; set; } = TimeSpan.FromSeconds(200);
+    public float Volume { get; set; }
+    public long NextId { get; private set; }
+    public List<long> Played { get; } = new();
+
+    public void Play(string path, long trackId)
+    {
+        var prev = CurrentTrackId;
+        CurrentTrackId = trackId;
+        Position = TimeSpan.Zero;
+        State = PlayerState.Playing;
+        Played.Add(trackId);
+        TrackStarted?.Invoke(this, new TrackStartedEventArgs(trackId, prev, false));
+    }
+
+    public void SetNext(string? path, long trackId) => NextId = path is null ? 0 : trackId;
+
+    /// <summary>Simulates the current song reaching its end.</summary>
+    public void Finish()
+    {
+        var prev = CurrentTrackId;
+        if (NextId != 0)
+        {
+            CurrentTrackId = NextId;
+            NextId = 0;
+            Position = TimeSpan.Zero;
+            Played.Add(CurrentTrackId);
+            TrackStarted?.Invoke(this, new TrackStartedEventArgs(CurrentTrackId, prev, true));
+        }
+        else
+        {
+            State = PlayerState.Stopped;
+            QueueEnded?.Invoke(this, prev);
+        }
+    }
+
+    public void RaiseError(long id) => Error?.Invoke(this, new PlaybackErrorEventArgs(id, "test"));
+    public void Pause() => State = PlayerState.Paused;
+    public void Resume() => State = PlayerState.Playing;
+    public void Stop() => State = PlayerState.Stopped;
+    public void Seek(TimeSpan position) => Position = position;
+    public void GetSpectrum(float[] bands) => Array.Clear(bands);
+    public void Dispose() { }
+}
+
+internal sealed class FakeUi : IUiServices
+{
+    public Func<GetInfoViewModel, bool>? OnGetInfo { get; set; }
+    public string? PromptAnswer { get; set; }
+    public List<string> Errors { get; } = new();
+
+    public void Post(Action action) => action();
+    public string? PickFolder(string title) => null;
+    public bool ShowGetInfo(GetInfoViewModel viewModel) => OnGetInfo?.Invoke(viewModel) ?? false;
+    public string? Prompt(string title, string message, string initialText) => PromptAnswer;
+    public bool Confirm(string title, string message) => true;
+    public void ShowError(string title, string message) => Errors.Add(title + ": " + message);
+    public void RevealInExplorer(string path) { }
+}
+
+internal static class ViewModelTests
+{
+    public static async Task RunAsync(Check t, string musicFolder, string work)
+    {
+        QueueTests(t);
+
+        t.Equal("listen: finished = play", ListenOutcome.Play, ListenCounter.Classify(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(200), true));
+        t.Equal("listen: half way = play", ListenOutcome.Play, ListenCounter.Classify(TimeSpan.FromSeconds(101), TimeSpan.FromSeconds(200), false));
+        t.Equal("listen: 10 s then next = skip", ListenOutcome.Skip, ListenCounter.Classify(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(200), false));
+        t.Equal("listen: 1 s flick = nothing", ListenOutcome.None, ListenCounter.Classify(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(200), false));
+
+        var library = new MusicLibrary(new LibraryStore(Path.Combine(work, "vmdata")), TimeSpan.FromMilliseconds(50));
+        var scanner = new LibraryScanner(library);
+        var editor = new TagEditor(library);
+        var player = new FakePlayer();
+        var ui = new FakeUi();
+        var settingsStore = new SettingsStore(Path.Combine(work, "vmdata"));
+        var vm = new MainViewModel(library, scanner, editor, player, ui, settingsStore.Load(), settingsStore);
+
+        t.True("vm: empty library flagged", vm.IsLibraryEmpty);
+        await vm.ImportAsync(new[] { musicFolder });
+        await WaitFor(() => vm.Albums.Count > 0);
+        t.True("vm: import fills library", !vm.IsLibraryEmpty && library.Count > 0);
+        t.True("vm: cover flow is default", vm.ShowCoverFlow);
+        t.True("vm: albums built", vm.Albums.Any(a => a.Title == "Wish You Were Here"));
+
+        await vm.WhenRefreshed;
+        vm.Activity = null;
+        var wywh = vm.Albums.ToList().FindIndex(a => a.Title == "Wish You Were Here");
+        vm.CoverFlowIndex = wywh;
+        t.Equal("vm: center album lists its songs", 3, vm.Tracks.Count);
+        t.Equal("vm: in album order", "Welcome to the Machine", vm.Tracks[0].Title);
+        t.True("vm: status mentions album", vm.StatusText.StartsWith("Wish You Were Here"), vm.StatusText);
+
+        // Search narrows Cover Flow
+        vm.SearchText = "beatles";
+        await WaitFor(() => vm.Albums.Count == 1);
+        t.Equal("vm: search narrows albums", "Abbey Road", vm.Albums.Single().Title);
+        vm.SearchText = "";
+        await WaitFor(() => vm.Albums.Count > 1);
+        await vm.WhenRefreshed;
+
+        // Browser mode
+        vm.ShowBrowserCommand.Execute(null);
+        await WaitFor(() => vm.GenreColumn.Count > 0);
+        t.True("vm: browser mode on", vm.ShowBrowser && !vm.ShowCoverFlow);
+        t.True("vm: genre column has All", vm.GenreColumn[0].Value is null && vm.GenreColumn[0].Label.StartsWith("All"));
+        vm.SelectedGenre = vm.GenreColumn.First(g => g.Value == "Rock");
+        await WaitFor(() => vm.Tracks.Count == 5);
+        t.Equal("vm: genre filter", 5, vm.Tracks.Count);
+        vm.SelectedArtist = vm.ArtistColumn.First(a => a.Value == "Pink Floyd");
+        await WaitFor(() => vm.Tracks.Count == 3);
+        t.Equal("vm: artist filter", 3, vm.Tracks.Count);
+        vm.SortBy(Wheelhouse.Core.Library.TrackSortColumn.Title);
+        await WaitFor(() => vm.Tracks[0].Title == "Have a Cigar");
+        t.Equal("vm: sort by name", "Have a Cigar", vm.Tracks[0].Title);
+
+        // Playback: play the album, let it run gaplessly, count plays
+        vm.ShowCoverFlowCommand.Execute(null);
+        await vm.WhenRefreshed;
+        vm.CoverFlowIndex = vm.Albums.ToList().FindIndex(a => a.Title == "Wish You Were Here");
+        vm.PlayAlbumCommand.Execute(vm.CenterAlbum);
+        var first = vm.Tracks[0].Track;
+        t.Equal("vm: album plays from track 1", first.Id, player.CurrentTrackId);
+        t.Equal("vm: now playing title", "Welcome to the Machine", vm.NowTitle);
+        t.True("vm: next song pre-loaded for gapless", player.NextId == vm.Tracks[1].Id);
+        t.Equal("vm: Up Next shows the rest of the album", 2, vm.UpNext.Count);
+        t.True("vm: now-playing row marked", vm.Tracks[0].IsNowPlaying);
+
+        player.Finish();
+        t.Equal("vm: gapless hand-over moves to track 2", vm.Tracks[1].Id, player.CurrentTrackId);
+        t.Equal("vm: finished song counted as a play", 1, library.Get(first.Id)!.PlayCount);
+        t.Equal("vm: Up Next shrinks", 1, vm.UpNext.Count);
+
+        player.Position = TimeSpan.FromSeconds(8);
+        var second = vm.Tracks[1].Track;
+        vm.NextCommand.Execute(null);
+        t.Equal("vm: Next after 8 s counts a skip", 1, library.Get(second.Id)!.SkipCount);
+        t.Equal("vm: Next plays track 3", vm.Tracks[2].Id, player.CurrentTrackId);
+
+        // Queue a song to play next
+        var beatles = library.Snapshot().First(x => x.Artist == "The Beatles");
+        vm.SelectedRows = new List<object> { new TrackRowViewModel(beatles) };
+        vm.PlayNextCommand.Execute(null);
+        t.Equal("vm: Play Next puts song first in Up Next", beatles.Id, vm.UpNext.FirstOrDefault()?.Id ?? 0);
+        t.True("vm: and pre-loads it", player.NextId == beatles.Id);
+        player.Finish();
+        t.Equal("vm: queued song plays next", beatles.Id, player.CurrentTrackId);
+        player.Finish();
+        t.True("vm: end of queue stops", !vm.HasNowPlaying && !vm.IsPlaying);
+
+        // Repeat one
+        vm.Repeat = RepeatMode.One;
+        vm.PlayAlbumCommand.Execute(vm.CenterAlbum);
+        t.Equal("vm: repeat one pre-loads the same song", player.CurrentTrackId, player.NextId);
+        vm.Repeat = RepeatMode.Off;
+        t.True("vm: repeat off pre-loads the next song", player.NextId != player.CurrentTrackId);
+        vm.StopPlayback();
+
+        // Get Info batch edit through the dialog
+        vm.CoverFlowIndex = vm.Albums.ToList().FindIndex(a => a.Title == "Abbey Road");
+        vm.SelectedRows = vm.Tracks.Cast<object>().ToList();
+        t.True("vm: Get Info enabled with a selection", vm.GetInfoCommand.CanExecute(null));
+        GetInfoViewModel? shown = null;
+        ui.OnGetInfo = info =>
+        {
+            shown = info;
+            info.Genre.Value = "British Rock";
+            info.SetStarsCommand.Execute(4);
+            return true;
+        };
+        vm.GetInfoCommand.Execute(null);
+        await WaitFor(() => vm.UndoCommand.CanExecute(null)); // the save has finished once it can be undone
+        t.True("vm: Get Info title disabled for many songs", shown is not null && !shown.Title.IsEnabled);
+        t.True("vm: mixed titles shown as Mixed", shown is not null && shown.Title.IsMixed && shown.Title.Placeholder == "Mixed");
+        t.True("vm: untouched mixed field not applied", shown is not null && shown.BuildEdit().Title is null);
+        t.True("vm: genre saved to files", library.Snapshot().Where(x => x.Album == "Abbey Road").All(x => TagReader.Read(x.Path).Genre == "British Rock"));
+        t.True("vm: rating saved", library.Snapshot().Where(x => x.Album == "Abbey Road").All(x => x.Stars == 4));
+        t.True("vm: undo available", vm.UndoCommand.CanExecute(null));
+        vm.UndoCommand.Execute(null);
+        await WaitFor(() => !vm.UndoCommand.CanExecute(null) && vm.Activity is null);
+        t.True("vm: undo restored genre in files", library.Snapshot().Where(x => x.Album == "Abbey Road").All(x => TagReader.Read(x.Path).Genre == "Rock"));
+        t.True("vm: no error dialogs", ui.Errors.Count == 0, string.Join(" | ", ui.Errors));
+
+        // Playlists
+        ui.PromptAnswer = "Road Trip";
+        vm.NewPlaylistFromSelectionCommand.Execute(null);
+        await WaitFor(() => vm.SelectedSource?.Name == "Road Trip" && vm.Tracks.Count == 2);
+        t.Equal("vm: new playlist from selection", 2, vm.Tracks.Count);
+        t.True("vm: playlist listed in sidebar", vm.Playlists.Any(p => p.Name == "Road Trip" && !p.IsSmart));
+        t.True("vm: cover flow hidden for playlists", !vm.ShowCoverFlow && !vm.ShowBrowser);
+        vm.SelectedSource = vm.Playlists.First(p => p.Name == "Top Rated");
+        await WaitFor(() => vm.SourceTitle == "Top Rated");
+        vm.DeletePlaylistCommand.Execute(vm.Playlists.First(p => p.Name == "Road Trip"));
+        t.True("vm: playlist deleted", vm.Playlists.All(p => p.Name != "Road Trip"));
+
+        // Settings persisted
+        vm.Volume = 0.42;
+        vm.IsDarkTheme = true;
+        vm.Dispose();
+        var reloaded = settingsStore.Load();
+        t.True("vm: settings saved (volume, theme, view)", Math.Abs(reloaded.Volume - 0.42) < 0.001 && reloaded.Theme == AppTheme.Dark && reloaded.ViewMode == LibraryViewMode.CoverFlow);
+        library.Dispose();
+    }
+
+    private static void QueueTests(Check t)
+    {
+        var q = new PlaybackQueue(new Random(3));
+        q.Start(new long[] { 1, 2, 3, 4, 5 }, 1, "Album");
+        t.Equal("queue: starts at chosen song", 2L, q.Current);
+        t.Equal("queue: peek next", 3L, q.PeekNext());
+        q.PlayNext(new long[] { 9 });
+        t.Equal("queue: Play Next jumps the line", 9L, q.PeekNext());
+        t.Equal("queue: move to queued song", 9L, q.MoveNext());
+        t.Equal("queue: then back to the album", 3L, q.MoveNext());
+        t.Equal("queue: previous returns to queued song", 9L, q.MovePrevious());
+        q.Start(new long[] { 1, 2, 3 }, 2, "Album");
+        t.Equal("queue: end of list", 0L, q.PeekNext());
+        q.Repeat = RepeatMode.All;
+        t.Equal("queue: repeat all wraps", 1L, q.PeekNext());
+        q.Repeat = RepeatMode.One;
+        t.Equal("queue: repeat one repeats", 3L, q.MoveNext());
+        t.Equal("queue: Next button still advances on repeat one", 1L, q.MoveNext(userInitiated: true));
+        q.Repeat = RepeatMode.Off;
+
+        var ids = Enumerable.Range(1, 50).Select(i => (long)i).ToList();
+        q.Start(ids, 10, "Library");
+        q.Shuffle = true;
+        t.Equal("shuffle: current song stays", 11L, q.Current);
+        var upcoming = q.Upcoming(100).Select(x => x.id).ToList();
+        t.True("shuffle: every other song once", upcoming.Count == 49 && upcoming.Distinct().Count() == 49 && !upcoming.Contains(11));
+        t.True("shuffle: actually shuffled", !upcoming.SequenceEqual(upcoming.OrderBy(x => x)));
+        q.Shuffle = false;
+        t.Equal("shuffle off: back to list order", 12L, q.PeekNext());
+
+        q.Start(new long[] { 1, 2, 3, 4 }, 0, "A");
+        q.MoveUpcoming(2, 0); // 4 to the front
+        t.Equal("reorder Up Next", "4,2,3", string.Join(",", q.Upcoming().Select(x => x.id)));
+        q.RemoveUpcomingAt(1);
+        t.Equal("remove from Up Next", "4,3", string.Join(",", q.Upcoming().Select(x => x.id)));
+        q.ClearUpcoming();
+        t.Equal("clear Up Next", 0L, q.PeekNext());
+    }
+
+    private static async Task WaitFor(Func<bool> condition, int timeoutMs = 5000)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition() && sw.ElapsedMilliseconds < timeoutMs) await Task.Delay(20);
+    }
+}

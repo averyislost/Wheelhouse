@@ -1,0 +1,153 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Wheelhouse.Core.Tags;
+
+namespace Wheelhouse.App.Services;
+
+/// <summary>
+/// Loads album covers off the UI thread, resized to what's displayed, and keeps them:
+/// in memory (most recent few hundred) and on disk (so the next launch doesn't re-read every file).
+/// </summary>
+public static class ArtworkCache
+{
+    private const int MemoryLimit = 400;
+    private static readonly object Lock = new();
+    private static readonly Dictionary<string, LinkedListNode<(string key, ImageSource? image)>> Memory = new();
+    private static readonly LinkedList<(string key, ImageSource? image)> Recent = new();
+    private static readonly Dictionary<string, Task<ImageSource?>> InFlight = new();
+    private static readonly SemaphoreSlim Throttle = new(3);
+    private static string _diskFolder = Path.Combine(Path.GetTempPath(), "WheelhouseArtwork");
+
+    public static void Initialize(string diskFolder)
+    {
+        _diskFolder = diskFolder;
+        try { Directory.CreateDirectory(diskFolder); } catch { /* memory cache still works */ }
+    }
+
+    /// <summary>Returns a cached image immediately if there is one (null result = known to have no art).</summary>
+    public static bool TryGetCached(string trackPath, int size, out ImageSource? image)
+    {
+        var key = Key(trackPath, size);
+        lock (Lock)
+        {
+            if (Memory.TryGetValue(key, out var node))
+            {
+                Recent.Remove(node);
+                Recent.AddFirst(node);
+                image = node.Value.image;
+                return true;
+            }
+        }
+        image = null;
+        return false;
+    }
+
+    public static Task<ImageSource?> GetAsync(string trackPath, int size)
+    {
+        if (TryGetCached(trackPath, size, out var cached)) return Task.FromResult(cached);
+        var key = Key(trackPath, size);
+        lock (Lock)
+        {
+            if (InFlight.TryGetValue(key, out var running)) return running;
+            var task = Task.Run(() => LoadAsync(trackPath, size, key));
+            InFlight[key] = task;
+            return task;
+        }
+    }
+
+    private static async Task<ImageSource?> LoadAsync(string trackPath, int size, string key)
+    {
+        await Throttle.WaitAsync().ConfigureAwait(false);
+        ImageSource? image = null;
+        try
+        {
+            var diskPath = Path.Combine(_diskFolder, Hash(key, trackPath) + ".jpg");
+            if (File.Exists(diskPath))
+            {
+                image = Decode(await File.ReadAllBytesAsync(diskPath).ConfigureAwait(false), size);
+            }
+            else
+            {
+                var bytes = ArtworkExtractor.TryGetImageBytes(trackPath);
+                if (bytes is not null)
+                {
+                    var decoded = Decode(bytes, size);
+                    if (decoded is BitmapSource bmp)
+                    {
+                        image = bmp;
+                        TrySaveJpeg(bmp, diskPath);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            image = null; // unreadable image data: show the placeholder
+        }
+        finally
+        {
+            Throttle.Release();
+        }
+
+        lock (Lock)
+        {
+            InFlight.Remove(key);
+            if (!Memory.ContainsKey(key))
+            {
+                var node = Recent.AddFirst((key, image));
+                Memory[key] = node;
+                while (Recent.Count > MemoryLimit)
+                {
+                    var last = Recent.Last!;
+                    Recent.RemoveLast();
+                    Memory.Remove(last.Value.key);
+                }
+            }
+        }
+        return image;
+    }
+
+    private static ImageSource? Decode(byte[] bytes, int size)
+    {
+        using var stream = new MemoryStream(bytes);
+        var bmp = new BitmapImage();
+        bmp.BeginInit();
+        bmp.CacheOption = BitmapCacheOption.OnLoad;
+        bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+        bmp.DecodePixelWidth = size;
+        bmp.StreamSource = stream;
+        bmp.EndInit();
+        bmp.Freeze(); // lets the UI thread use an image made on a background thread
+        return bmp;
+    }
+
+    private static void TrySaveJpeg(BitmapSource bmp, string path)
+    {
+        try
+        {
+            var encoder = new JpegBitmapEncoder { QualityLevel = 90 };
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
+            var temp = path + ".tmp";
+            using (var fs = File.Create(temp)) encoder.Save(fs);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+            // Disk cache is optional.
+        }
+    }
+
+    private static string Key(string trackPath, int size) => size + "|" + trackPath;
+
+    /// <summary>Includes the file's modified time so re-tagged artwork is picked up.</summary>
+    private static string Hash(string key, string trackPath)
+    {
+        long stamp = 0;
+        try { stamp = File.GetLastWriteTimeUtc(trackPath).Ticks; } catch { }
+        var bytes = SHA1.HashData(Encoding.UTF8.GetBytes(key.ToLowerInvariant() + "|" + stamp));
+        return Convert.ToHexString(bytes);
+    }
+}

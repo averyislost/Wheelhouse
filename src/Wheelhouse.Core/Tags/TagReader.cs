@@ -1,0 +1,102 @@
+using Wheelhouse.Core.Formats;
+using Wheelhouse.Core.Models;
+
+namespace Wheelhouse.Core.Tags;
+
+public static class TagReader
+{
+    /// <summary>Reads tags and audio properties. Never throws for bad files: unreadable files still get a
+    /// track (named after the file) so they show up and can be fixed.</summary>
+    public static Track Read(string path)
+    {
+        var info = new FileInfo(path);
+        var track = new Track
+        {
+            Path = info.FullName,
+            FileSize = info.Exists ? info.Length : 0,
+            FileModifiedUtc = info.Exists ? info.LastWriteTimeUtc : default,
+            Format = FormatFromExtension(path),
+        };
+
+        try
+        {
+            using var file = TagLib.File.Create(path, TagLib.ReadStyle.Average | TagLib.ReadStyle.PictureLazy);
+            var tag = file.Tag;
+            track.Title = Clean(tag.Title);
+            track.Artist = Clean(FirstNonEmpty(tag.Performers));
+            track.AlbumArtist = Clean(FirstNonEmpty(tag.AlbumArtists));
+            track.Album = Clean(tag.Album);
+            track.Genre = Clean(FirstNonEmpty(tag.Genres));
+            track.Composer = Clean(FirstNonEmpty(tag.Composers));
+            track.Year = (int)Math.Min(tag.Year, 9999);
+            track.TrackNumber = (int)Math.Min(tag.Track, 999);
+            track.TrackCount = (int)Math.Min(tag.TrackCount, 999);
+            track.DiscNumber = (int)Math.Min(tag.Disc, 99);
+            track.DiscCount = (int)Math.Min(tag.DiscCount, 99);
+            track.SortTitle = Clean(tag.TitleSort);
+            track.SortArtist = Clean(FirstNonEmpty(tag.PerformersSort));
+            track.SortAlbumArtist = Clean(FirstNonEmpty(tag.AlbumArtistsSort));
+            track.SortAlbum = Clean(tag.AlbumSort);
+            track.HasEmbeddedArtwork = tag.Pictures is { Length: > 0 };
+            track.Compilation = CompilationFlag.Read(file);
+
+            var props = file.Properties;
+            if (props is not null)
+            {
+                track.DurationMs = (long)props.Duration.TotalMilliseconds;
+                track.Bitrate = props.AudioBitrate;
+                track.SampleRate = props.AudioSampleRate;
+                track.BitsPerSample = props.BitsPerSample;
+                track.Channels = props.AudioChannels;
+                track.Format = RefineFormat(track.Format, props);
+            }
+
+            if (!FormatInfo.IsLossless(track.Format)) track.BitsPerSample = 0;
+
+            // Some formats (Opus, some VBR files) don't report a bitrate; estimate it from size and length.
+            if (track.Bitrate <= 0 && track.DurationMs > 1000 && track.FileSize > 0)
+                track.Bitrate = (int)(track.FileSize * 8 / track.DurationMs);
+        }
+        catch (Exception ex) when (ex is TagLib.CorruptFileException or TagLib.UnsupportedFormatException or IOException or UnauthorizedAccessException or NotImplementedException or ArgumentException or IndexOutOfRangeException or OverflowException or NullReferenceException)
+        {
+            // Keep the file in the library with what we know. NullReference/IndexOutOfRange cover
+            // malformed tags that make TagLib# trip over itself.
+        }
+
+        return track;
+    }
+
+    public static AudioFormat FormatFromExtension(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".mp3" => AudioFormat.Mp3,
+        ".m4a" or ".m4b" or ".m4p" or ".mp4" or ".aac" => AudioFormat.Aac, // refined to ALAC by codec below
+        ".flac" => AudioFormat.Flac,
+        ".wav" => AudioFormat.Wav,
+        ".aif" or ".aiff" or ".aifc" => AudioFormat.Aiff,
+        ".ogg" or ".oga" => AudioFormat.Ogg,
+        ".opus" => AudioFormat.Opus,
+        ".wma" => AudioFormat.Wma,
+        _ => AudioFormat.Unknown,
+    };
+
+    private static AudioFormat RefineFormat(AudioFormat byExtension, TagLib.Properties props)
+    {
+        var description = props.Description ?? "";
+        foreach (var codec in props.Codecs)
+        {
+            if (codec is null) continue;
+            description += " " + codec.Description + " " + codec.GetType().Name;
+        }
+
+        if (byExtension == AudioFormat.Aac && description.Contains("alac", StringComparison.OrdinalIgnoreCase))
+            return AudioFormat.Alac;
+        if (byExtension == AudioFormat.Ogg && description.Contains("opus", StringComparison.OrdinalIgnoreCase))
+            return AudioFormat.Opus;
+        return byExtension;
+    }
+
+    private static string FirstNonEmpty(string[]? values) =>
+        values?.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? "";
+
+    private static string Clean(string? s) => (s ?? "").Replace('\0', ' ').Trim();
+}

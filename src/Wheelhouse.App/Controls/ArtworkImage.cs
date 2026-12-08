@@ -1,0 +1,69 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Wheelhouse.App.Services;
+
+namespace Wheelhouse.App.Controls;
+
+/// <summary>An Image that shows a track's album cover, loading it in the background.</summary>
+public sealed class ArtworkImage : Image
+{
+    public static readonly DependencyProperty TrackPathProperty = DependencyProperty.Register(
+        nameof(TrackPath), typeof(string), typeof(ArtworkImage), new PropertyMetadata(null, (d, _) => ((ArtworkImage)d).Reload()));
+
+    public static readonly DependencyProperty DecodeSizeProperty = DependencyProperty.Register(
+        nameof(DecodeSize), typeof(int), typeof(ArtworkImage), new PropertyMetadata(200, (d, _) => ((ArtworkImage)d).Reload()));
+
+    private static readonly DependencyPropertyKey HasArtworkKey = DependencyProperty.RegisterReadOnly(
+        nameof(HasArtwork), typeof(bool), typeof(ArtworkImage), new PropertyMetadata(false));
+
+    public static readonly DependencyProperty HasArtworkProperty = HasArtworkKey.DependencyProperty;
+
+    public ArtworkImage()
+    {
+        Stretch = Stretch.UniformToFill;
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
+    }
+
+    public string? TrackPath
+    {
+        get => (string?)GetValue(TrackPathProperty);
+        set => SetValue(TrackPathProperty, value);
+    }
+
+    public int DecodeSize
+    {
+        get => (int)GetValue(DecodeSizeProperty);
+        set => SetValue(DecodeSizeProperty, value);
+    }
+
+    /// <summary>False while loading or when the album has no cover (so a placeholder can show).</summary>
+    public bool HasArtwork => (bool)GetValue(HasArtworkProperty);
+
+    private async void Reload()
+    {
+        var path = TrackPath;
+        var size = DecodeSize;
+        if (string.IsNullOrEmpty(path))
+        {
+            Apply(null);
+            return;
+        }
+
+        if (ArtworkCache.TryGetCached(path, size, out var cached))
+        {
+            Apply(cached);
+            return;
+        }
+
+        Apply(null);
+        var image = await ArtworkCache.GetAsync(path, size);
+        if (path == TrackPath && size == DecodeSize) Apply(image); // still wanted?
+    }
+
+    private void Apply(ImageSource? image)
+    {
+        Source = image;
+        SetValue(HasArtworkKey, image is not null);
+    }
+}
