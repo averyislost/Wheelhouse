@@ -1,0 +1,67 @@
+using Wheelhouse.Core.Formats;
+using Wheelhouse.Core.Models;
+using Wheelhouse.IPod.Device;
+using Wheelhouse.IPod.ITunesDb;
+
+namespace Wheelhouse.Presentation.Sync;
+
+/// <summary>Turns library songs into iPod database entries. Only files the iPod can play as-is are accepted for now.</summary>
+public static class IpodTrackMapper
+{
+    /// <summary>
+    /// Why a song can't be copied as it is, or null if it can. Conversion (FLAC → ALAC, Ogg → AAC, hi-res
+    /// downsampling) isn't built yet, so those songs are refused rather than copied in a format the iPod can't play.
+    /// </summary>
+    public static string? WhyNotCopyable(Track t)
+    {
+        if (!File.Exists(t.Path)) return "the file is missing";
+        var plan = FormatInfo.PlanForIpod(t);
+        if (plan.Action != IpodAction.Copy) return $"it needs converting to {plan.Label} first (not built yet)";
+        if (t.DurationMs <= 0 || t.SampleRate <= 0) return "its length or sample rate couldn't be read";
+        if (t.FileSize <= 0 || t.FileSize > uint.MaxValue) return "its file size isn't supported";
+        return null;
+    }
+
+    /// <summary>The database entry for a copyable song. <paramref name="addedUtc"/> becomes its "date added".</summary>
+    public static IpodSongToAdd ToIpodSong(Track t, DateTimeOffset addedUtc)
+    {
+        if (WhyNotCopyable(t) is { } reason) throw new ArgumentException($"\"{t.DisplayTitle}\" can't go on the iPod: {reason}.");
+        var encoding = t.Format switch
+        {
+            AudioFormat.Mp3 => IpodAudioEncoding.Mp3,
+            AudioFormat.Aac => IpodAudioEncoding.Aac,
+            AudioFormat.Alac => IpodAudioEncoding.Alac,
+            _ => throw new ArgumentException($"\"{t.DisplayTitle}\": {t.Format} can't be copied as-is."),
+        };
+        static uint U(int v) => (uint)Math.Max(0, v);
+        var modified = t.FileModifiedUtc == default ? 0 : new DateTimeOffset(DateTime.SpecifyKind(t.FileModifiedUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
+        return new IpodSongToAdd(t.Path, new NewIpodTrack
+        {
+            Title = t.DisplayTitle,
+            Artist = t.Artist,
+            Album = t.Album,
+            AlbumArtist = t.AlbumArtist,
+            Genre = t.Genre,
+            Composer = t.Composer,
+            SortTitle = t.SortTitle,
+            SortArtist = t.SortArtist,
+            SortAlbum = t.SortAlbum,
+            SortAlbumArtist = t.SortAlbumArtist,
+            Location = "",   // chosen by IpodLibrarySave
+            Encoding = encoding,
+            LengthMs = (uint)Math.Min(t.DurationMs, uint.MaxValue),
+            SizeBytes = (uint)t.FileSize,
+            BitrateKbps = U(t.Bitrate),
+            SampleRateHz = U(t.SampleRate),
+            Year = U(t.Year),
+            TrackNumber = U(t.TrackNumber),
+            TotalTracks = U(t.TrackCount),
+            DiscNumber = U(t.DiscNumber),
+            TotalDiscs = U(t.DiscCount),
+            Compilation = t.Compilation,
+            Rating = (byte)Math.Clamp(t.Rating, 0, 100),
+            DateAdded = addedUtc.ToUnixTimeSeconds(),
+            LastModified = modified,
+        });
+    }
+}

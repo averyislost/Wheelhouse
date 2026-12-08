@@ -1,0 +1,11 @@
+{"tracks":[
+ {"title":"Ünïcode Söng ﬁ","artist":"The Zebras","album":"Ålbum Two","length_ms":180500,"genre":"Pop","year":1999,"track_number":1,"size_bytes":4000000,"bitrate_kbps":192,"album_artist":"","encoding":"aac","rating":80,
+  "metadata":{"file_format":"AAC audio file","sample_rate_hz":48000,"total_tracks":2,"disc_number":2,"total_discs":2,"date_added":1765200100,"last_modified":1765100100,"release_date":946684800,"composer":"Some Writer","location":"iPod_Control/Music/F00/AAAA.m4a","sort_title":"Unicode Song","sort_album":"Album Two","sort_composer":"Writer, Some","compilation":true,"variable_bitrate":true,"bpm":120,"normalization_gain_db":-3.5,"comment":"hi","grouping":"G"},
+  "playlists":[48059]},
+ {"title":"Second","artist":"The Zebras","album":"Ålbum Two","length_ms":90000,"size_bytes":1000,"bitrate_kbps":900,"encoding":"alac",
+  "metadata":{"file_format":"Apple Lossless audio file","sample_rate_hz":44100,"location":"iPod_Control/Music/F01/ZZZZ.m4a","composer":"some writer","pregap":576,"postgap":1000,"sample_count":3969000,"gapless":true,"gapless_album":true},
+  "playlists":[48059, 52428]},
+ {"title":"Wave","artist":"","album":"","length_ms":1000,"size_bytes":200,"encoding":"wav",
+  "metadata":{"file_format":"WAV audio file","sample_rate_hz":22050,"location":"iPod_Control/Music/F02/QWER.wav","composer":"Other"},
+  "playlists":[52428, 52428]}
+]}

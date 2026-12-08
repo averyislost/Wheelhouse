@@ -81,6 +81,8 @@ internal sealed class FakeUi : IUiServices
     public bool ShowGetInfo(GetInfoViewModel viewModel) => OnGetInfo?.Invoke(viewModel) ?? false;
     public PlaybackSettingsViewModel? LastPlaybackSettings { get; private set; }
     public void ShowPlaybackSettings(PlaybackSettingsViewModel viewModel) => LastPlaybackSettings = viewModel;
+    public Func<SmartPlaylistEditorViewModel, bool>? OnSmartEditor { get; set; }
+    public bool ShowSmartPlaylistEditor(SmartPlaylistEditorViewModel viewModel) => OnSmartEditor?.Invoke(viewModel) ?? false;
     public string? Prompt(string title, string message, string initialText) => PromptAnswer;
     public bool Confirm(string title, string message) => true;
     public void ShowError(string title, string message) => Errors.Add(title + ": " + message);
@@ -116,11 +118,99 @@ internal static class ViewModelTests
         t.Equal("settings: reset restores defaults (device kept)", (new PlaybackOptions(), "dev-1"), (fp.Options, fp.OutputDeviceId));
     }
 
+    public static async Task SmartEditorTestsAsync(Check t, string work)
+    {
+        var lib = new MusicLibrary(new LibraryStore(Path.Combine(work, "smartdata")), TimeSpan.FromMilliseconds(50));
+        Track Song(int i, string artist, int stars, int plays, int year) => new()
+        {
+            Path = Path.Combine(work, $"song{i}.flac"), Title = $"Song {i}", Artist = artist, Album = "A", Year = year,
+            Rating = stars * 20, PlayCount = plays, DurationMs = 200_000 + i * 1000, DateAddedUtc = DateTime.UtcNow.AddDays(-i),
+        };
+        lib.AddOrUpdateFromScan(new[]
+        {
+            Song(1, "Pink Floyd", 5, 10, 1973), Song(2, "Pink Floyd", 3, 2, 1975), Song(3, "Radiohead", 4, 7, 1997),
+            Song(4, "Radiohead", 0, 0, 2000), Song(5, "Massive Attack", 5, 1, 1998),
+        });
+        var ui = new FakeUi();
+
+        // New playlist: default rule, count updates live.
+        var ed = new SmartPlaylistEditorViewModel(lib, ui, "Floyd", null, isNew: true);
+        ed.Rules[0].Text = "floyd";
+        await ed.WaitForCountAsync();
+        t.Equal("smart editor: live count", "Currently matches 2 songs", ed.MatchText);
+
+        // Changing the field switches conditions and value box.
+        var row = ed.Rules[0];
+        row.Field = SmartRuleRowViewModel.FieldChoices.First(f => f.Value == SmartField.Rating);
+        t.True("smart editor: rating shows stars and number conditions", row.ShowsStars && !row.ShowsTextBox && row.Operator.Value == SmartOperator.AtLeast);
+        row.Stars = SmartRuleRowViewModel.StarChoices[4];
+        await ed.WaitForCountAsync();
+        t.Equal("smart editor: rating ≥ 4 matches 3", "Currently matches 3 songs", ed.MatchText);
+
+        // Add a second rule, match any vs all.
+        ed.AddRuleCommand.Execute(row);
+        var year = ed.Rules[1];
+        year.Field = SmartRuleRowViewModel.FieldChoices.First(f => f.Value == SmartField.Year);
+        year.Operator = year.Operators.First(o => o.Value == SmartOperator.AtLeast);
+        year.Text = "1997";
+        await ed.WaitForCountAsync();
+        t.Equal("smart editor: all (rating ≥ 4 and year ≥ 1997)", "Currently matches 2 songs", ed.MatchText);
+        ed.Match = SmartPlaylistEditorViewModel.MatchChoices[1];
+        await ed.WaitForCountAsync();
+        t.Equal("smart editor: any", "Currently matches 4 songs", ed.MatchText);
+
+        // Invalid number blocks saving.
+        year.Text = "nineteen";
+        t.True("smart editor: bad number can't be saved", !year.IsValid && !ed.CanSave);
+        year.Text = "1997";
+
+        // Limit.
+        ed.LimitEnabled = true;
+        ed.LimitText = "1";
+        ed.LimitOrder = SmartPlaylistEditorViewModel.LimitOrderChoices.First(c => c.Value == SmartLimitOrder.MostPlayed);
+        await ed.WaitForCountAsync();
+        t.Equal("smart editor: limit 1", "Currently matches 1 song", ed.MatchText);
+
+        // Minutes are stored as seconds and read back.
+        var dur = new SmartRuleRowViewModel(new SmartRule(SmartField.Duration, SmartOperator.AtLeast, "330"));
+        t.Equal("smart editor: 330 s shows as 5.5 minutes", 5.5.ToString("0.##"), dur.Text);
+        dur.Text = "4";
+        t.Equal("smart editor: 4 minutes saved as 240 s", "240", dur.ToRule().Value);
+
+        // Saved rules round-trip through a new editor.
+        var rules = ed.ToRules();
+        var again = new SmartPlaylistEditorViewModel(lib, ui, "Floyd", rules, isNew: false);
+        t.True("smart editor: rules round-trip", again.Rules.Count == 2 && !again.Match.Value && again.LimitEnabled && again.LimitText == "1"
+            && again.Rules[0].Stars.Value == 4 && again.Rules[1].Text == "1997" && again.SaveLabel == "Save");
+
+        // Autocomplete: case-insensitive, starts-with first, then word-start, then contains.
+        var genres = new[] { "Rock", "Alternative", "Alt-Country", "Indie Alternative", "Salt Rock", "Pop" };
+        var sug = SmartRuleRowViewModel.Suggest(genres, "alt");
+        t.True("autocomplete: 'alt' suggests Alternative first group", sug.Count == 4 && sug[0] == "Alt-Country" && sug[1] == "Alternative"
+            && sug[2] == "Indie Alternative" && sug[3] == "Salt Rock");
+        t.True("autocomplete: not case-sensitive", SmartRuleRowViewModel.Suggest(genres, "ALT").SequenceEqual(sug));
+        t.Equal("autocomplete: nothing when already complete", 0, SmartRuleRowViewModel.Suggest(genres, "pop").Count);
+        t.Equal("autocomplete: nothing for empty text", 0, SmartRuleRowViewModel.Suggest(genres, "").Count);
+        var ac = new SmartRuleRowViewModel(null, _ => genres);
+        ac.Text = "alt";
+        t.True("autocomplete: row shows choices", ac.ShowSuggestions && ac.Suggestions.Count == 4);
+        ac.MoveSuggestion(1); // top choice starts highlighted, so one ↓ = 2nd
+        ac.AcceptSuggestion();
+        t.Equal("autocomplete: picking a choice fills the box", "Alternative|False", ac.Text + "|" + ac.ShowSuggestions);
+
+        // Remove keeps at least one rule.
+        again.RemoveRuleCommand.Execute(again.Rules[1]);
+        again.RemoveRuleCommand.Execute(again.Rules[0]);
+        t.Equal("smart editor: last rule can't be removed", 1, again.Rules.Count);
+        lib.Dispose();
+    }
+
     public static async Task RunAsync(Check t, string musicFolder, string work)
     {
         QueueTests(t);
 
         PlaybackSettingsTests(t);
+        await SmartEditorTestsAsync(t, work);
 
         t.Equal("listen: finished = play", ListenOutcome.Play, ListenCounter.Classify(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(200), true));
         t.Equal("listen: half way = play", ListenOutcome.Play, ListenCounter.Classify(TimeSpan.FromSeconds(101), TimeSpan.FromSeconds(200), false));

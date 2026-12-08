@@ -43,22 +43,27 @@ public sealed class WpfUiServices : IUiServices
         window.ShowDialog();
     }
 
+    public bool ShowSmartPlaylistEditor(SmartPlaylistEditorViewModel viewModel)
+    {
+        var window = new SmartPlaylistWindow { DataContext = viewModel, Owner = Owner };
+        return window.ShowDialog() == true;
+    }
+
     public string? Prompt(string title, string message, string initialText)
     {
         var window = new PromptWindow(title, message, initialText) { Owner = Owner };
         return window.ShowDialog() == true ? window.Answer : null;
     }
 
-    public bool Confirm(string title, string message) =>
-        Show(message, title, MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
+    public bool Confirm(string title, string message)
+    {
+        // "Delete Playlist" → a "Delete" button, so the choice reads clearly.
+        var verb = title.Split(' ', 2)[0];
+        var ok = verb is "Delete" or "Remove" or "Replace" ? verb : "OK";
+        return MessageWindow.Ask(Owner, title, message, ok);
+    }
 
-    public void ShowError(string title, string message) =>
-        Show(message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
-
-    private static MessageBoxResult Show(string message, string title, MessageBoxButton buttons, MessageBoxImage icon) =>
-        Owner is { } owner
-            ? MessageBox.Show(owner, message, title, buttons, icon)
-            : MessageBox.Show(message, title, buttons, icon);
+    public void ShowError(string title, string message) => MessageWindow.Inform(Owner, title, message);
 
     public void RevealInExplorer(string path)
     {

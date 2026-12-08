@@ -30,9 +30,17 @@ public partial class MainWindow : Window
         SeekSlider.AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(OnSeekEnd), handledEventsToo: true);
         RestorePlacement();
 #if DEBUG
-        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback opens that dialog at startup, for screenshots and checks.
-        if (Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_OPEN") == "playback")
-            ContentRendered += (_, _) => Dispatcher.BeginInvoke(() => _vm.PlaybackSettingsCommand.Execute(null));
+        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback|smart opens that dialog at startup, for screenshots and checks.
+        switch (Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_OPEN"))
+        {
+            case "playback":
+                ContentRendered += (_, _) => Dispatcher.BeginInvoke(() => _vm.PlaybackSettingsCommand.Execute(null));
+                break;
+            case "smart": // edits the first smart playlist
+                ContentRendered += (_, _) => Dispatcher.BeginInvoke(() =>
+                    _vm.EditSmartPlaylistCommand.Execute(_vm.Playlists.FirstOrDefault(p => p.IsSmart)));
+                break;
+        }
 #endif
 
         _tick = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
@@ -114,7 +122,8 @@ public partial class MainWindow : Window
 
         if (ctrl)
         {
-            switch (e.Key)
+            // With Alt held, WPF reports the key as Key.System and puts the real key in SystemKey.
+            switch (e.Key == Key.System ? e.SystemKey : e.Key)
             {
                 case Key.F: SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; return;
                 case Key.I: if (_vm.GetInfoCommand.CanExecute(null)) _vm.GetInfoCommand.Execute(null); e.Handled = true; return;
@@ -125,6 +134,7 @@ public partial class MainWindow : Window
                 case Key.Down: _vm.Volume -= 0.05; e.Handled = true; return;
                 case Key.L: _vm.FocusNowPlayingCommand.Execute(null); e.Handled = true; return;
                 case Key.OemComma: _vm.PlaybackSettingsCommand.Execute(null); e.Handled = true; return;
+                case Key.N when Keyboard.Modifiers.HasFlag(ModifierKeys.Alt): _vm.NewSmartPlaylistCommand.Execute(null); e.Handled = true; return;
                 case Key.N when shift: _vm.NewPlaylistFromSelectionCommand.Execute(null); e.Handled = true; return;
                 case Key.N: _vm.NewPlaylistCommand.Execute(null); e.Handled = true; return;
                 case Key.O: _vm.AddMusicFolderCommand.Execute(null); e.Handled = true; return;
@@ -260,6 +270,23 @@ public partial class MainWindow : Window
         if (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject) is { } item) item.IsSelected = true;
     }
 
+    /// <summary>"+ New Playlist" offers a regular or a smart playlist.</summary>
+    private void OnNewPlaylistClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = NewPlaylistButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        menu.Items.Add(Item("Playlist", _vm.NewPlaylistCommand, "Ctrl+N"));
+        menu.Items.Add(Item("Smart Playlist…", _vm.NewSmartPlaylistCommand, "Ctrl+Alt+N"));
+        if (SongGrid.SelectedItems.Count > 0)
+            menu.Items.Add(Item("Playlist from Selected Songs", _vm.NewPlaylistFromSelectionCommand, "Ctrl+Shift+N"));
+        menu.IsOpen = true;
+    }
+
+    private void OnPlaylistDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is SourceItem { IsSmart: true } playlist)
+            _vm.EditSmartPlaylistCommand.Execute(playlist);
+    }
+
     private void OnPlaylistContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         var menu = PlaylistList.ContextMenu!;
@@ -268,6 +295,12 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             return;
+        }
+        if (playlist.IsSmart)
+        {
+            var edit = Item("Edit Smart Playlist…", _vm.EditSmartPlaylistCommand);
+            edit.CommandParameter = playlist;
+            menu.Items.Add(edit);
         }
         var rename = Item("Rename…", _vm.RenamePlaylistCommand);
         rename.CommandParameter = playlist;
@@ -346,6 +379,7 @@ public partial class MainWindow : Window
         menu.Items.Add(Item("Check Music Folders for Changes", _vm.RescanCommand, "F5"));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("New Playlist", _vm.NewPlaylistCommand, "Ctrl+N"));
+        menu.Items.Add(Item("New Smart Playlist…", _vm.NewSmartPlaylistCommand, "Ctrl+Alt+N"));
         menu.Items.Add(Item(_vm.UndoLabel, _vm.UndoCommand, "Ctrl+Z"));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Playback Settings…", _vm.PlaybackSettingsCommand, "Ctrl+,"));
@@ -357,7 +391,7 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
-    private void ShowShortcuts() => MessageBox.Show(this,
+    private void ShowShortcuts() => MessageWindow.Inform(this, "Keyboard Shortcuts",
         "Space\tPlay / Pause\n" +
         "Ctrl+Right / Left\tNext / Previous song\n" +
         "Ctrl+Up / Down\tVolume\n" +
@@ -370,22 +404,21 @@ public partial class MainWindow : Window
         "Ctrl+1 / Ctrl+2\tCover Flow / Browser\n" +
         "Ctrl+U\tShow or hide Up Next\n" +
         "Ctrl+,\tPlayback settings\n" +
+        "Ctrl+Alt+N\tNew smart playlist\n" +
         "Ctrl+N\tNew playlist (Ctrl+Shift+N from selection)\n" +
         "Ctrl+O\tAdd a music folder\n" +
         "F5\tCheck music folders for changes\n" +
         "Left / Right (in Cover Flow)\tPrevious / next album\n\n" +
         "Keyboard media keys work even when Wheelhouse is in the background" +
-        (_mediaKeys?.IsGlobal == true ? "." : " (another app is using them right now, so they only work while Wheelhouse is active)."),
-        "Keyboard Shortcuts", MessageBoxButton.OK, MessageBoxImage.None);
+        (_mediaKeys?.IsGlobal == true ? "." : " (another app is using them right now, so they only work while Wheelhouse is active)."));
 
     private void ShowAbout()
     {
         var version = typeof(App).Assembly.GetName().Version;
-        MessageBox.Show(this,
+        MessageWindow.Inform(this, "About Wheelhouse",
             $"Wheelhouse {version?.ToString(3)}\n\nA music library and iPod manager for Windows.\n\n" +
             "Your library and settings are stored in:\n" + App.DataFolder + "\n\n" +
-            "Built with TagLib# (tag reading) and NAudio (playback).",
-            "About Wheelhouse", MessageBoxButton.OK, MessageBoxImage.Information);
+            "Built with TagLib# (tag reading) and NAudio (playback).");
     }
 
     // ---------- Drag and drop music onto the window ----------

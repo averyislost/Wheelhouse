@@ -16,6 +16,9 @@ public interface IUiServices
     /// <summary>Shows the Playback settings window (modal). Changes apply live.</summary>
     void ShowPlaybackSettings(PlaybackSettingsViewModel viewModel);
 
+    /// <summary>Shows the smart playlist editor (modal). True if the person saved.</summary>
+    bool ShowSmartPlaylistEditor(SmartPlaylistEditorViewModel viewModel);
+
     /// <summary>Asks for a line of text (e.g. a playlist name). Null if cancelled.</summary>
     string? Prompt(string title, string message, string initialText);
 

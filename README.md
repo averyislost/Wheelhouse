@@ -73,6 +73,8 @@ Your music files are only changed when you save edits in Get Info (and Ctrl+Z pu
 | `src/Wheelhouse.Playback` | Audio output (NAudio: Media Foundation + WASAPI), gapless queueing, spectrum for the visualizer |
 | `src/Wheelhouse.Presentation` | View models (platform-neutral): everything the screens do, minus the drawing |
 | `src/Wheelhouse.App` | The WPF app: windows, Cover Flow control, themes |
+| `src/Wheelhouse.IPod` | iPod database reading, HASH58 signing, iPod backup (ported from iOpenPod) |
 | `tests/Wheelhouse.SelfTest` | 181 checks against real audio files. Make the files with `tests/make-test-media.sh <folder>` (needs ffmpeg), then `dotnet run --project tests/Wheelhouse.SelfTest -- <folder>` |
 
-Wheelhouse is not affiliated with Apple. iPod and iTunes are trademarks of Apple Inc.
+Wheelhouse is free software under GPL-3.0-or-later (see `LICENSE` and `NOTICE.md`); its iPod support is
+ported from [iOpenPod](https://github.com/TheRealSavi/iOpenPod). Wheelhouse is not affiliated with Apple. iPod and iTunes are trademarks of Apple Inc.

@@ -13,11 +13,106 @@ using Wheelhouse.SelfTest;
 
 // Quick mode without ffmpeg media: `-- --playback <folder with a.wav, b.wav, c.wav>` runs only the audio engine
 // and playback-settings checks.
+// `-- --ipod`: iPod database checks only (no media needed). `-- --ipod-db <iTunesDB or iPod root> [GUID]`: print a summary
+// (and, with a FireWire GUID, whether the stored HASH58 signature verifies).
+if (args.Length == 1 && args[0] == "--ipod")
+{
+    var ipod = new Check();
+    IpodTests.Run(ipod);
+    return ipod.Summary();
+}
+if (args.Length is 2 or 3 && args[0] == "--ipod-db") return IpodTests.Dump(args[1], args.Length == 3 ? args[2] : null);
+// `-- --ipod-roundtrip <iTunesDB>`: load and write back unchanged; must be byte-identical.
+if (args.Length == 2 && args[0] == "--ipod-roundtrip")
+{
+    var original = File.ReadAllBytes(args[1]);
+    var again = Wheelhouse.IPod.ITunesDb.Chunk.ParseDatabase(original, out var sfx).Serialize();
+    var same = original.AsSpan().SequenceEqual([.. again, .. sfx]);
+    Console.WriteLine(same ? "round trip: byte-identical" : "round trip: DIFFERENT");
+    return same ? 0 : 1;
+}
+// `-- --ipod-remove <iTunesDB> <out> <id,id,…> [GUID]`: remove tracks (in memory) and write the result to <out>.
+if (args.Length is 4 or 5 && args[0] == "--ipod-remove")
+{
+    var doc = Wheelhouse.IPod.ITunesDb.ITunesDbDocument.Load(File.ReadAllBytes(args[1]));
+    var removed = doc.RemoveTracks(args[3].Split(',').Select(uint.Parse).ToArray());
+    File.WriteAllBytes(args[2], doc.Write(args.Length == 5 ? Wheelhouse.IPod.ITunesDb.Hash58.ParseGuid(args[4]) : null));
+    Console.WriteLine($"removed {removed.Count}: {string.Join(", ", removed)}");
+    return 0;
+}
+// `-- --ipod-add <iTunesDB> <out> <songs.json> [GUID]`: add songs (iop_add.py JSON format) and write the result to <out>.
+if (args.Length is 4 or 5 && args[0] == "--ipod-add")
+{
+    var doc = Wheelhouse.IPod.ITunesDb.ITunesDbDocument.Load(File.ReadAllBytes(args[1]));
+    // Optional: WHEELHOUSE_PLAYCOUNTS=<Play Counts file> merges it first (same save).
+    if (Environment.GetEnvironmentVariable("WHEELHOUSE_PLAYCOUNTS") is { Length: > 0 } pc) doc.MergePlayCounts(File.ReadAllBytes(pc));
+    var added = doc.AddTracks(IpodTests.NewTracksFromJson(File.ReadAllText(args[3])));
+    File.WriteAllBytes(args[2], doc.Write(args.Length == 5 ? Wheelhouse.IPod.ITunesDb.Hash58.ParseGuid(args[4]) : null));
+    foreach (var a in added) Console.WriteLine($"added track {a.TrackId} ({a.PersistentId:X16}) at {a.Location}");
+    return 0;
+}
+// `-- --ipod-merge <iTunesDB> <Play Counts> <out> [GUID]`: fold a Play Counts file in and write the result to <out>.
+if (args.Length is 4 or 5 && args[0] == "--ipod-merge")
+{
+    var doc = Wheelhouse.IPod.ITunesDb.ITunesDbDocument.Load(File.ReadAllBytes(args[1]));
+    var changed = doc.MergePlayCounts(File.ReadAllBytes(args[2]));
+    File.WriteAllBytes(args[3], doc.Write(args.Length == 5 ? Wheelhouse.IPod.ITunesDb.Hash58.ParseGuid(args[4]) : null));
+    Console.WriteLine($"merged Play Counts: {changed} songs changed");
+    return 0;
+}
+// `-- --ipod-guid [iPod root]`: find the FireWire GUID (masked) and check it against the database signature. Read-only.
+if (args.Length is 1 or 2 && args[0] == "--ipod-guid")
+{
+    var devices = args.Length == 2
+        ? [Wheelhouse.IPod.Device.IpodDevice.TryOpen(args[1]) ?? throw new ArgumentException("No iPod_Control\\iTunes\\iTunesDB there.")]
+        : Wheelhouse.IPod.Device.IpodDevice.FindAll();
+    if (devices.Count == 0) Console.WriteLine("No iPod found.");
+    foreach (var d in devices)
+    {
+        Console.WriteLine($"{d.Root}: {Wheelhouse.IPod.Device.IpodDevice.AppleUsbSerials().Count} iPod(s) connected over USB");
+        var guid = d.ResolveFirewireGuid();
+        Console.WriteLine(guid is null ? "  no FireWire GUID found" : $"  GUID from {guid.Source}: {guid.Hex[..2]}…{guid.Hex[^2..]}  check: {guid.Check}");
+    }
+    return 0;
+}
+// `-- --ipod-test-album add <iPod root> <folder> [--yes]` / `remove <iPod root> "<album>" [--yes]`: Phase C/D on a real
+// iPod. The album name must contain "Wheelhouse Test". Without --yes it's a dry run that writes nothing.
+if (args.Length is 4 or 5 && args[0] == "--ipod-test-album" && args[1] is "add" or "remove")
+{
+    var confirm = args.Length == 5 && args[4] == "--yes";
+    if (args.Length == 5 && !confirm) { Console.WriteLine("The last argument can only be --yes."); return 2; }
+    var backupRoot = Environment.GetEnvironmentVariable("WHEELHOUSE_BACKUP_ROOT") is { Length: > 0 } br ? br : null;   // rehearsals only
+    var ok = args[1] == "add"
+        ? Wheelhouse.Presentation.Sync.IpodTestAlbum.Add(args[2], args[3], confirm, Console.WriteLine, backupRoot)
+        : Wheelhouse.Presentation.Sync.IpodTestAlbum.Remove(args[2], args[3], confirm, Console.WriteLine, backupRoot);
+    return ok ? 0 : 1;
+}
+// `-- --ipod-make-test-album <folder>`: write three short silent MP3s tagged "Wheelhouse Test Album" for the trial.
+if (args.Length == 2 && args[0] == "--ipod-make-test-album")
+{
+    Directory.CreateDirectory(args[1]);
+    for (var i = 1; i <= 3; i++)
+        IpodTestAlbumTests.WriteSilentMp3(Path.Combine(args[1], $"0{i} Wheelhouse Test {i}.mp3"), 400, $"Wheelhouse Test {i}", "Wheelhouse Test Album", i, 3);
+    Console.WriteLine($"Wrote 3 silent songs (about 10 seconds each) to {args[1]}");
+    return 0;
+}
+// `-- --ipod-backup <iPod root, e.g. E:\>`: copy its database folders to %LOCALAPPDATA%\Wheelhouse\iPod Backups (read-only on the iPod).
+if (args.Length == 2 && args[0] == "--ipod-backup")
+{
+    var device = Wheelhouse.IPod.Device.IpodDevice.TryOpen(args[1]) ?? throw new ArgumentException("No iPod_Control\\iTunes\\iTunesDB there.");
+    Console.WriteLine(Wheelhouse.IPod.Device.IpodBackup.Create(device));
+    return 0;
+}
+
 if (args.Length == 2 && args[0] == "--playback")
 {
     var quick = new Check();
+    IpodTests.Run(quick);
     PlaybackTests.Run(quick, args[1]);
     ViewModelTests.PlaybackSettingsTests(quick);
+    var quickWork = Path.Combine(Path.GetTempPath(), "wheelhouse-quick-" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(quickWork);
+    await ViewModelTests.SmartEditorTestsAsync(quick, quickWork);
     return quick.Summary();
 }
 
@@ -342,6 +437,9 @@ t.Equal("60k reload count", 60000, bigReload.Count);
 
 // ---------- Playback engine ----------
 PlaybackTests.Run(t, Path.Combine(mediaRoot, "pcm"));
+
+// ---------- iPod database ----------
+IpodTests.Run(t);
 
 // ---------- View models (the logic behind the screens) ----------
 var vmMusic = Path.Combine(work, "VmMusic");

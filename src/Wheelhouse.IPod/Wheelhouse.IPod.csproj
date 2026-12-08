@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- iPod support. The database format code is ported from iOpenPod (GPL-3.0-or-later,
+       https://github.com/TheRealSavi/iOpenPod); see NOTICE.md. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Wheelhouse.IPod</RootNamespace>
+  </PropertyGroup>
+</Project>

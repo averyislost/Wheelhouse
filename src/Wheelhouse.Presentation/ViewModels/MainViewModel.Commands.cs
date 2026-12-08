@@ -74,6 +74,8 @@ public sealed partial class MainViewModel
     public RelayCommand PlayPauseCommand { get; private set; } = null!;
     public RelayCommand PlaybackSettingsCommand { get; private set; } = null!;
     public RelayCommand ToggleVisualizerCommand { get; private set; } = null!;
+    public RelayCommand NewSmartPlaylistCommand { get; private set; } = null!;
+    public RelayCommand EditSmartPlaylistCommand { get; private set; } = null!;
     public RelayCommand NextCommand { get; private set; } = null!;
     public RelayCommand PreviousCommand { get; private set; } = null!;
     public RelayCommand ToggleShuffleCommand { get; private set; } = null!;
@@ -149,6 +151,8 @@ public sealed partial class MainViewModel
         RescanCommand = new RelayCommand(() => _ = ScanAsync(_library.WatchFolders, "Checking your music folders"), () => !_isScanning);
         NewPlaylistCommand = new RelayCommand(() => NewPlaylist(withSelection: false));
         NewPlaylistFromSelectionCommand = new RelayCommand(() => NewPlaylist(withSelection: true));
+        NewSmartPlaylistCommand = new RelayCommand(NewSmartPlaylist);
+        EditSmartPlaylistCommand = new RelayCommand(p => EditSmartPlaylist(p as SourceItem ?? _selectedSource));
         AddToPlaylistCommand = new RelayCommand(p =>
         {
             if (p is not SourceItem { CanAcceptSongs: true } target) return;
@@ -262,6 +266,27 @@ public sealed partial class MainViewModel
         var lines = result.Failures.Take(8).Select(f => $"• {Path.GetFileName(f.path)}: {f.error}");
         var more = result.Failures.Count > 8 ? $"\n…and {result.Failures.Count - 8} more." : "";
         _ui.ShowError(title, "These files may be read-only or open in another program. The library still shows your changes.\n\n" + string.Join("\n", lines) + more);
+    }
+
+    private void NewSmartPlaylist()
+    {
+        var editor = new SmartPlaylistEditorViewModel(_library, _ui, "Untitled Smart Playlist", null, isNew: true);
+        if (!_ui.ShowSmartPlaylistEditor(editor)) return;
+        var playlist = _library.CreatePlaylist(editor.Name.Trim(), editor.ToRules());
+        var item = Playlists.FirstOrDefault(p => p.PlaylistId == playlist.Id);
+        if (item is not null) SelectedSource = item;
+    }
+
+    private void EditSmartPlaylist(SourceItem? item)
+    {
+        if (item is not { IsSmart: true }) return;
+        var playlist = _library.Playlists.FirstOrDefault(p => p.Id == item.PlaylistId);
+        if (playlist is null) return;
+        var editor = new SmartPlaylistEditorViewModel(_library, _ui, playlist.Name, playlist.Rules, isNew: false);
+        if (!_ui.ShowSmartPlaylistEditor(editor)) return;
+        _library.SetSmartRules(playlist.Id, editor.ToRules());
+        if (editor.Name.Trim() != playlist.Name) _library.RenamePlaylist(playlist.Id, editor.Name);
+        if (_selectedSource?.PlaylistId == playlist.Id) ScheduleRefresh(TimeSpan.Zero);
     }
 
     private void NewPlaylist(bool withSelection)

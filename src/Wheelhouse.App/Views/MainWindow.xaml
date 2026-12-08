@@ -184,7 +184,7 @@
 
                         <TextBlock Text="PLAYLISTS" Style="{StaticResource SectionHeader}" />
                         <ListBox x:Name="PlaylistList" Style="{StaticResource SidebarList}" ItemsSource="{Binding Playlists}" SelectedItem="{Binding SelectedSource, Converter={StaticResource SourceForList}, ConverterParameter=Playlists}"
-                                 PreviewMouseRightButtonDown="OnPlaylistRightClick" ContextMenuOpening="OnPlaylistContextMenuOpening">
+                                 PreviewMouseRightButtonDown="OnPlaylistRightClick" ContextMenuOpening="OnPlaylistContextMenuOpening" MouseDoubleClick="OnPlaylistDoubleClick">
                             <ListBox.ContextMenu>
                                 <ContextMenu />
                             </ListBox.ContextMenu>
@@ -202,7 +202,7 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                        <Button Style="{StaticResource LinkButton}" Content="+ New Playlist" Command="{Binding NewPlaylistCommand}" HorizontalContentAlignment="Left" Margin="0,4,0,0" Padding="10,6" ToolTip="Ctrl+N" />
+                        <Button x:Name="NewPlaylistButton" Style="{StaticResource LinkButton}" Content="+ New Playlist" Click="OnNewPlaylistClick" HorizontalContentAlignment="Left" Margin="0,4,0,0" Padding="10,6" />
                     </StackPanel>
                 </ScrollViewer>
             </Border>

@@ -7,5 +7,10 @@
     <ProjectReference Include="../../src/Wheelhouse.Core/Wheelhouse.Core.csproj" />
     <ProjectReference Include="../../src/Wheelhouse.Playback/Wheelhouse.Playback.csproj" />
     <ProjectReference Include="../../src/Wheelhouse.Presentation/Wheelhouse.Presentation.csproj" />
+    <ProjectReference Include="../../src/Wheelhouse.IPod/Wheelhouse.IPod.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- iTunesDB fixtures from iOpenPod (GPL-3.0-or-later) plus iOpenPod's parse of each, used as expected results. -->
+    <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
