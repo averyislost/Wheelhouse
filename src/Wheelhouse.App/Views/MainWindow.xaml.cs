@@ -24,7 +24,16 @@ public partial class MainWindow : Window
         _vm = vm;
         DataContext = vm;
         InitializeComponent();
+        // The slider handles clicks on its track itself (jump-to-point) and marks them handled, so listen to
+        // handled events too; otherwise IsSeeking never turns on and the next position tick snaps it back.
+        SeekSlider.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(OnSeekStart), handledEventsToo: true);
+        SeekSlider.AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(OnSeekEnd), handledEventsToo: true);
         RestorePlacement();
+#if DEBUG
+        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback opens that dialog at startup, for screenshots and checks.
+        if (Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_OPEN") == "playback")
+            ContentRendered += (_, _) => Dispatcher.BeginInvoke(() => _vm.PlaybackSettingsCommand.Execute(null));
+#endif
 
         _tick = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
         _tick.Tick += (_, _) => _vm.Tick();
@@ -115,6 +124,7 @@ public partial class MainWindow : Window
                 case Key.Up: _vm.Volume += 0.05; e.Handled = true; return;
                 case Key.Down: _vm.Volume -= 0.05; e.Handled = true; return;
                 case Key.L: _vm.FocusNowPlayingCommand.Execute(null); e.Handled = true; return;
+                case Key.OemComma: _vm.PlaybackSettingsCommand.Execute(null); e.Handled = true; return;
                 case Key.N when shift: _vm.NewPlaylistFromSelectionCommand.Execute(null); e.Handled = true; return;
                 case Key.N: _vm.NewPlaylistCommand.Execute(null); e.Handled = true; return;
                 case Key.O: _vm.AddMusicFolderCommand.Execute(null); e.Handled = true; return;
@@ -338,6 +348,7 @@ public partial class MainWindow : Window
         menu.Items.Add(Item("New Playlist", _vm.NewPlaylistCommand, "Ctrl+N"));
         menu.Items.Add(Item(_vm.UndoLabel, _vm.UndoCommand, "Ctrl+Z"));
         menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Playback Settings…", _vm.PlaybackSettingsCommand, "Ctrl+,"));
         var dark = Item("Dark Mode", _vm.ToggleThemeCommand);
         dark.IsChecked = _vm.IsDarkTheme;
         menu.Items.Add(dark);
@@ -358,6 +369,7 @@ public partial class MainWindow : Window
         "Ctrl+L\tShow the song that's playing\n" +
         "Ctrl+1 / Ctrl+2\tCover Flow / Browser\n" +
         "Ctrl+U\tShow or hide Up Next\n" +
+        "Ctrl+,\tPlayback settings\n" +
         "Ctrl+N\tNew playlist (Ctrl+Shift+N from selection)\n" +
         "Ctrl+O\tAdd a music folder\n" +
         "F5\tCheck music folders for changes\n" +

@@ -26,9 +26,11 @@ public enum RepeatMode
 public sealed class AppSettings
 {
     public AppTheme Theme { get; set; } = AppTheme.Light;
-    public double Volume { get; set; } = 0.8;
+    public double Volume { get; set; } = 1.0;
     public LibraryViewMode ViewMode { get; set; } = LibraryViewMode.CoverFlow;
     public bool ShowUpNext { get; set; } = true;
+    /// <summary>Now Playing shows the visualizer (true) or the song's audio format (false).</summary>
+    public bool ShowVisualizer { get; set; } = true;
     public bool Shuffle { get; set; }
     public RepeatMode Repeat { get; set; } = RepeatMode.Off;
     public TrackSortColumn SortColumn { get; set; } = TrackSortColumn.None;
@@ -38,6 +40,24 @@ public sealed class AppSettings
     public double WindowWidth { get; set; } = 1360;
     public double WindowHeight { get; set; } = 840;
     public bool WindowMaximized { get; set; }
+
+    // Playback (see PlaybackSettingsViewModel)
+    /// <summary>Output device id; null = the Windows default device.</summary>
+    public string? OutputDeviceId { get; set; }
+    public bool SmoothTransport { get; set; } = true;
+    public int SmoothTransportMs { get; set; } = 150;
+    public int FadeInMs { get; set; }
+    public int FadeOutMs { get; set; }
+    /// <summary>Positive = silence between songs, negative = overlap (crossfade).</summary>
+    public int GapMs { get; set; }
+    /// <summary>Never fade, gap or overlap between consecutive tracks of the same album.</summary>
+    public bool KeepAlbumsGapless { get; set; } = true;
+
+    public Wheelhouse.Core.Playback.PlaybackOptions ToPlaybackOptions() => new(
+        SmoothTransport ? Math.Clamp(SmoothTransportMs, 20, 1000) : 0,
+        Math.Clamp(FadeInMs, 0, 10000),
+        Math.Clamp(FadeOutMs, 0, 10000),
+        Math.Clamp(GapMs, -10000, 10000));
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals)]

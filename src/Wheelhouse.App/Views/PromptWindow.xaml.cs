@@ -7,6 +7,7 @@ public partial class PromptWindow : Window
     public PromptWindow(string title, string message, string initialText)
     {
         InitializeComponent();
+        SourceInitialized += (_, _) => Interop.NativeMethods.SetDarkTitleBar(this, App.IsDark);
         Title = title;
         MessageText.Text = message;
         AnswerBox.Text = initialText;

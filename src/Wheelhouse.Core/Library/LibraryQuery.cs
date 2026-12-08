@@ -38,14 +38,24 @@ public static class LibraryQuery
     }
 
     /// <summary>Sort key that files "The Beatles" under B unless the song has its own sort field.</summary>
+    /// Invisible control characters (some rippers leave e.g. "" in sort tags) are ignored, and a sort field
+    /// that is empty once cleaned falls back to the real name.
     public static string SortKey(string sortField, string value)
     {
-        var s = !string.IsNullOrWhiteSpace(sortField) ? sortField : value;
-        s = s.Trim();
+        var s = Clean(sortField);
+        if (s.Length == 0) s = Clean(value);
         foreach (var article in new[] { "the ", "a ", "an " })
             if (s.Length > article.Length && s.StartsWith(article, StringComparison.OrdinalIgnoreCase))
                 return s[article.Length..];
         return s;
+    }
+
+    private static string Clean(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        foreach (var ch in s)
+            if (char.IsControl(ch)) return new string(s.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return s.Trim();
     }
 
     private sealed class SortKeys
@@ -65,7 +75,7 @@ public static class LibraryQuery
         {
             Title = SortKey(t.SortTitle, t.DisplayTitle),
             Artist = SortKey(t.SortArtist, t.Artist),
-            AlbumArtist = SortKey(!string.IsNullOrWhiteSpace(t.SortAlbumArtist) ? t.SortAlbumArtist : (string.IsNullOrWhiteSpace(t.AlbumArtist) && !t.Compilation ? t.SortArtist : ""), t.EffectiveAlbumArtist),
+            AlbumArtist = SortKey(Clean(t.SortAlbumArtist).Length > 0 ? t.SortAlbumArtist : (string.IsNullOrWhiteSpace(t.AlbumArtist) && !t.Compilation ? t.SortArtist : ""), t.EffectiveAlbumArtist),
             Album = SortKey(t.SortAlbum, t.Album),
         };
         t.SortCache = k;

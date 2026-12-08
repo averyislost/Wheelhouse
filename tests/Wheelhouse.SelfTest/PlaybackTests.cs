@@ -77,5 +77,50 @@ internal static class PlaybackTests
         tone.Silent = true;
         tone.GetBands(bands);
         t.True("visualizer: flat when paused", bands.All(x => x == 0));
+
+        // ---- Fades, gap, overlap ----
+        t.True("fade curve: 0 → 0, 1 → 1, half ≈ 0.707", FadeCurve.In(0) == 0 && FadeCurve.In(1) == 1 && Math.Abs(FadeCurve.In(0.5) - 0.7071) < 0.001);
+        t.True("envelope: fades in then out", FadeCurve.Envelope(0, 1000, 100, 100) == 0 && FadeCurve.Envelope(500, 1000, 100, 100) == 1 && FadeCurve.Envelope(999, 1000, 100, 100) < 0.05);
+
+        // Plays a then a again with the given options; returns (transition frame, silence frames between, last sound frame).
+        (long transition, long gap, long last) Run2(Wheelhouse.Core.Playback.PlaybackOptions o, bool continuous)
+        {
+            var g = new GaplessSampleProvider(44100) { Options = o };
+            g.SetCurrent(TrackSource.Open(a, 1, 44100, open));
+            g.SetNext(TrackSource.Open(a, 2, 44100, open, continuous));
+            long read = 0, at = -1, run = 0, longest = 0, last = 0;
+            var on = false;
+            g.Transitioned += (_, _) => at = read;
+            var buf2 = new float[882];
+            for (var chunk = 0; chunk < 300; chunk++)
+            {
+                g.Read(buf2, 0, buf2.Length);
+                for (var i = 0; i < buf2.Length; i += 2)
+                {
+                    var loud = Math.Abs(buf2[i]) > 1e-3;
+                    if (loud) { if (on) longest = Math.Max(longest, run); run = 0; on = true; last = read + i / 2; }
+                    else if (on) run++;
+                }
+                read += buf2.Length / 2;
+            }
+            return (at, longest, last);
+        }
+
+        var plain = Run2(new(), false);
+        t.True("options off: still gapless", plain.gap < 88 && Math.Abs(plain.transition - 44100) <= 882, $"{plain}");
+        var gapped = Run2(new(GapMs: 500), false);
+        t.True("gap 500 ms: ~22050 silent frames between songs", Math.Abs(gapped.gap - 22050) < 900, $"{gapped}");
+        t.True("gap: next song starts after the silence", Math.Abs(gapped.transition - (44100 + 22050)) <= 882, $"{gapped}");
+        var album = Run2(new(GapMs: 500, FadeInMs: 300, FadeOutMs: 300), true);
+        t.True("same-album tracks ignore gap and fades", album.gap < 88 && Math.Abs(album.transition - 44100) <= 882, $"{album}");
+        var cross = Run2(new(GapMs: -300), false);
+        t.True("overlap 300 ms: next song starts 0.3 s early", Math.Abs(cross.transition - (44100 - 13230)) <= 882, $"{cross}");
+        t.True("overlap: total length is 2 s − 0.3 s", Math.Abs(cross.last - (88200 - 13230)) < 900, $"{cross}");
+
+        var faded = new GaplessSampleProvider(44100) { Options = new(FadeInMs: 200) };
+        faded.SetCurrent(TrackSource.Open(a, 1, 44100, open));
+        var head = new float[882];
+        faded.Read(head, 0, head.Length);
+        t.True("fade in: first 10 ms is very quiet", head.Max(Math.Abs) < 0.15, head.Max(Math.Abs).ToString());
     }
 }

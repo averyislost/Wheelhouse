@@ -1,0 +1,139 @@
+<Window x:Class="Wheelhouse.App.Views.PlaybackSettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Playback Settings" Width="540" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource ContentBackground}"
+        Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True"
+        FontFamily="{StaticResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
+    <Window.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource PanelBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="18,14" />
+            <Setter Property="Margin" Value="0,0,0,14" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSubtle}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Value" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        </Style>
+        <Style x:Key="SettingSlider" TargetType="Slider" BasedOn="{StaticResource SlimSlider}">
+            <Setter Property="IsSnapToTickEnabled" Value="True" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,14,0" />
+        </Style>
+    </Window.Resources>
+
+    <StackPanel Margin="22,20,22,18">
+        <TextBlock Text="Playback" FontSize="20" FontWeight="SemiBold" Margin="2,0,0,14" />
+
+        <!-- Output -->
+        <TextBlock Text="OUTPUT" Style="{StaticResource SectionHeader}" Margin="2,0,0,6" />
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock Text="Output device" Margin="0,0,0,8" />
+                <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" DisplayMemberPath="Name" />
+                <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0"
+                           Text="Other apps can still play sound at the same time. Changing the device while a song plays carries on where it was." />
+            </StackPanel>
+        </Border>
+
+        <!-- Transport -->
+        <TextBlock Text="PAUSE, SEEK AND STOP" Style="{StaticResource SectionHeader}" Margin="2,0,0,6" />
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <CheckBox Style="{StaticResource SwitchBox}" IsChecked="{Binding SmoothTransport}">
+                    <StackPanel>
+                        <TextBlock Text="Smooth pause, seek and stop" />
+                        <TextBlock Style="{StaticResource Hint}" Text="A quick fade instead of a hard cut, so there are no clicks." />
+                    </StackPanel>
+                </CheckBox>
+                <Grid Margin="0,12,0,0" IsEnabled="{Binding SmoothTransport}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="120" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Fade length" VerticalAlignment="Center" Foreground="{DynamicResource TextMuted}" />
+                    <Slider Grid.Column="1" Style="{StaticResource SettingSlider}" Minimum="50" Maximum="500" TickFrequency="10"
+                            Value="{Binding SmoothTransportMs}" />
+                    <TextBlock Grid.Column="2" Style="{StaticResource Value}" Text="{Binding SmoothTransportText}" />
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- Between songs -->
+        <TextBlock Text="BETWEEN SONGS" Style="{StaticResource SectionHeader}" Margin="2,0,0,6" />
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="120" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="36" />
+                        <RowDefinition Height="36" />
+                        <RowDefinition Height="36" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Text="Fade in" VerticalAlignment="Center" />
+                    <Slider Grid.Column="1" Style="{StaticResource SettingSlider}" Minimum="0" Maximum="10000" TickFrequency="250"
+                            Value="{Binding FadeInMs}" />
+                    <TextBlock Grid.Column="2" Style="{StaticResource Value}" Text="{Binding FadeInText}" />
+
+                    <TextBlock Grid.Row="1" Text="Fade out" VerticalAlignment="Center" />
+                    <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource SettingSlider}" Minimum="0" Maximum="10000" TickFrequency="250"
+                            Value="{Binding FadeOutMs}" />
+                    <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource Value}" Text="{Binding FadeOutText}" />
+
+                    <TextBlock Grid.Row="2" Text="Gap / overlap" VerticalAlignment="Center" />
+                    <Slider Grid.Row="2" Grid.Column="1" Style="{StaticResource SettingSlider}" Minimum="-10000" Maximum="5000" TickFrequency="250"
+                            Value="{Binding GapMs}" />
+                    <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource Value}" Text="{Binding GapText}" />
+
+                    <Grid Grid.Row="3" Grid.Column="1" Margin="0,0,14,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Hint}" Text="◂ Crossfade" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource Hint}" Text="Silence ▸" HorizontalAlignment="Right" />
+                        <!-- Marks the 0 point (gapless), two thirds along a −10 s … +5 s slider. -->
+                        <Border Grid.Column="0" Width="1" Height="8" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Background="{DynamicResource TextSubtle}" Margin="0,-6,0,0" />
+                    </Grid>
+                </Grid>
+
+                <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,14"
+                           Text="Fades shape the start and end of each song. When songs overlap and no fades are set, they crossfade over the overlap. While “Keep albums gapless” is on, none of this applies between consecutive tracks of the same album." />
+
+                <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,0,0,12" />
+
+                <CheckBox Style="{StaticResource SwitchBox}" IsChecked="{Binding KeepAlbumsGapless}">
+                    <StackPanel>
+                        <TextBlock Text="Keep albums gapless" />
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="When the next song is the next track of the same album, it follows seamlessly with no fade, gap or crossfade. Turn this off to apply them everywhere." />
+                    </StackPanel>
+                </CheckBox>
+            </StackPanel>
+        </Border>
+
+        <Grid Margin="0,4,0,0">
+            <Button Style="{StaticResource LinkButton}" Content="Reset to defaults" Command="{Binding ResetCommand}" HorizontalAlignment="Left" Padding="2,6" />
+            <Button Style="{StaticResource AccentButton}" Content="Done" IsDefault="True" IsCancel="True" MinWidth="96" HorizontalAlignment="Right" Click="OnDone" />
+        </Grid>
+    </StackPanel>
+</Window>

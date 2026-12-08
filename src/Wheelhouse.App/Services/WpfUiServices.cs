@@ -37,6 +37,12 @@ public sealed class WpfUiServices : IUiServices
         return window.ShowDialog() == true;
     }
 
+    public void ShowPlaybackSettings(PlaybackSettingsViewModel viewModel)
+    {
+        var window = new PlaybackSettingsWindow { DataContext = viewModel, Owner = Owner };
+        window.ShowDialog();
+    }
+
     public string? Prompt(string title, string message, string initialText)
     {
         var window = new PromptWindow(title, message, initialText) { Owner = Owner };

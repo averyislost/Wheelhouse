@@ -53,6 +53,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _queue.Shuffle = settings.Shuffle;
         _queue.Repeat = settings.Repeat;
         _player.Volume = (float)settings.Volume;
+        _player.Options = settings.ToPlaybackOptions();
+        _player.OutputDeviceId = settings.OutputDeviceId;
         _searchTimer = new Timer(_ => _ui.Post(() => Refresh()), null, Timeout.Infinite, Timeout.Infinite);
         _libraryRefreshTimer = new Timer(_ => _ui.Post(() => Refresh()), null, Timeout.Infinite, Timeout.Infinite);
 

@@ -72,6 +72,8 @@ public sealed partial class MainViewModel
     // ================= Commands =================
 
     public RelayCommand PlayPauseCommand { get; private set; } = null!;
+    public RelayCommand PlaybackSettingsCommand { get; private set; } = null!;
+    public RelayCommand ToggleVisualizerCommand { get; private set; } = null!;
     public RelayCommand NextCommand { get; private set; } = null!;
     public RelayCommand PreviousCommand { get; private set; } = null!;
     public RelayCommand ToggleShuffleCommand { get; private set; } = null!;
@@ -106,6 +108,8 @@ public sealed partial class MainViewModel
     private void CreateCommands()
     {
         PlayPauseCommand = new RelayCommand(PlayPause);
+        PlaybackSettingsCommand = new RelayCommand(OpenPlaybackSettings);
+        ToggleVisualizerCommand = new RelayCommand(() => ShowVisualizer = !ShowVisualizer);
         NextCommand = new RelayCommand(Next);
         PreviousCommand = new RelayCommand(Previous);
         ToggleShuffleCommand = new RelayCommand(() => Shuffle = !Shuffle);

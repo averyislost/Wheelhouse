@@ -1,3 +1,4 @@
+using Wheelhouse.Core.Models;
 using Wheelhouse.Core.Library;
 using Wheelhouse.Core.Playback;
 using Wheelhouse.Core.Tags;
@@ -30,7 +31,16 @@ internal sealed class FakePlayer : IAudioPlayer
         TrackStarted?.Invoke(this, new TrackStartedEventArgs(trackId, prev, false));
     }
 
-    public void SetNext(string? path, long trackId) => NextId = path is null ? 0 : trackId;
+    public bool NextContinuous { get; private set; }
+    public PlaybackOptions Options { get; set; } = new();
+    public string? OutputDeviceId { get; set; }
+    public IReadOnlyList<AudioDevice> GetOutputDevices() => new[] { new AudioDevice("dev-1", "Speakers") };
+
+    public void SetNext(string? path, long trackId, bool continuous = false)
+    {
+        NextId = path is null ? 0 : trackId;
+        NextContinuous = continuous;
+    }
 
     /// <summary>Simulates the current song reaching its end.</summary>
     public void Finish()
@@ -69,6 +79,8 @@ internal sealed class FakeUi : IUiServices
     public void Post(Action action) => action();
     public string? PickFolder(string title) => null;
     public bool ShowGetInfo(GetInfoViewModel viewModel) => OnGetInfo?.Invoke(viewModel) ?? false;
+    public PlaybackSettingsViewModel? LastPlaybackSettings { get; private set; }
+    public void ShowPlaybackSettings(PlaybackSettingsViewModel viewModel) => LastPlaybackSettings = viewModel;
     public string? Prompt(string title, string message, string initialText) => PromptAnswer;
     public bool Confirm(string title, string message) => true;
     public void ShowError(string title, string message) => Errors.Add(title + ": " + message);
@@ -77,9 +89,38 @@ internal sealed class FakeUi : IUiServices
 
 internal static class ViewModelTests
 {
+    public static void PlaybackSettingsTests(Check t)
+    {
+        // Playback settings
+        Track T(string album, int disc, int no) => new() { Album = album, AlbumArtist = "X", Artist = "X", DiscNumber = disc, TrackNumber = no };
+        t.True("album continuation: next track number, same disc", MainViewModel.IsAlbumContinuation(T("A", 1, 3), T("A", 1, 4)));
+        t.True("album continuation: not across albums / gaps / discs",
+            !MainViewModel.IsAlbumContinuation(T("A", 1, 3), T("B", 1, 4)) && !MainViewModel.IsAlbumContinuation(T("A", 1, 3), T("A", 1, 5)) &&
+            !MainViewModel.IsAlbumContinuation(T("A", 1, 3), T("A", 2, 4)));
+        t.Equal("format readout: lossless", "24-bit · 96 kHz", MainViewModel.FormatDetail(new Track { Format = AudioFormat.Flac, BitsPerSample = 24, SampleRate = 96000 }));
+        t.Equal("format readout: 44.1 kHz", "16-bit · 44.1 kHz", MainViewModel.FormatDetail(new Track { Format = AudioFormat.Alac, BitsPerSample = 16, SampleRate = 44100 }));
+        t.Equal("format readout: lossy", "256 kbps", MainViewModel.FormatDetail(new Track { Format = AudioFormat.Aac, Bitrate = 256, SampleRate = 44100 }));
+        var ps = new AppSettings();
+        var fp = new FakePlayer();
+        var pvm = new PlaybackSettingsViewModel(ps, fp);
+        t.Equal("settings: device list has System default first", "System default", pvm.Devices[0].Name);
+        pvm.GapMs = -2000;
+        pvm.FadeOutMs = 1500;
+        t.Equal("settings: options applied to player live", new PlaybackOptions(150, 0, 1500, -2000), fp.Options);
+        t.Equal("settings: gap label", "2 s crossfade", pvm.GapText);
+        pvm.SmoothTransport = false;
+        t.Equal("settings: smooth off → 0 ms", 0, fp.Options.SmoothTransportMs);
+        pvm.SelectedDevice = pvm.Devices[1];
+        t.Equal("settings: device applied", "dev-1", fp.OutputDeviceId);
+        pvm.ResetCommand.Execute(null);
+        t.Equal("settings: reset restores defaults (device kept)", (new PlaybackOptions(), "dev-1"), (fp.Options, fp.OutputDeviceId));
+    }
+
     public static async Task RunAsync(Check t, string musicFolder, string work)
     {
         QueueTests(t);
+
+        PlaybackSettingsTests(t);
 
         t.Equal("listen: finished = play", ListenOutcome.Play, ListenCounter.Classify(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(200), true));
         t.Equal("listen: half way = play", ListenOutcome.Play, ListenCounter.Classify(TimeSpan.FromSeconds(101), TimeSpan.FromSeconds(200), false));

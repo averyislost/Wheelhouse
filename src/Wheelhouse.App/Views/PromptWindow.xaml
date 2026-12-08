@@ -5,7 +5,7 @@
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource ContentBackground}"
         Foreground="{DynamicResource TextBrush}"
-        FontFamily="{StaticResource UiFont}" FontSize="13">
+        FontFamily="{StaticResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
     <StackPanel Margin="20,18,20,16">
         <TextBlock x:Name="MessageText" Margin="0,0,0,8" TextWrapping="Wrap" Foreground="{DynamicResource TextMuted}" />
         <TextBox x:Name="AnswerBox" Style="{StaticResource FieldBox}" />

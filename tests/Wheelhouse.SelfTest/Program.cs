@@ -2,12 +2,86 @@ using System.Diagnostics;
 using Wheelhouse.Core.Formats;
 using Wheelhouse.Core.Library;
 using Wheelhouse.Core.Models;
+using Wheelhouse.Core.Playback;
+using Wheelhouse.Playback;
 using Wheelhouse.Core.Playlists;
 using Wheelhouse.Core.Tags;
 using Wheelhouse.SelfTest;
 
 // Self-tests for the parts of Wheelhouse that don't need Windows.
 // Usage: Wheelhouse.SelfTest <folder with test audio files>
+
+// Quick mode without ffmpeg media: `-- --playback <folder with a.wav, b.wav, c.wav>` runs only the audio engine
+// and playback-settings checks.
+if (args.Length == 2 && args[0] == "--playback")
+{
+    var quick = new Check();
+    PlaybackTests.Run(quick, args[1]);
+    ViewModelTests.PlaybackSettingsTests(quick);
+    return quick.Summary();
+}
+
+// `-- --mf <file1> <file2>`: gap/overlap on real files decoded by Media Foundation, offline (no sound device).
+if (args.Length == 3 && args[0] == "--mf")
+{
+    foreach (var opts in new[] { new PlaybackOptions(GapMs: 2000), new PlaybackOptions(GapMs: -3000) })
+    {
+        var firstSrc = TrackSource.Open(args[1], 1, 0, p => new NAudio.Wave.MediaFoundationReader(p));
+        var rate = firstSrc.Samples.WaveFormat.SampleRate;
+        var g = new GaplessSampleProvider(rate) { Options = opts };
+        g.SetCurrent(firstSrc);
+        g.SetNext(TrackSource.Open(args[2], 2, rate, p => new NAudio.Wave.MediaFoundationReader(p)));
+        long read = 0, at = -1, silent = 0, longestSilent = 0, lastLoud = 0;
+        g.Transitioned += (_, _) => at = read;
+        var b = new float[rate / 50 * 2];
+        var expectedFirst = firstSrc.TotalFrames;
+        while (read < expectedFirst + rate * 8)
+        {
+            g.Read(b, 0, b.Length);
+            for (var i = 0; i < b.Length; i += 2)
+            {
+                if (Math.Abs(b[i]) > 1e-4) { if (lastLoud > 0) longestSilent = Math.Max(longestSilent, silent); silent = 0; lastLoud = read + i / 2; }
+                else silent++;
+            }
+            read += b.Length / 2;
+        }
+        Console.WriteLine($"  GapMs={opts.GapMs}: first track {expectedFirst / (double)rate:0.00} s, next started at {at / (double)rate:0.00} s, longest silence {longestSilent / (double)rate:0.00} s");
+    }
+    return 0;
+}
+
+// `-- --device <folder with a.wav>`: muted smoke test against the real sound device (needs Windows audio).
+if (args.Length == 2 && args[0] == "--device")
+{
+    var d = new Check();
+    var errors = new List<string>();
+    var player = new NAudioPlayer(p => new NAudio.Wave.WaveFileReader(p)) { Volume = 0f };
+    player.Error += (_, e) => errors.Add(e.Message);
+    var devices = player.GetOutputDevices();
+    Console.WriteLine("  devices: " + string.Join(" | ", devices.Select(x => x.Name)));
+    d.True("device: at least one output device listed", devices.Count() > 0);
+    var toneFile = Path.Combine(args[1], "long.wav"); // 5 s tone
+    player.Play(toneFile, 1);
+    d.Equal("device: playing", PlayerState.Playing, player.State);
+    await Task.Delay(300);
+    player.Pause();
+    await Task.Delay(500);
+    d.Equal("device: paused", PlayerState.Paused, player.State);
+    player.Resume();
+    await Task.Delay(200);
+    player.Seek(TimeSpan.FromSeconds(0.1));
+    await Task.Delay(300);
+    d.True("device: seek landed near 0.1 s + playback", player.Position.TotalSeconds is > 0.1 and < 0.8, player.Position.ToString());
+    if (devices.Count() > 0) player.OutputDeviceId = devices[^1].Id;
+    await Task.Delay(300);
+    d.Equal("device: still playing after device switch", PlayerState.Playing, player.State);
+    player.Stop();
+    await Task.Delay(400);
+    d.Equal("device: stopped", PlayerState.Stopped, player.State);
+    d.True("device: no errors", errors.Count == 0, string.Join("; ", errors));
+    player.Dispose();
+    return d.Summary();
+}
 
 var mediaRoot = args.Length > 0 ? args[0] : throw new ArgumentException("Pass the test media folder.");
 var work = Path.Combine(Path.GetTempPath(), "wheelhouse-selftest-" + Guid.NewGuid().ToString("N")[..8]);
@@ -21,6 +95,8 @@ var t = new Check();
 var store = new LibraryStore(Path.Combine(work, "data"));
 var library = new MusicLibrary(store, TimeSpan.FromMilliseconds(50));
 t.Equal("default smart playlists created", 5, library.Playlists.Count(p => p.IsSmart));
+t.Equal("sort key ignores junk control chars in sort tag", "Critical Mass", LibraryQuery.SortKey("\u0003", "Critical Mass"));
+t.Equal("sort key drops leading article", "Beatles", LibraryQuery.SortKey("", "The Beatles"));
 
 var scanner = new LibraryScanner(library);
 library.AddWatchFolder(music);

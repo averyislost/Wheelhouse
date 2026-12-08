@@ -25,6 +25,36 @@ public sealed partial class MainViewModel
         : string.Join(" — ", new[] { _nowPlaying.Artist, _nowPlaying.Album }.Where(s => !string.IsNullOrWhiteSpace(s)));
     public string? NowArtworkPath => _nowPlaying?.Path;
 
+    /// <summary>Format shown in place of the visualizer, e.g. "FLAC".</summary>
+    public string NowFormatName => _nowPlaying is null ? "" : Core.Formats.FormatInfo.ShortName(_nowPlaying.Format);
+
+    /// <summary>e.g. "24-bit · 44.1 kHz" for lossless, "256 kbps" for lossy.</summary>
+    public string NowFormatDetail => _nowPlaying is null ? "" : FormatDetail(_nowPlaying);
+
+    public static string FormatDetail(Track t)
+    {
+        var khz = t.SampleRate > 0 ? (t.SampleRate / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " kHz" : "";
+        if (Core.Formats.FormatInfo.IsLossless(t.Format))
+        {
+            var bits = t.BitsPerSample > 0 ? t.BitsPerSample : 16;
+            return khz.Length > 0 ? $"{bits}-bit · {khz}" : $"{bits}-bit";
+        }
+        return t.Bitrate > 0 ? $"{t.Bitrate} kbps" : khz;
+    }
+
+    /// <summary>Visualizer or audio-format readout in the Now Playing display (click toggles).</summary>
+    public bool ShowVisualizer
+    {
+        get => _settings.ShowVisualizer;
+        set
+        {
+            if (_settings.ShowVisualizer == value) return;
+            _settings.ShowVisualizer = value;
+            OnPropertyChanged();
+            SaveSettings();
+        }
+    }
+
     public bool IsPlaying
     {
         get => _isPlaying;
@@ -60,7 +90,7 @@ public sealed partial class MainViewModel
         {
             if (_isSeeking == value) return;
             _isSeeking = value;
-            if (!value && _nowPlaying is not null) _player.Seek(TimeSpan.FromSeconds(_positionSeconds));
+            if (!value && _nowPlaying is not null) SeekPlayer(_positionSeconds);
         }
     }
 
@@ -117,7 +147,26 @@ public sealed partial class MainViewModel
         var duration = _player.Duration.TotalSeconds;
         if (duration <= 0) duration = _nowPlaying.Duration.TotalSeconds;
         DurationSeconds = duration;
-        if (!_isSeeking) PositionSeconds = Math.Min(_player.Position.TotalSeconds, duration);
+        if (_isSeeking) return;
+        var position = _player.Position.TotalSeconds;
+        if (_seekTarget >= 0)
+        {
+            // Just seeked: the player jumps a moment later (after its short fade). Keep the bar on the target
+            // until it gets there, so it doesn't flick back to the old spot and forward again.
+            if (Math.Abs(position - _seekTarget) > 1.0 && DateTime.UtcNow < _seekHoldUntil) return;
+            _seekTarget = -1;
+        }
+        PositionSeconds = Math.Min(position, duration);
+    }
+
+    private double _seekTarget = -1;
+    private DateTime _seekHoldUntil;
+
+    private void SeekPlayer(double seconds)
+    {
+        _seekTarget = seconds;
+        _seekHoldUntil = DateTime.UtcNow.AddMilliseconds(1500);
+        _player.Seek(TimeSpan.FromSeconds(seconds));
     }
 
     // ---------- Starting playback ----------
@@ -205,7 +254,8 @@ public sealed partial class MainViewModel
         if (_queue.Current == 0) return;
         if (_player.Position > TimeSpan.FromSeconds(3) || _queue.MovePrevious() == 0)
         {
-            _player.Seek(TimeSpan.Zero);
+            PositionSeconds = 0;
+            SeekPlayer(0);
             return;
         }
         CountCurrentListen(finished: false);
@@ -223,7 +273,7 @@ public sealed partial class MainViewModel
     public void SeekTo(double seconds)
     {
         PositionSeconds = seconds;
-        _player.Seek(TimeSpan.FromSeconds(seconds));
+        SeekPlayer(seconds);
     }
 
     // ---------- Player events ----------
@@ -277,14 +327,30 @@ public sealed partial class MainViewModel
         if (_nowPlaying is null) return;
         var nextId = _queue.PeekNext();
         var next = nextId == 0 ? null : _library.Get(nextId);
-        if (next is not null && File.Exists(next.Path)) _player.SetNext(next.Path, next.Id);
+        if (next is not null && File.Exists(next.Path)) _player.SetNext(next.Path, next.Id, _settings.KeepAlbumsGapless && IsAlbumContinuation(_nowPlaying, next));
         else _player.SetNext(null, 0);
+    }
+
+    /// <summary>True when <paramref name="next"/> is the following track of the same album (same disc, next number).</summary>
+    public static bool IsAlbumContinuation(Track current, Track next) =>
+        current.AlbumKey == next.AlbumKey && current.Album.Trim().Length > 0 &&
+        Math.Max(current.DiscNumber, 1) == Math.Max(next.DiscNumber, 1) &&
+        current.TrackNumber > 0 && next.TrackNumber == current.TrackNumber + 1;
+
+    /// <summary>Opens the Playback settings window; changes apply immediately and are saved when it closes.</summary>
+    private void OpenPlaybackSettings()
+    {
+        var vm = new PlaybackSettingsViewModel(_settings, _player);
+        _ui.ShowPlaybackSettings(vm);
+        SaveSettings();
+        PreloadNext(); // "Keep albums gapless" may have changed
     }
 
     private void SetNowPlaying(Track? track)
     {
         if (_nowPlaying is not null && _rows.TryGetValue(_nowPlaying.Id, out var oldRow)) oldRow.IsNowPlaying = false;
         _nowPlaying = track;
+        _seekTarget = -1;
         if (track is not null && _rows.TryGetValue(track.Id, out var newRow)) newRow.IsNowPlaying = true;
         if (track is null)
         {
@@ -308,6 +374,8 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(HasNowPlaying));
         OnPropertyChanged(nameof(NowTitle));
         OnPropertyChanged(nameof(NowSubtitle));
+        OnPropertyChanged(nameof(NowFormatName));
+        OnPropertyChanged(nameof(NowFormatDetail));
         OnPropertyChanged(nameof(NowArtworkPath));
     }
 
