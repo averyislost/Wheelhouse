@@ -37,7 +37,12 @@ public sealed class LibraryScanner
                 progress?.Report(new ScanProgress(files.Count, 0, 0, 0, 0, 0, null, false));
             }
 
-            var result = Process(files, progress, ct);
+            var rereadAll = _library.NeedsFullReread;
+            var result = Process(files, progress, ct, rereadAll);
+            // Only a scan that walked every watch folder (all reachable) counts as the one-time full reread.
+            if (rereadAll && !ct.IsCancellationRequested && roots.All(Directory.Exists)
+                && _library.WatchFolders.Select(MusicLibrary.NormalizePath).All(w => roots.Contains(w, StringComparer.OrdinalIgnoreCase)))
+                _library.MarkFullRereadDone();
 
             // Remove tracks whose files vanished, but only under roots that are currently reachable:
             // an unplugged external drive must never wipe ratings and play counts.
@@ -69,7 +74,7 @@ public sealed class LibraryScanner
             return result;
         }, ct);
 
-    private ScanProgress Process(List<string> files, IProgress<ScanProgress>? progress, CancellationToken ct)
+    private ScanProgress Process(List<string> files, IProgress<ScanProgress>? progress, CancellationToken ct, bool rereadAll = false)
     {
         int processed = 0, added = 0, updated = 0, unchanged = 0;
         var pending = new ConcurrentQueue<Track>();
@@ -99,7 +104,7 @@ public sealed class LibraryScanner
         Parallel.ForEach(files, options, path =>
         {
             var existing = _library.GetByPath(path);
-            if (existing is not null)
+            if (existing is not null && !rereadAll)
             {
                 try
                 {

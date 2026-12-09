@@ -39,6 +39,9 @@ public static class TagReader
             track.SortAlbum = Clean(tag.AlbumSort);
             track.HasEmbeddedArtwork = tag.Pictures is { Length: > 0 };
             track.Compilation = CompilationFlag.Read(file);
+            track.SoundCheckDb = SoundCheck.FromTags(FileTagExtras.ReadReplayGainText(file), FileTagExtras.ReadITunNorm(file));
+            track.LyricsHash = FileTagExtras.LyricsHash(tag.Lyrics);
+            track.Rating = FileTagExtras.ReadRating(file);
 
             var props = file.Properties;
             if (props is not null)
@@ -48,7 +51,7 @@ public static class TagReader
                 track.SampleRate = props.AudioSampleRate;
                 track.BitsPerSample = props.BitsPerSample;
                 track.Channels = props.AudioChannels;
-                track.Format = RefineFormat(track.Format, props);
+                track.Format = RefineFormat(track.Format, props, path);
             }
 
             if (!FormatInfo.IsLossless(track.Format)) track.BitsPerSample = 0;
@@ -59,6 +62,7 @@ public static class TagReader
         }
         catch (Exception ex) when (ex is TagLib.CorruptFileException or TagLib.UnsupportedFormatException or IOException or UnauthorizedAccessException or NotImplementedException or ArgumentException or IndexOutOfRangeException or OverflowException or NullReferenceException)
         {
+            track.ReadFailed = true;
             // Keep the file in the library with what we know. NullReference/IndexOutOfRange cover
             // malformed tags that make TagLib# trip over itself.
         }
@@ -79,7 +83,7 @@ public static class TagReader
         _ => AudioFormat.Unknown,
     };
 
-    private static AudioFormat RefineFormat(AudioFormat byExtension, TagLib.Properties props)
+    private static AudioFormat RefineFormat(AudioFormat byExtension, TagLib.Properties props, string path)
     {
         var description = props.Description ?? "";
         foreach (var codec in props.Codecs)
@@ -88,6 +92,10 @@ public static class TagReader
             description += " " + codec.Description + " " + codec.GetType().Name;
         }
 
+        // An .mp4 with a picture track is a video, not a song the iPod can play as music.
+        if (byExtension == AudioFormat.Aac && Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase)
+            && props.MediaTypes.HasFlag(TagLib.MediaTypes.Video))
+            return AudioFormat.Unknown;
         if (byExtension == AudioFormat.Aac && description.Contains("alac", StringComparison.OrdinalIgnoreCase))
             return AudioFormat.Alac;
         if (byExtension == AudioFormat.Ogg && description.Contains("opus", StringComparison.OrdinalIgnoreCase))

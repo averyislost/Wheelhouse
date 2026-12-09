@@ -445,6 +445,9 @@ PlaybackTests.Run(t, Path.Combine(mediaRoot, "pcm"));
 // ---------- iPod database ----------
 IpodTests.Run(t);
 
+// ---------- Sound Check, lyrics, format rules, ratings in files (ffmpeg media) ----------
+SoundCheckTests.RunMedia(t, mediaRoot, work);
+
 // ---------- View models (the logic behind the screens) ----------
 var vmMusic = Path.Combine(work, "VmMusic");
 CopyDir(Path.Combine(mediaRoot, "Library"), vmMusic);

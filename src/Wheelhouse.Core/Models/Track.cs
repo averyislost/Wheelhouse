@@ -54,6 +54,12 @@ public sealed class Track
     public int Channels { get; set; }
     public AudioFormat Format { get; set; }
 
+    /// <summary>Volume-levelling gain in dB from ReplayGain or iTunNORM tags; null when the file has none.</summary>
+    public double? SoundCheckDb { get; set; }
+
+    /// <summary>Lowercase SHA-256 hex of the lyrics text exactly as stored in the file; null when there are none.</summary>
+    public string? LyricsHash { get; set; }
+
     // Library-only data (kept even if the file's tags change)
     public int Rating { get; set; }         // 0-100, 20 per star
     public int PlayCount { get; set; }
@@ -64,6 +70,14 @@ public sealed class Track
 
     [JsonIgnore]
     public TimeSpan Duration => TimeSpan.FromMilliseconds(DurationMs);
+
+    /// <summary>Set by <see cref="Tags.TagReader"/> when the file couldn't be read (locked, damaged). Not saved.
+    /// A rescan keeps a known song's existing data instead of replacing it with blanks.</summary>
+    [JsonIgnore]
+    public bool ReadFailed { get; set; }
+
+    [JsonIgnore]
+    public bool HasLyrics => LyricsHash is not null;
 
     [JsonIgnore]
     public int Stars => (Rating + 10) / 20;
@@ -141,5 +155,8 @@ public sealed class Track
         BitsPerSample = scanned.BitsPerSample;
         Channels = scanned.Channels;
         Format = scanned.Format;
+        SoundCheckDb = scanned.SoundCheckDb;
+        LyricsHash = scanned.LyricsHash;
+        // Ratings are never imported from the file here: a file's rating is read only for songs newly added to the library.
     }
 }

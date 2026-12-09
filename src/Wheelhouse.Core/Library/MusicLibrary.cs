@@ -55,8 +55,31 @@ public sealed class MusicLibrary : IDisposable
         _statsSaveDelay = saveDelay is null ? TimeSpan.FromSeconds(30) : saveDelay.Value;
         _saveTimer = new Timer(_ => SaveNow(), null, Timeout.Infinite, Timeout.Infinite);
         _data = store?.Load() ?? new LibraryData();
+        _needsFullReread = _data.Version < LibraryData.CurrentVersion;
         RebuildIndexes();
         EnsureDefaultSmartPlaylists();
+    }
+
+    private bool _needsFullReread;
+
+    /// <summary>True when the library was saved by an older version: the next scan rereads every file once,
+    /// even if its size and modified time are unchanged, to pick up newly read tags. Ratings, play counts,
+    /// dates added and playlists are kept, as for any rescan.</summary>
+    public bool NeedsFullReread
+    {
+        get { lock (_lock) return _needsFullReread; }
+    }
+
+    /// <summary>Called after a scan of all watch folders has reread everything; the library then saves as the current version.</summary>
+    public void MarkFullRereadDone()
+    {
+        lock (_lock)
+        {
+            if (!_needsFullReread) return;
+            _needsFullReread = false;
+            _data.Version = LibraryData.CurrentVersion;
+            MarkChanged();
+        }
     }
 
     public event EventHandler<LibraryChangedEventArgs>? Changed;
@@ -116,6 +139,7 @@ public sealed class MusicLibrary : IDisposable
                 var key = NormalizePath(s.Path);
                 if (_byPath.TryGetValue(key, out var existing))
                 {
+                    if (s.ReadFailed) continue;   // locked or damaged right now: keep what the library already knows
                     existing.CopyFileDataFrom(s);
                     updatedIds.Add(existing.Id);
                 }

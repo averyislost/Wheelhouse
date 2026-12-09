@@ -116,6 +116,7 @@ public static class IpodTests
         IpodWriterLockTests.Run(t);
         IpodReadExtrasTests.Run(t, dir);
         IpodSnapshotTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
+        SoundCheckTests.RunPure(t, dir);
     }
 
     /// <summary>

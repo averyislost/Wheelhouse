@@ -340,12 +340,13 @@ public sealed partial class IpodLibrarySave
                 throw new ArgumentException($"\"{r.SourceFile}\" is empty or too large for the iPod. {NothingChanged}");
             if (r.Update.Encoding is not { } encoding)
                 throw new ArgumentException($"Wheelhouse needs to know the new file's format (MP3, AAC, ALAC…). {NothingChanged}");
-            var ext = Path.GetExtension(r.SourceFile).TrimStart('.');
-            if (ext.Length > 0 && !ext.Equals(IpodAudioFormats.Extension(encoding), StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException($"The new file \"{Path.GetFileName(r.SourceFile)}\" isn't {encoding} audio, going by its name. {NothingChanged}");
+            if (!NameFits(r.SourceFile, encoding))
+                throw new ArgumentException($"The new file \"{Path.GetFileName(r.SourceFile)}\" isn't {encoding} audio the iPod can play, going by its name (it needs {AllowedNames(encoding)}). {NothingChanged}");
         }
         foreach (var song in changes.Add)
         {
+            if (!NameFits(song.SourceFile, song.Track.Encoding))
+                throw new ArgumentException($"\"{Path.GetFileName(song.SourceFile)}\" isn't {song.Track.Encoding} audio the iPod can play, going by its name (it needs {AllowedNames(song.Track.Encoding)}). {NothingChanged}");
             if (!File.Exists(song.SourceFile)) throw new FileNotFoundException($"A song file to copy is missing. {NothingChanged}", song.SourceFile);
             if (new FileInfo(song.SourceFile).Length != song.Track.SizeBytes)
                 throw new ArgumentException($"\"{song.Track.Title}\": the size given doesn't match the file. {NothingChanged}");
@@ -381,6 +382,26 @@ public sealed partial class IpodLibrarySave
                 throw new ArgumentException($"Two new playlists share the key \"{k}\". {NothingChanged}");
         }
     }
+
+    // The file extensions the iPod classic plays for each encoding. The allocator keeps the source's extension
+    // (iOpenPod's music_paths does too), so .m4b/.mp4 stay as they are.
+    private static string[] PlayableExtensions(IpodAudioEncoding e) => e switch
+    {
+        IpodAudioEncoding.Mp3 => ["mp3"],
+        IpodAudioEncoding.Aac => ["m4a", "m4b", "mp4"],
+        IpodAudioEncoding.Alac => ["m4a"],
+        IpodAudioEncoding.Wav => ["wav"],
+        IpodAudioEncoding.Aiff => ["aif", "aiff"],
+        _ => [],
+    };
+
+    private static bool NameFits(string file, IpodAudioEncoding e)
+    {
+        var ext = Path.GetExtension(file).TrimStart('.');
+        return ext.Length == 0 || PlayableExtensions(e).Contains(ext, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string AllowedNames(IpodAudioEncoding e) => string.Join(", ", PlayableExtensions(e).Select(x => "." + x));
 
     /// <summary>Each song's stored location (":iPod_Control:Music:…"), by track id.</summary>
     private static Dictionary<uint, string?> TrackLocations(ITunesDbDocument document)

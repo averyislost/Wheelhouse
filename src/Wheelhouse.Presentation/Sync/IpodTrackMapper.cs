@@ -16,6 +16,8 @@ public static class IpodTrackMapper
     {
         if (!File.Exists(t.Path)) return "the file is missing";
         var plan = FormatInfo.PlanForIpod(t);
+        if (FormatInfo.IsCopyProtected(t)) return "it's copy-protected (DRM)";
+        if (plan.Action == IpodAction.Unsupported) return "its format isn't supported";
         if (plan.Action != IpodAction.Copy) return $"it needs converting to {plan.Label} first (not built yet)";
         if (t.DurationMs <= 0 || t.SampleRate <= 0) return "its length or sample rate couldn't be read";
         if (t.FileSize <= 0 || t.FileSize > uint.MaxValue) return "its file size isn't supported";

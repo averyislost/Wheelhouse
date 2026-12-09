@@ -77,10 +77,14 @@ public sealed class TagEditor
     // waits for it instead of fighting over the same files.
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public TagEditor(MusicLibrary library, Action<Track>? writeFile = null)
+    private readonly Action<Track> _writeRating;
+
+    public TagEditor(MusicLibrary library, Action<Track>? writeFile = null, Action<Track>? writeRating = null)
     {
         _library = library;
         _writeFile = writeFile ?? TagWriter.Write;
+        // A rating-only edit still goes into the file, but without rewriting the other tags.
+        _writeRating = writeRating ?? (writeFile is null ? TagWriter.WriteRating : writeFile);
     }
 
     public bool CanUndo
@@ -114,10 +118,11 @@ public sealed class TagEditor
 
     private TagEditResult ApplyCore(IReadOnlyList<long> trackIds, TagEdit edit, CancellationToken ct)
     {
+        RetryPendingCore();
         var before = trackIds.Select(_library.Get).OfType<Track>().Select(t => t.Clone()).ToList();
         _library.Update(trackIds, edit.ApplyTo);
 
-        var result = edit.ChangesTags ? WriteFiles(trackIds, ct) : new TagEditResult { Succeeded = trackIds.Count };
+        var result = WriteFiles(trackIds, edit.ChangesTags ? _writeFile : _writeRating, ct, ratingOnly: !edit.ChangesTags);
 
         lock (_lock)
         {
@@ -164,12 +169,72 @@ public sealed class TagEditor
             t.CopyTagsFrom(old);
             t.Rating = old.Rating;
         });
-        var result = step.ChangedTags ? WriteFiles(byId.Keys.ToList(), CancellationToken.None) : new TagEditResult { Succeeded = byId.Count };
+        var result = WriteFiles(byId.Keys.ToList(), step.ChangedTags ? _writeFile : _writeRating, CancellationToken.None, ratingOnly: !step.ChangedTags);
         UndoStateChanged?.Invoke(this, EventArgs.Empty);
         return result;
     }
 
-    private TagEditResult WriteFiles(IReadOnlyCollection<long> ids, CancellationToken ct)
+    // Ratings that couldn't be written because the file was in use (the playing song, usually): path → rating
+    // (0-100). The latest rating for a file wins. They are retried on the next edit or when the song changes.
+    private readonly Dictionary<string, int> _pendingRatings = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Songs whose rating is waiting for the file to be free.</summary>
+    public int PendingRatingCount
+    {
+        get { lock (_lock) return _pendingRatings.Count; }
+    }
+
+    public Task RetryPendingRatingWritesAsync() => Task.Run(() =>
+    {
+        if (PendingRatingCount == 0) return;
+        _gate.Wait();
+        try
+        {
+            RetryPendingCore();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    });
+
+    private void RetryPendingCore()
+    {
+        KeyValuePair<string, int>[] pending;
+        lock (_lock) pending = _pendingRatings.ToArray();
+        foreach (var (path, rating) in pending)
+        {
+            var t = _library.GetByPath(path);
+            if (t is null) { ForgetPending(path, rating); continue; }
+            try
+            {
+                var copy = t.Clone();
+                copy.Rating = rating;
+                _writeRating(copy);
+                _library.Update(new[] { t.Id }, x => { x.FileSize = copy.FileSize; x.FileModifiedUtc = copy.FileModifiedUtc; }, LibraryChangeKind.StatsUpdated);
+                ForgetPending(path, rating);
+            }
+            catch (Exception ex) when (IsFileInUse(ex))
+            {
+                // Still in use: try again later.
+            }
+            catch (Exception)
+            {
+                ForgetPending(path, rating);   // some other problem: don't retry forever
+            }
+        }
+    }
+
+    private void ForgetPending(string path, int rating)
+    {
+        lock (_lock)
+            if (_pendingRatings.TryGetValue(path, out var r) && r == rating) _pendingRatings.Remove(path);
+    }
+
+    /// <summary>A sharing or lock violation (another program, or the player, has the file open).</summary>
+    private static bool IsFileInUse(Exception ex) => ex is IOException io && (io.HResult & 0xFFFF) is 32 or 33;
+
+    private TagEditResult WriteFiles(IReadOnlyCollection<long> ids, Action<Track> write, CancellationToken ct, bool ratingOnly = false)
     {
         var failures = new List<(string, string)>();
         var ok = 0;
@@ -182,9 +247,15 @@ public sealed class TagEditor
             {
                 // Write a copy so the file write happens outside the library lock.
                 var copy = t.Clone();
-                _writeFile(copy);
+                write(copy);
                 _library.Update(new[] { id }, x => { x.FileSize = copy.FileSize; x.FileModifiedUtc = copy.FileModifiedUtc; }, LibraryChangeKind.StatsUpdated);
+                lock (_lock) _pendingRatings.Remove(t.Path);
                 ok++;
+            }
+            catch (Exception ex) when (ratingOnly && IsFileInUse(ex))
+            {
+                lock (_lock) _pendingRatings[t.Path] = t.Rating;
+                ok++;   // the library has the rating; the file gets it later
             }
             catch (Exception ex)
             {

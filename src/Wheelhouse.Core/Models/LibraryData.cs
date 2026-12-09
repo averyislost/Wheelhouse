@@ -5,7 +5,8 @@ namespace Wheelhouse.Core.Models;
 /// <summary>Everything saved in library.json.</summary>
 public sealed class LibraryData
 {
-    public const int CurrentVersion = 1;
+    /// <summary>1 = first format; 2 = songs carry Sound Check and a lyrics fingerprint (version-1 libraries are reread once).</summary>
+    public const int CurrentVersion = 2;
 
     public int Version { get; set; } = CurrentVersion;
     public long NextId { get; set; } = 1;

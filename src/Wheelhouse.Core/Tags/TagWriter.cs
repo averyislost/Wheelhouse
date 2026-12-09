@@ -26,9 +26,26 @@ public static class TagWriter
             tag.AlbumArtistsSort = ToArray(t.SortAlbumArtist);
             tag.AlbumSort = NullIfEmpty(t.SortAlbum);
             CompilationFlag.Write(file, t.Compilation);
+            _ = FileTagExtras.WriteRating(file, t.Rating);
             file.Save();
         }
 
+        Refresh(t);
+    }
+
+    /// <summary>Writes only the star rating into the file (other tags and the audio are left alone) and refreshes size/modified time.</summary>
+    public static void WriteRating(Track t)
+    {
+        using (var file = TagLib.File.Create(t.Path))
+        {
+            if (FileTagExtras.WriteRating(file, t.Rating)) file.Save();   // nothing to save if the file already has it
+        }
+
+        Refresh(t);
+    }
+
+    private static void Refresh(Track t)
+    {
         var info = new FileInfo(t.Path);
         t.FileSize = info.Length;
         t.FileModifiedUtc = info.LastWriteTimeUtc;

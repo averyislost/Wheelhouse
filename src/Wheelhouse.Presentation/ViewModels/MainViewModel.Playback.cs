@@ -350,6 +350,7 @@ public sealed partial class MainViewModel
     {
         if (_nowPlaying is not null && _rows.TryGetValue(_nowPlaying.Id, out var oldRow)) oldRow.IsNowPlaying = false;
         _nowPlaying = track;
+        _ = _editor.RetryPendingRatingWritesAsync();   // a rating that couldn't be written while the old song played
         _seekTarget = -1;
         if (track is not null && _rows.TryGetValue(track.Id, out var newRow)) newRow.IsNowPlaying = true;
         if (track is null)
