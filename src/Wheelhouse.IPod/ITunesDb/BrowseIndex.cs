@@ -55,6 +55,21 @@ public static class BrowseIndex
         return new BrowseIndexResult(kind, order.Select(i => (uint)i).ToArray(), jumps.ToArray());
     }
 
+    /// <summary>
+    /// resolve_indexes' "affected": the same tracks in the same order produce different keys for this index
+    /// (for albums, also when any track's album sort pair changed).
+    /// </summary>
+    public static bool Affected(IReadOnlyList<BrowseTrack> before, IReadOnlyList<BrowseTrack> after, uint kind)
+    {
+        if (!before.Select(t => t.TrackId).SequenceEqual(after.Select(t => t.TrackId))) return true;
+        var a = Keys(before, kind);
+        var b = Keys(after, kind);
+        if (a.Length != b.Length || a.Zip(b).Any(p => !p.First.AsSpan().SequenceEqual(p.Second))) return true;
+        // Sort type 4 = albums: a member's album sort pair can pick a different album representative even when every
+        // track's key stays the same.
+        return kind == 4 && !before.Select(AlbumSort).Zip(after.Select(AlbumSort)).All(p => p.First.AsSpan().SequenceEqual(p.Second));
+    }
+
     private static string[][] Keys(IReadOnlyList<BrowseTrack> tracks, uint kind)
     {
         if (kind != 4) return tracks.Select(t => Key(t, kind)).ToArray();

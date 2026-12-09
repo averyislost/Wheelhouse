@@ -109,6 +109,10 @@ public static class IpodTests
         ArtworkTests.Run(t);
         ArtworkTests.EncodeTests(t);
         ArtworkTests.WriteTests(t);
+        IpodUpdateTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
+        IpodPlaylistTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
+        IpodChangeSetTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
+        IpodWriterLockTests.Run(t);
     }
 
     /// <summary>

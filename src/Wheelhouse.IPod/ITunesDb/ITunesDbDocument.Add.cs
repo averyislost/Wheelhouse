@@ -94,71 +94,8 @@ public sealed partial class ITunesDbDocument
     /// Dates use <paramref name="deviceZone"/> (the iPod's time zone); without one, the fixed offset stored in the
     /// database header (mhbd @0x6C), as iOpenPod does when it has no better evidence.
     /// </summary>
-    public IReadOnlyList<AddedIpodTrack> AddTracks(IReadOnlyList<NewIpodTrack> tracks, TimeZoneInfo? deviceZone = null)
-    {
-        RequireSupportedLayout();
-        if (tracks.Count == 0) return [];
-        var mhlt = Datasets(1).FirstOrDefault()?.Children.FirstOrDefault()
-            ?? throw new NotSupportedException("This database has no track list.");
-        var playlistRows = PlaylistRows(3).Where(p => IsVisible(p.Kind, p.Row)).ToDictionary(p => p.Row.U64(0x1C), p => p.Row);
-        foreach (var t in tracks)
-        {
-            if (string.IsNullOrEmpty(t.Location) || t.Location.Contains(':') || t.Location.Contains('\\')
-                || t.Location.StartsWith('/') || t.Location.Split('/').Any(p => p is "" or "." or ".."))
-                throw new ArgumentException($"\"{t.Location}\" isn't a valid iPod file location (like iPod_Control/Music/F07/WHAB.mp3).");
-            // iOpenPod's prepared-media checks.
-            if (t.SizeBytes == 0) throw new ArgumentException($"\"{t.Title}\": the song file can't be empty.");
-            if (t.LengthMs == 0) throw new ArgumentException($"\"{t.Title}\": songs need a positive duration.");
-            if (t.SampleRateHz == 0) throw new ArgumentException($"\"{t.Title}\": songs need a positive sample rate.");
-            if (t.Rating > 100) throw new ArgumentException("Rating must be between 0 and 100.");
-            foreach (var pid in t.Playlists)
-                if (!playlistRows.TryGetValue(pid, out var row)) throw new ArgumentException($"There's no visible playlist {pid:X16}.");
-                else if (row.ChildrenWith("mhip").Any(IsGroup) || (KindFlags(row) & 0x101) != 0)
-                    throw new NotSupportedException("Adding songs to podcast or folder playlists isn't ported yet.");
-        }
-
-        var originalIds = Tracks.Select(t => t.U32(0x10)).ToHashSet();
-        var occurrences = OccurrenceAllocator();
-        EnsureCompanion(occurrences);
-
-        // Identities (_resolve_write): track ids max+1 over every MHIT; persistent ids over db_track_id and its copy.
-        var trackIds = new Allocator(AllMhits.Select(m => (ulong)m.U32(0x10)), 32);
-        var persistentIds = new Allocator(AllMhits.SelectMany(m => new[] { m.U64(0x70), m.U64(0xA8) }), 64);
-        var headerOffset = (int)Root.U32(0x6C);
-        var fallback = TimeSpan.FromSeconds(headerOffset is > -86400 and < 86400 ? headerOffset : 0);
-        var added = new List<(NewIpodTrack Spec, Chunk Mhit)>();
-        foreach (var spec in tracks)
-        {
-            var mhit = NewMhit(spec, (uint)trackIds.Take(), persistentIds.Take(), deviceZone, fallback);
-            mhlt.Children.Add(mhit);
-            added.Add((spec, mhit));
-        }
-
-        var newItems = new List<Chunk>();
-        foreach (var (kind, row) in PlaylistRows(3))
-            if (IsMaster(kind, row)) RebuildMaster(row, originalIds, newItems);
-        foreach (var (spec, mhit) in added)
-            foreach (var pid in spec.Playlists)
-            {
-                var ip = NewMhip(mhit.U32(0x10), mhit.U64(0x70));
-                playlistRows[pid].Children.Add(ip);
-                newItems.Add(ip);
-            }
-        foreach (var pid in added.SelectMany(a => a.Spec.Playlists).Distinct())
-        {
-            uint position = 0;
-            foreach (var ip in playlistRows[pid].ChildrenWith("mhip")) SetItemPosition(ip, position++);
-        }
-
-        RebuildMasterIndexes(3);
-        AssignComposerIds(added.Select(a => a.Mhit).ToList());
-        // New occurrences get private native identities in document order.
-        var fresh = newItems.ToHashSet();
-        foreach (var ip in Root.ChildrenWith("mhsd").SelectMany(Rows).SelectMany(r => r.ChildrenWith("mhip")))
-            if (fresh.Contains(ip)) ip.SetU64(0x3C, occurrences.Take());
-        SynchronizeCompanion();
-        return added.Select(a => new AddedIpodTrack(a.Mhit.U32(0x10), a.Mhit.U64(0x70), a.Spec.Location)).ToList();
-    }
+    public IReadOnlyList<AddedIpodTrack> AddTracks(IReadOnlyList<NewIpodTrack> tracks, TimeZoneInfo? deviceZone = null) =>
+        Apply([], [], tracks, [], deviceZone).Added;
 
     /// <summary>
     /// structural_tracks: the master lists every track in MHIT order (keeping each track's existing MHIP), then any
@@ -201,7 +138,7 @@ public sealed partial class ITunesDbDocument
     // METADATA_TEXT order; written only when not empty.
     private static readonly (int Type, Func<NewIpodTrack, string> Get)[] MetadataText =
     [
-        (MhodType.Location, t => ":" + t.Location.Replace('/', ':')), (MhodType.Comment, t => t.Comment),
+        (MhodType.Location, t => EncodeLocation(t.Location)), (MhodType.Comment, t => t.Comment),
         (MhodType.Composer, t => t.Composer), (MhodType.Grouping, t => t.Grouping),
         (MhodType.SortArtist, t => t.SortArtist), (MhodType.SortTitle, t => t.SortTitle),
         (MhodType.SortAlbum, t => t.SortAlbum), (MhodType.SortAlbumArtist, t => t.SortAlbumArtist),
@@ -273,22 +210,32 @@ public sealed partial class ITunesDbDocument
         for (var i = 0; i < sorts.Length; i++) m.SetU8(0x134 + i, (byte)(sorts[i].Length > 0 ? 1 : 0));
 
         // prepared_audio
-        var (code, mp3, av, mpeg) = t.Encoding switch
-        {
-            IpodAudioEncoding.Mp3 => ("MP3 ", 1, 0xFFFF, 12),
-            IpodAudioEncoding.Aac => ("M4A ", 0, 0xFFFF, 51),
-            IpodAudioEncoding.Alac => ("M4A ", 0, 0xFFFF, 0),
-            IpodAudioEncoding.Wav => ("WAV ", 0, 0, 0),
-            IpodAudioEncoding.Aiff => ("AIFF", 0, 0, 0),
-            _ => throw new ArgumentOutOfRangeException(nameof(t)),
-        };
-        m.SetU32(0x18, BinaryPrimitives.ReadUInt32BigEndian(System.Text.Encoding.ASCII.GetBytes(code)));
+        var (code, mp3, av, mpeg) = Codec(t.Encoding);
+        m.SetU32(0x18, code);
         m.SetU8(0x1D, (byte)mp3);
         m.SetU16(0x7E, (ushort)av);
         m.SetU16(0x90, (ushort)mpeg);
         m.SetU64(0xF8, 0);              // gapless_audio_payload_size: not measured
         m.SetU32(0x12C, t.SizeBytes);   // size_2
         return m;
+    }
+
+    /// <summary>A relative song path on the iPod like "iPod_Control/Music/F07/WHAB.mp3" ('/' separators, no "." or "..").</summary>
+    private static bool IsValidIpodLocation(string? location) =>
+        !string.IsNullOrEmpty(location) && !location.Contains(':') && !location.Contains('\\') && !location.StartsWith('/')
+        && !location.Split('/').Any(p => p is "" or "." or "..");
+
+    /// <summary>How the iTunesDB stores a location: ":" + path with '/' → ':' (":iPod_Control:Music:F07:WHAB.mp3").</summary>
+    private static string EncodeLocation(string location) => ":" + location.Replace('/', ':');
+
+    /// <summary>
+    /// Without the iPod's time zone, dates use the fixed UTC offset stored in the database header (mhbd @0x6C), as
+    /// iOpenPod does when it has no better evidence; an implausible value counts as UTC.
+    /// </summary>
+    private TimeSpan HeaderZoneFallback()
+    {
+        var headerOffset = (int)Root.U32(0x6C);
+        return TimeSpan.FromSeconds(headerOffset is > -86400 and < 86400 ? headerOffset : 0);
     }
 
     /// <summary>unix_to_mac: Unix seconds → the iPod's 1904-based local calendar seconds (0 stays 0).</summary>
@@ -301,35 +248,5 @@ public sealed partial class ITunesDbDocument
         var offset = zone?.GetUtcOffset(instant) ?? fallbackOffset;
         var encoded = bounded + (long)offset.TotalSeconds + MacEpochUnixOffset;
         return (uint)Math.Clamp(encoded, 1, uint.MaxValue);
-    }
-
-    // ---------- composer ids (_hidden_writing._composers) ----------
-
-    private void AssignComposerIds(List<Chunk> newMhits)
-    {
-        static string? LastString(Chunk mhit, int type) =>
-            mhit.ChildrenWith("mhod").Where(m => m.MhodType == type).Select(m => m.StringValue()).LastOrDefault(s => s is not null);
-
-        var fresh = newMhits.ToHashSet();
-        var candidates = new Dictionary<string, SortedSet<uint>>();
-        foreach (var t in AllMhits.Where(t => !fresh.Contains(t)))
-            if (t.U32(0x1F4) is var id and not 0 && LastString(t, MhodType.Composer) is { Length: > 0 } c)
-            {
-                var key = BrowseIndex.CaseFold(c);
-                if (!candidates.TryGetValue(key, out var set)) candidates[key] = set = new();
-                set.Add(id);
-            }
-        var allocator = new Allocator(AllMhits.SelectMany(t => new ulong[] { t.U32(0x120), t.U32(0x1E0), t.U32(0x1F4) }), 32);
-        foreach (var t in newMhits)
-        {
-            var key = BrowseIndex.CaseFold(LastString(t, MhodType.Composer) ?? "");
-            var value = candidates.TryGetValue(key, out var options) && options.Count > 0 ? options.Min : 0u;
-            if (key.Length > 0 && value == 0)
-            {
-                value = (uint)allocator.Take();
-                candidates[key] = [value];
-            }
-            t.SetU32(0x1F4, value);
-        }
     }
 }

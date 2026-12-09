@@ -1,0 +1,45 @@
+// Follows iOpenPod's Library save flow (src/iOpenPod/app/services/library_resources.py: one write carrying track
+// removals, edits, new media and playlist changes), Copyright (C) 2025-2026 John Gibbons, GPL-3.0-or-later.
+
+using Wheelhouse.IPod.ITunesDb;
+
+namespace Wheelhouse.IPod.Device;
+
+/// <summary>
+/// A new audio file for a song already on the iPod (re-ripped, or carrying new lyrics). The save fills in
+/// <see cref="IpodTrackUpdate.Location"/> (a fresh name keeping the new file's extension) and
+/// <see cref="IpodTrackUpdate.SizeBytes"/> (the new file's size); give <see cref="IpodTrackUpdate.Encoding"/>.
+/// The old file is deleted only once the new database is in place.
+/// </summary>
+/// <param name="Update">Everything that changes for this song, tag changes included: a song can't also appear in
+/// <see cref="IpodChangeSet.Update"/>.</param>
+public sealed record IpodReplaceAudio(string SourceFile, IpodTrackUpdate Update);
+
+/// <summary>A change to one of Wheelhouse's ordinary playlists on the iPod.</summary>
+public abstract record IpodPlaylistChange;
+
+/// <summary>
+/// A new playlist: <paramref name="TrackIds"/> (songs already on the iPod), then the songs in
+/// <see cref="IpodChangeSet.Add"/> named by <paramref name="NewSongKeys"/> (they only get track ids during the save).
+/// <paramref name="Key"/> identifies it in <see cref="IpodSaveResult.CreatedPlaylists"/>.
+/// </summary>
+public sealed record CreateIpodPlaylist(string Key, string Name, IReadOnlyList<uint> TrackIds, IReadOnlyList<string> NewSongKeys) : IpodPlaylistChange;
+
+/// <summary>
+/// Rename (<paramref name="Name"/> not null) and/or set the songs of a playlist. Songs are <paramref name="TrackIds"/>
+/// followed by the new songs named by <paramref name="NewSongKeys"/>; with <paramref name="TrackIds"/> null and new
+/// songs given, the new songs are added after the playlist's current songs.
+/// </summary>
+public sealed record SetIpodPlaylist(ulong PersistentId, string? Name, IReadOnlyList<uint>? TrackIds, IReadOnlyList<string> NewSongKeys) : IpodPlaylistChange;
+
+public sealed record DeleteIpodPlaylist(ulong PersistentId) : IpodPlaylistChange;
+
+/// <summary>Everything one sync changes, applied in one save: removals → updates → replacements → adds → playlists.</summary>
+public sealed record IpodChangeSet
+{
+    public IReadOnlyCollection<uint> Remove { get; init; } = [];
+    public IReadOnlyList<IpodTrackUpdate> Update { get; init; } = [];
+    public IReadOnlyList<IpodReplaceAudio> Replace { get; init; } = [];
+    public IReadOnlyList<IpodSongToAdd> Add { get; init; } = [];
+    public IReadOnlyList<IpodPlaylistChange> Playlists { get; init; } = [];
+}
