@@ -112,7 +112,10 @@ public static class IpodTests
         IpodUpdateTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
         IpodPlaylistTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
         IpodChangeSetTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
+        IpodCoverChangeTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
         IpodWriterLockTests.Run(t);
+        IpodReadExtrasTests.Run(t, dir);
+        IpodSnapshotTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
     }
 
     /// <summary>

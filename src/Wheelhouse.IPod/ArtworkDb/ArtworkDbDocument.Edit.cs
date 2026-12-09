@@ -8,7 +8,10 @@ using Wheelhouse.IPod.ITunesDb;
 namespace Wheelhouse.IPod.ArtworkDb;
 
 /// <summary>One song that should show a cover. Songs with the same <paramref name="CoverKey"/> share one cover entry.</summary>
-public sealed record CoverLink(ulong TrackDbId, string CoverKey);
+/// <param name="ReplacesImageId">The cover entry the song shows now (<see cref="ArtworkDbDocument.ResolveImageId"/>), 0 for
+/// none. iOpenPod builds the new entry on a copy of it: same header extras and picture records, new pictures; the old
+/// entry itself stays.</param>
+public sealed record CoverLink(ulong TrackDbId, string CoverKey, uint ReplacesImageId = 0);
 
 /// <summary>What a song's MHIT must point at: the cover entry id, its picture count and its source size.</summary>
 public sealed record ArtworkLink(uint ImageId, ushort Count, uint SourceSize);
@@ -50,6 +53,19 @@ public sealed partial class ArtworkDbDocument
             extents[name] = Math.Max(extents.GetValueOrDefault(name), end);
         }
         return extents;
+    }
+
+    /// <summary>
+    /// The cover entry a song shows (iOpenPod's _resolved_artwork_id): its MHIT's direct id when nonzero (0 if no such
+    /// entry), otherwise the one entry linking back to the song (0 when none, or when several do).
+    /// </summary>
+    public uint ResolveImageId(ulong trackDbId, uint directRef)
+    {
+        var rows = (Dataset(1)?.Children ?? []).Where(c => c.Marker == "mhii").ToList();
+        if (directRef != 0) return rows.Any(r => r.U32(0x10) == directRef) ? directRef : 0;
+        if (trackDbId == 0) return 0;
+        var owned = rows.Where(r => r.U64(0x14) == trackDbId).Take(2).ToList();
+        return owned.Count == 1 ? owned[0].U32(0x10) : 0;
     }
 
     /// <summary>
@@ -98,7 +114,8 @@ public sealed partial class ArtworkDbDocument
             {
                 if (!covers.TryGetValue(link.CoverKey, out var pixels)) throw new ArgumentException($"No pixels for cover '{link.CoverKey}'.");
                 if (nextId > uint.MaxValue) throw new InvalidOperationException("Artwork identities are exhausted.");
-                row = NewImage((uint)nextId++, pixels, formats, files, retainedSizes, fileSizes);
+                var template = link.ReplacesImageId != 0 ? rows.GetValueOrDefault(link.ReplacesImageId) : null;
+                row = NewImage((uint)nextId++, pixels, formats, files, retainedSizes, fileSizes, template);
                 byKey[link.CoverKey] = row;
                 created.Add(row);
             }
@@ -119,40 +136,107 @@ public sealed partial class ArtworkDbDocument
     }
 
     private static Chunk NewImage(uint imageId, RgbImage pixels, IReadOnlyList<IthmbFormat> formats, IthmbAppender files,
-        Dictionary<uint, uint> retainedSizes, List<(uint Format, uint Size)> fileSizes)
+        Dictionary<uint, uint> retainedSizes, List<(uint Format, uint Size)> fileSizes, Chunk? template = null)
     {
-        var row = Chunk.Create("mhii", 152);
+        // A song's replaced cover: the new entry starts as a copy of the old one's header, and each format's picture
+        // record reuses the old record for that format (new place, size and dimensions); the old entry stays as it is.
+        var thumbnails = template?.Children.Where(IsThumbnail).ToList() ?? [];
+        if (template is not null) CheckReplaceable(thumbnails, formats);
+        var row = template is null ? Chunk.Create("mhii", 152) : new Chunk("mhii", (byte[])template.Header.Clone()) { Trailing = (byte[])template.Trailing.Clone() };
         row.SetU32(0x10, imageId);
+        row.SetU64(0x14, 0);
         row.SetU32(0x30, checked((uint)pixels.Pixels.Length));   // source_image_size: the RGB888 asset's byte length
         foreach (var format in formats)
         {
             var encoded = Ithmb.EncodeRgb565(pixels, format);
             if (retainedSizes.TryGetValue(format.FormatId, out var retained) && retained != encoded.Length)
                 throw new ArtworkDbFormatException(
-                    $"Cover format {format.FormatId} is stored as {retained} bytes on this iPod, expected {encoded.Length}. Not changing it.");
+                    $"Cover format {format.FormatId} is stored as {retained} bytes on this iPod, expected {encoded.Length}. {ITunesDbDocument.NothingChanged}");
             var known = fileSizes.FindIndex(f => f.Format == format.FormatId);
             if (known < 0) fileSizes.Add((format.FormatId, (uint)encoded.Length));
             else if (fileSizes[known].Size != encoded.Length) throw new InvalidOperationException("Artwork files require a consistent image size for each format.");
 
             var (fileName, offset) = files.Append(format.FormatId, encoded);
-            var mhni = Chunk.Create("mhni", 76);
-            mhni.SetU32(0x10, format.FormatId);
-            mhni.SetU32(0x14, offset);
-            mhni.SetU32(0x18, (uint)encoded.Length);
-            mhni.SetU16(0x20, (ushort)format.Height);
-            mhni.SetU16(0x22, (ushort)format.Width);
-            mhni.SetU32(0x28, (uint)encoded.Length);
-            mhni.Children.Add(NewStringMhod(3, ":" + fileName, encoding: 2));
-            var container = Chunk.Create("mhod", 24);
-            container.SetU16(0x0C, 2);
-            container.Children.Add(mhni);
-            row.Children.Add(container);
+            var prior = thumbnails.FirstOrDefault(c => c.Children[0].U32(0x10) == format.FormatId);
+            if (prior is not null)
+            {
+                var container = prior.Clone();
+                var mhni = container.Children[0];
+                SetPicture(mhni, format, offset, encoded.Length);
+                mhni.SetU16(0x1C, 0);   // vertical and horizontal padding
+                mhni.SetU16(0x1E, 0);
+                mhni.SetU32(0x24, 0);   // image time key: the plain cover
+                var name = mhni.Children.FirstOrDefault(c => c.Marker == "mhod" && c.U16(0x0C) == 3 && StringOf(c) is not null);
+                if (name is null) mhni.Children.Add(NewStringMhod(3, ":" + fileName, encoding: 2));
+                else if (StringOf(name) != ":" + fileName) SetString(name, ":" + fileName);
+                row.Children.Add(container);
+            }
+            else
+            {
+                var mhni = Chunk.Create("mhni", 76);
+                SetPicture(mhni, format, offset, encoded.Length);
+                mhni.Children.Add(NewStringMhod(3, ":" + fileName, encoding: 2));
+                var container = Chunk.Create("mhod", 24);
+                container.SetU16(0x0C, 2);
+                container.Children.Add(mhni);
+                row.Children.Add(container);
+            }
+        }
+        if (template is not null)
+        {
+            row.Children.AddRange(template.Children.Where(c => !IsThumbnail(c)).Select(c => c.Clone()));
+            return row;
         }
         var auxiliary = Chunk.Create("mhod", 24);
         auxiliary.SetU16(0x0C, 6);
         auxiliary.Body = (byte[])EmptyMhafBody.Clone();
         row.Children.Add(auxiliary);
         return row;
+    }
+
+    private static void SetPicture(Chunk mhni, IthmbFormat format, uint offset, int size)
+    {
+        mhni.SetU32(0x10, format.FormatId);
+        mhni.SetU32(0x14, offset);
+        mhni.SetU32(0x18, (uint)size);
+        mhni.SetU16(0x20, (ushort)format.Height);
+        mhni.SetU16(0x22, (ushort)format.Width);
+        mhni.SetU32(0x28, (uint)size);
+    }
+
+    /// <summary>A picture record of a cover entry (iOpenPod's thumbnail_payload: an MHOD type 2 holding an MHNI).</summary>
+    private static bool IsThumbnail(Chunk c) =>
+        c.Marker == "mhod" && c.U16(0x0C) == 2 && c.Children.Count > 0 && c.Children[0].Marker == "mhni";
+
+    /// <summary>iOpenPod's checks before rebuilding a song's cover on its old entry.</summary>
+    private static void CheckReplaceable(List<Chunk> thumbnails, IReadOnlyList<IthmbFormat> formats)
+    {
+        var pictures = thumbnails.Select(c => c.Children[0]).ToList();
+        if (pictures.Any(m => m.U32(0x24) != 0))
+            throw new NotSupportedException($"A song's current cover has timed (chapter) pictures, which Wheelhouse can't change yet. {ITunesDbDocument.NothingChanged}");
+        if (pictures.Any(m => m.U32(0x10) == 0 || Math.Max(m.U32(0x18), m.U32(0x28)) == 0)
+            || pictures.Select(m => m.U32(0x10)).Distinct().Count() != pictures.Count)
+            throw new ArtworkDbFormatException($"A song's current cover entry is damaged, so Wheelhouse won't change it. {ITunesDbDocument.NothingChanged}");
+        if (pictures.Any(m => formats.All(f => f.FormatId != m.U32(0x10))))
+            throw new NotSupportedException($"A song's current cover is stored in a picture format Wheelhouse doesn't know. {ITunesDbDocument.NothingChanged}");
+    }
+
+    /// <summary>Change a string MHOD's text as iOpenPod's encoder does: same encoding, zero padding to 4 bytes, extra bytes kept.</summary>
+    private static void SetString(Chunk mhod, string value)
+    {
+        var body = mhod.Body!;
+        var oldLength = (int)BinaryPrimitives.ReadUInt32LittleEndian(body);
+        var rest = body.AsSpan(12 + oldLength);
+        var suffix = rest[Math.Min(mhod.U8(0x0F), rest.Length)..];
+        var text = body[4] == 2 ? Encoding.Unicode.GetBytes(value) : Encoding.UTF8.GetBytes(value);
+        var padding = (4 - text.Length % 4) % 4;
+        var updated = new byte[12 + text.Length + padding + suffix.Length];
+        body.AsSpan(0, 12).CopyTo(updated);
+        BinaryPrimitives.WriteUInt32LittleEndian(updated, (uint)text.Length);
+        text.CopyTo(updated, 12);
+        suffix.CopyTo(updated.AsSpan(12 + text.Length + padding));
+        mhod.SetU8(0x0F, (byte)padding);
+        mhod.Body = updated;
     }
 
     /// <summary>ArtworkDB string MHOD (mhod_encoder.py): 12-byte prefix, text, zero padding to 4 bytes; padding length at 0x0F.</summary>

@@ -34,7 +34,14 @@ public sealed record SetIpodPlaylist(ulong PersistentId, string? Name, IReadOnly
 
 public sealed record DeleteIpodPlaylist(ulong PersistentId) : IpodPlaylistChange;
 
-/// <summary>Everything one sync changes, applied in one save: removals → updates → replacements → adds → playlists.</summary>
+/// <summary>
+/// A new cover (<paramref name="Image"/>: JPEG/PNG bytes) for a song already on the iPod, or null to remove its cover.
+/// As iOpenPod does, the old cover entry and its pictures stay in the ArtworkDB and .ithmb files (other songs may share
+/// them); only its link back to this song is cleared. New songs take their cover from <see cref="IpodSongToAdd.Cover"/>.
+/// </summary>
+public sealed record IpodCoverChange(uint TrackId, byte[]? Image);
+
+/// <summary>Everything one sync changes, applied in one save: removals → updates → replacements → adds → playlists → covers.</summary>
 public sealed record IpodChangeSet
 {
     public IReadOnlyCollection<uint> Remove { get; init; } = [];
@@ -42,4 +49,5 @@ public sealed record IpodChangeSet
     public IReadOnlyList<IpodReplaceAudio> Replace { get; init; } = [];
     public IReadOnlyList<IpodSongToAdd> Add { get; init; } = [];
     public IReadOnlyList<IpodPlaylistChange> Playlists { get; init; } = [];
+    public IReadOnlyList<IpodCoverChange> Covers { get; init; } = [];
 }

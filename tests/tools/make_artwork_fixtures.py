@@ -176,7 +176,7 @@ def seeded(w, h, seed):
                  for v in ((x * 7 + y * 3 + seed) & 255, (x * y + 11 + seed) & 255, ((x ^ y) * 5 + seed) & 255))
 
 
-def artwork_write(name, artdb, songs_file, covers, remove_ids=()):
+def artwork_write(name, artdb, songs_file, covers, remove_ids=(), recover=None, max_file=None):
     lib = IPodLibrary((itunes_dir / "mm-style.itdb").read_bytes())
     inventory, sources = (), ()
     if artdb is not None:
@@ -189,6 +189,14 @@ def artwork_write(name, artdb, songs_file, covers, remove_ids=()):
     snap = lib.snapshot
     tracks = tuple(t for t in snap.tracks if t.track_id not in remove_ids)
     new_tracks, media, assets, extra = [], [], {}, {}
+    # recover: {track id: (width, height, seed) = new cover, None = no cover} for songs already on the iPod.
+    for tid, cover in (recover or {}).items():
+        art = 0
+        if cover:
+            w, h, seed = cover
+            art = 900000 + seed
+            assets[art] = ArtworkAsset(art, ArtworkPixels(w, h, seeded(w, h, seed)))
+        tracks = tuple(dataclasses.replace(t, artwork_id=art) if t.track_id == tid else t for t in tracks)
     if songs_file:
         spec = json.loads((itunes_dir / songs_file).read_text(encoding="utf-8"))
         next_id = max((t.track_id for t in snap.tracks), default=0) + 1000
@@ -209,7 +217,8 @@ def artwork_write(name, artdb, songs_file, covers, remove_ids=()):
                                     + tuple(PlaylistEntry(f"new-{k}-{tid}", tid) for k, tid in enumerate(extra.get(p.playlist_id, []))))
                 for p in snap.playlists)
     draft = lib.begin_draft(dataclasses.replace(snap, tracks=tracks + tuple(new_tracks), playlists=pls), delete_omissions=bool(remove_ids))
-    result = lib.prepare(lib.analyze(draft, TARGET), WriteResources(
+    target = TARGET if max_file is None else dataclasses.replace(TARGET, max_artwork_file_bytes=max_file)
+    result = lib.prepare(lib.analyze(draft, target), WriteResources(
         media=tuple(media), artwork=tuple(assets.values()), files=sources, file_inventory=inventory, pending_playback_sidecars=False))
     if result.prepared is None or result.issues:
         raise SystemExit(f"{name}: iOpenPod refused or warned: {result.issues}")
@@ -231,7 +240,18 @@ SCENARIOS = {
     "covers.new-db-add-1": (None, "songs-1.json", [(300, 300, 1)], ()),
     "covers.mm-add-3": (db, "songs-3.json", [(400, 300, 2), (400, 300, 2), (37, 53, 3)], ()),
     "covers.mm-remove-1-5": (db, None, [], (1, 5)),
+    # Changing covers of songs already on the iPod (track 2 owns entry 101; track 1 owns 100, whose pictures entry 101
+    # shares; track 3 has no cover). iOpenPod keeps old entries and pictures, only clearing their link back to the song.
+    "covers.mm-recover-2": (db, None, [], (), {2: (200, 150, 4)}),
+    "covers.mm-uncover-1": (db, None, [], (), {1: None}),
+    "covers.mm-recover-2-uncover-1-add-1": (db, "songs-1.json", [(300, 300, 5)], (), {2: (200, 150, 4), 1: None}),
+    # Two songs re-covered (track 4's new cover = the added song's, so they share one entry), one cover taken away,
+    # one song removed and one added with a cover, in one write.
+    "covers.mm-mixed": (db, "songs-1.json", [(300, 300, 5)], (5,), {2: (200, 150, 4), 4: (300, 300, 5), 1: None}),
+    # A 409600-byte limit per picture file: F1060_1.ithmb is full, so track 2's new F1060 picture goes to F1060_2.ithmb
+    # and its copied picture record is renamed (the other formats still fit in their _1 files).
+    "covers.mm-recover-2-rollover": (db, None, [], (), {2: (200, 150, 4)}, 409600),
 }
-appends = {name: artwork_write(name, artdb, songs, covers, removed) for name, (artdb, songs, covers, removed) in SCENARIOS.items()}
+appends = {name: artwork_write(name, artdb, songs, covers, *rest) for name, (artdb, songs, covers, *rest) in SCENARIOS.items()}
 (out / "covers.iopenpod.json").write_text(json.dumps(appends, indent=1), encoding="utf-8")
 print("wrote", out)

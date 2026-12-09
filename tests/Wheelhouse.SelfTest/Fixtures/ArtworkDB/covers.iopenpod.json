@@ -43,5 +43,94 @@
    "b71232760ebe346d3fad494d2787e1f9f2ac00207093f767539845798d509d89"
   ]
  },
- "covers.mm-remove-1-5": {}
+ "covers.mm-remove-1-5": {},
+ "covers.mm-recover-2": {
+  "F1055_1.ithmb": [
+   65536,
+   32768,
+   "83cee58e440c750faff0e1f1a3c6b250251b328f06bf2c9796296b2a231b5e53"
+  ],
+  "F1060_1.ithmb": [
+   409600,
+   204800,
+   "fb215e9d863a8a8a93e9cfcd34287a166cafaac1f860af596aff39c402762b8f"
+  ],
+  "F1061_1.ithmb": [
+   12320,
+   6160,
+   "1ca2823f04e393b41788b80b2a541f19aa0e69d83694431c05eafaddbebc5824"
+  ],
+  "F1068_1.ithmb": [
+   0,
+   32768,
+   "83cee58e440c750faff0e1f1a3c6b250251b328f06bf2c9796296b2a231b5e53"
+  ]
+ },
+ "covers.mm-uncover-1": {},
+ "covers.mm-recover-2-uncover-1-add-1": {
+  "F1055_1.ithmb": [
+   65536,
+   65536,
+   "23d7962eacb9cc5a9394e7760f10a47ca6ff3ebeae66a47a909907017bff1f1d"
+  ],
+  "F1060_1.ithmb": [
+   409600,
+   409600,
+   "291b3459d7dc82cbeefaaa022c81907b7c2939d51fd72e053b102bf44d62f956"
+  ],
+  "F1061_1.ithmb": [
+   12320,
+   12320,
+   "cc535e3b97b348a2577514481fd124e78f38fc9eb11199f462644d8457d3f9c3"
+  ],
+  "F1068_1.ithmb": [
+   0,
+   65536,
+   "23d7962eacb9cc5a9394e7760f10a47ca6ff3ebeae66a47a909907017bff1f1d"
+  ]
+ },
+ "covers.mm-mixed": {
+  "F1055_1.ithmb": [
+   65536,
+   65536,
+   "23d7962eacb9cc5a9394e7760f10a47ca6ff3ebeae66a47a909907017bff1f1d"
+  ],
+  "F1060_1.ithmb": [
+   409600,
+   409600,
+   "291b3459d7dc82cbeefaaa022c81907b7c2939d51fd72e053b102bf44d62f956"
+  ],
+  "F1061_1.ithmb": [
+   12320,
+   12320,
+   "cc535e3b97b348a2577514481fd124e78f38fc9eb11199f462644d8457d3f9c3"
+  ],
+  "F1068_1.ithmb": [
+   0,
+   65536,
+   "23d7962eacb9cc5a9394e7760f10a47ca6ff3ebeae66a47a909907017bff1f1d"
+  ]
+ },
+ "covers.mm-recover-2-rollover": {
+  "F1055_1.ithmb": [
+   65536,
+   32768,
+   "83cee58e440c750faff0e1f1a3c6b250251b328f06bf2c9796296b2a231b5e53"
+  ],
+  "F1060_2.ithmb": [
+   0,
+   204800,
+   "fb215e9d863a8a8a93e9cfcd34287a166cafaac1f860af596aff39c402762b8f"
+  ],
+  "F1061_1.ithmb": [
+   12320,
+   6160,
+   "1ca2823f04e393b41788b80b2a541f19aa0e69d83694431c05eafaddbebc5824"
+  ],
+  "F1068_1.ithmb": [
+   0,
+   32768,
+   "83cee58e440c750faff0e1f1a3c6b250251b328f06bf2c9796296b2a231b5e53"
+  ]
+ }
 }

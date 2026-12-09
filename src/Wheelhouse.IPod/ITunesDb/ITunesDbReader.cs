@@ -151,6 +151,7 @@ public static class ITunesDbReader
             SkipCount = U32(d, o + 0x98, c),
             LastSkippedRaw = U32(d, o + 0xA0, c),
             HasArtwork = U8(d, o + 0xA4, c) == 1,
+            HasLyrics = (U8(d, o + 0xB0, c) & 1) != 0,
             Pregap = U32(d, o + 0xB8, c),
             SampleCount = U64(d, o + 0xBC, c),
             Postgap = U32(d, o + 0xC8, c),

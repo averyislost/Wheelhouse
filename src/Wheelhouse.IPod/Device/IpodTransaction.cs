@@ -18,6 +18,13 @@ public sealed record IpodWrite(string Path, string? SourceFile = null, byte[]? D
     public long Length => IsAppend ? PrefixLength + Data!.LongLength : Data?.LongLength ?? new FileInfo(SourceFile!).Length;
 }
 
+/// <summary>
+/// How far copying to the iPod has got: reported once before each file is staged (<paramref name="FilesDone"/> counts the
+/// files already staged) and once more at the end, when <c>FilesDone == FilesTotal</c>. <paramref name="CurrentSource"/>
+/// is the file on this PC being copied next (null for the end report and for files built in memory).
+/// </summary>
+public sealed record IpodCopyProgress(int FilesDone, int FilesTotal, long BytesDone, long BytesTotal, string? CurrentSource);
+
 /// <summary>What the target must look like right before publishing (null hash = must not exist).</summary>
 public sealed record IpodPrecondition(string Path, string? Sha256);
 
@@ -96,8 +103,13 @@ public sealed class IpodTransaction
         }
     }
 
-    /// <summary>Run the transaction. Throws (with everything restored) if it can't complete.</summary>
-    public void Execute()
+    /// <summary>
+    /// Run the transaction. Throws (with everything restored) if it can't complete. <paramref name="cancel"/> is only
+    /// honoured while files are being staged; once publishing starts the change always finishes (a half-published change
+    /// would have to be undone, which is riskier than finishing). A stop throws <see cref="OperationCanceledException"/>
+    /// with the iPod exactly as it was.
+    /// </summary>
+    public void Execute(IProgress<IpodCopyProgress>? progress = null, CancellationToken cancel = default)
     {
         if (Writes.Count == 0 && Removals.Count == 0) throw new InvalidOperationException("Nothing to change.");
         var keys = Writes.Select(w => w.Path).Concat(Removals.Select(r => r.Path)).Select(p => p.ToLowerInvariant()).ToList();
@@ -118,9 +130,13 @@ public sealed class IpodTransaction
         try
         {
             // 1. Stage and back up.
+            var bytesTotal = Writes.Sum(w => w.Length);
+            long bytesDone = 0;
             for (var i = 0; i < Writes.Count; i++)
             {
                 var w = Writes[i];
+                progress?.Report(new IpodCopyProgress(i, Writes.Count, bytesDone, bytesTotal, w.SourceFile));
+                cancel.ThrowIfCancellationRequested();
                 var target = Full(w.Path);
                 var stage = $"stage-{i}";
                 var stagePath = System.IO.Path.Combine(folder, stage);
@@ -137,7 +153,10 @@ public sealed class IpodTransaction
                     CopyDurably(target, System.IO.Path.Combine(folder, backup));
                 }
                 entries.Add(new Entry(w.Path, stage, backup, hash));
+                bytesDone += w.Length;
             }
+            progress?.Report(new IpodCopyProgress(Writes.Count, Writes.Count, bytesTotal, bytesTotal, null));
+            cancel.ThrowIfCancellationRequested();   // the last chance to stop: nothing has been published yet
             for (var j = 0; j < Removals.Count; j++) entries.Add(new Entry(Removals[j].Path, null, $"removed-{j}", null));
             SaveJournal(journalPath, new Journal("prepared", entries));
 

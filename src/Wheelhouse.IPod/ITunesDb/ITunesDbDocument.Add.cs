@@ -76,6 +76,15 @@ public sealed record NewIpodTrack
     public bool Gapless { get; init; }
     public bool GaplessAlbum { get; init; }
     public IReadOnlyList<ulong> Playlists { get; init; } = [];
+    /// <summary>Plays already counted for this song (a song carried over from another library). 0 = none.</summary>
+    public uint PlayCount { get; init; }
+    /// <summary>Unix seconds of the last play; 0 = never.</summary>
+    public long LastPlayed { get; init; }
+    public uint SkipCount { get; init; }
+    /// <summary>Unix seconds of the last skip; 0 = never.</summary>
+    public long LastSkipped { get; init; }
+    /// <summary>The song file carries lyrics (MHIT lyrics flag).</summary>
+    public bool HasLyrics { get; init; }
 }
 
 /// <summary>What <see cref="ITunesDbDocument.AddTracks"/> assigned to one new song.</summary>
@@ -85,6 +94,7 @@ public sealed partial class ITunesDbDocument
 {
     private const int NewMhitHeaderSize = 0x270;            // MHIT default header size (database_version unknown)
     private const long MacEpochUnixOffset = 2082844800;
+    private const int OffSkipCount = 0x98, OffLastSkipped = 0xA0;
 
     /// <summary>
     /// Add songs the way iOpenPod's Library write does: each gets a new MHIT (appended to the track list), the
@@ -197,6 +207,17 @@ public sealed partial class ITunesDbDocument
             m.SetU32(0x3C, t.SampleRateHz << 16);
             BinaryPrimitives.WriteSingleLittleEndian(m.Header.AsSpan(0x88), t.SampleRateHz);
         }
+        if (t.PlayCount > 0)
+        {
+            // Deliberate: iOpenPod takes this from metadata.played; Wheelhouse has no separate "played" fact, so a song
+            // with plays counts as played.
+            m.SetU32(OffPlayCount, t.PlayCount);
+            m.SetU8(OffNotPlayed, 1);   // played (the default 2 means not played)
+        }
+        if (t.LastPlayed != 0) m.SetU32(OffLastPlayed, UnixToMac(t.LastPlayed, zone, fallback));
+        if (t.SkipCount > 0) m.SetU32(OffSkipCount, t.SkipCount);
+        if (t.LastSkipped != 0) m.SetU32(OffLastSkipped, UnixToMac(t.LastSkipped, zone, fallback));
+        if (t.HasLyrics) m.SetU8(OffLyricsFlag, 1);
         m.SetU8(0x78, 0);   // checked_flag: 0 = checked
         if (t.NormalizationGainDb is { } db)
         {
@@ -232,10 +253,13 @@ public sealed partial class ITunesDbDocument
     /// Without the iPod's time zone, dates use the fixed UTC offset stored in the database header (mhbd @0x6C), as
     /// iOpenPod does when it has no better evidence; an implausible value counts as UTC.
     /// </summary>
-    private TimeSpan HeaderZoneFallback()
+    public TimeSpan HeaderTimeZoneOffset
     {
-        var headerOffset = (int)Root.U32(0x6C);
-        return TimeSpan.FromSeconds(headerOffset is > -86400 and < 86400 ? headerOffset : 0);
+        get
+        {
+            var headerOffset = (int)Root.U32(0x6C);
+            return TimeSpan.FromSeconds(headerOffset is > -86400 and < 86400 ? headerOffset : 0);
+        }
     }
 
     /// <summary>unix_to_mac: Unix seconds → the iPod's 1904-based local calendar seconds (0 stays 0).</summary>

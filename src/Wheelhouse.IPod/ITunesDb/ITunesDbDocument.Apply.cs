@@ -90,7 +90,7 @@ public sealed partial class ITunesDbDocument
         var playlistIdAllocator = new Allocator(Root.ChildrenWith("mhsd").SelectMany(Rows).Where(r => r.Marker == "mhyp").Select(PlaylistIdOf), 64);
 
         // Edit copies of the songs and build the new ones first: a refusal there must leave the document as it was.
-        var fallback = HeaderZoneFallback();
+        var fallback = HeaderTimeZoneOffset;
         var edited = new Dictionary<uint, Chunk>();
         foreach (var u in updates)
         {

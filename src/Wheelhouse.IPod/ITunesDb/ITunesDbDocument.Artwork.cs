@@ -16,6 +16,13 @@ public sealed partial class ITunesDbDocument
     public IReadOnlyDictionary<uint, ulong> PersistentIds(IReadOnlyCollection<uint> trackIds) =>
         Tracks.Where(t => trackIds.Contains(t.U32(0x10))).ToDictionary(t => t.U32(0x10), t => t.U64(0x70));
 
+    /// <summary>The ArtworkDB image id a song points at directly (MHIT 0x160; 0 for none or an older, shorter header).</summary>
+    public uint DirectArtworkId(uint trackId) =>
+        Tracks.FirstOrDefault(t => t.U32(0x10) == trackId) is { } mhit && mhit.Header.Length >= ArtworkIdRef + 4 ? mhit.U32(ArtworkIdRef) : 0;
+
+    /// <summary>Take a song's cover away (iOpenPod zeroes the image id, picture count, source size and has-artwork flag).</summary>
+    public void ClearArtwork(uint trackId) => SetArtwork(trackId, new ArtworkLink(0, 0, 0));
+
     /// <summary>Point a song at its cover: count of pictures, source size, has-artwork flag and the image id.</summary>
     public void SetArtwork(uint trackId, ArtworkLink link)
     {

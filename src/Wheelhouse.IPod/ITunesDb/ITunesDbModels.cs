@@ -65,6 +65,8 @@ public sealed class IpodTrack
     public uint SkipCount { get; init; }
     public uint LastSkippedRaw { get; init; }
     public bool HasArtwork { get; init; }
+    /// <summary>MHIT lyrics flag (+0xB0) bit 0: the song file carries lyrics.</summary>
+    public bool HasLyrics { get; init; }
     public uint Pregap { get; init; }
     public ulong SampleCount { get; init; }
     public uint Postgap { get; init; }
@@ -154,6 +156,31 @@ public static class MacTime
     private static readonly DateTime Epoch = new(1904, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
 
     public static DateTime? ToDateTime(uint raw) => raw is 0 or 0xFFFFFFFF ? null : Epoch.AddSeconds(raw);
+
+    private const long MacEpochUnixOffset = 2082844800;
+
+    /// <summary>
+    /// The inverse of <see cref="ITunesDbDocument.UnixToMac"/> (iOpenPod's device_time.interpret_mac): the iPod's local
+    /// calendar seconds → Unix seconds (0 stays 0). With a time zone, a skipped local hour uses the offset from before
+    /// the jump and a repeated hour reads as its earlier instant; without one, the fixed offset is used.
+    /// Known difference: for a repeated hour iOpenPod picks the later instant when its UTC offset equals the database
+    /// header's offset; Wheelhouse always picks the earlier one (as planned).
+    /// </summary>
+    public static long ToUnix(uint raw, TimeZoneInfo? zone, TimeSpan fallbackOffset)
+    {
+        if (raw == 0) return 0;
+        var local = (long)raw - MacEpochUnixOffset;     // the wall-clock reading, counted as if it were UTC
+        if (zone is null) return local - (long)fallbackOffset.TotalSeconds;
+        var wall = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Unspecified).AddSeconds(local);
+        TimeSpan offset;
+        if (zone.IsInvalidTime(wall))
+            offset = zone.GetUtcOffset(DateTime.SpecifyKind(wall.AddDays(-1), DateTimeKind.Utc));   // skipped hour: before the jump
+        else if (zone.IsAmbiguousTime(wall))
+            offset = zone.GetAmbiguousTimeOffsets(wall).Max();                                       // repeated hour: earlier instant
+        else
+            offset = zone.GetUtcOffset(wall);
+        return local - (long)offset.TotalSeconds;
+    }
 
     public static uint FromDateTime(DateTime? value) =>
         value is { } v ? (uint)Math.Clamp((v - Epoch).TotalSeconds, 0, uint.MaxValue) : 0;

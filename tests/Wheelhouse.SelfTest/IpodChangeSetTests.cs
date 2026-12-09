@@ -123,6 +123,42 @@ public static class IpodChangeSetTests
                     Throws<IOException>(() => save.Save(changes, guid, pathStart: 0)) && SameFiles(before, Snapshot(root)));
             }
 
+            // 2b. Progress, and stopping while files are still being copied.
+            {
+                var root = MakeIpod();
+                var reports = new List<IpodCopyProgress>();
+                var done = TrySave(() => IpodLibrarySave.Open(root).Save(changes, guid, pathStart: 0, progress: new SyncProgress(reports.Add)), out var perr);
+                t.True("a save with a progress reporter succeeds", done is not null, perr);
+                var total = reports.Count > 0 ? reports[0].FilesTotal : 0;
+                t.True("progress is reported once before each file and once at the end",
+                    total > 0 && reports.Count == total + 1 && reports.Select(r => r.FilesDone).SequenceEqual(Enumerable.Range(0, total + 1)),
+                    string.Join(",", reports.Select(r => r.FilesDone)));
+                t.True("the last report says everything is done", reports.Count > 0 && reports[^1].FilesDone == reports[^1].FilesTotal
+                    && reports[^1].BytesDone == reports[^1].BytesTotal && reports[^1].BytesTotal > 0);
+                t.True("bytes only go up", reports.Zip(reports.Skip(1), (a, b) => b.BytesDone >= a.BytesDone).All(x => x));
+                t.True("a song file being copied names its source", reports.Any(r => r.CurrentSource == newA));
+            }
+            {
+                var root = MakeIpod();
+                var before = Snapshot(root);
+                using var cts = new CancellationTokenSource();
+                var stopped = Throws<OperationCanceledException>(() => IpodLibrarySave.Open(root).Save(changes, guid, pathStart: 0,
+                    progress: new SyncProgress(r => { if (r.FilesDone == 1) cts.Cancel(); }), ct: cts.Token));
+                t.True("stopping while files are being copied throws OperationCanceledException", stopped);
+                t.True("a stopped save leaves the iPod byte-identical", SameFiles(before, Snapshot(root)));
+                t.True("a stopped save leaves no recovery folder", !Directory.Exists(Path.Combine(root, IpodTransaction.RecoveryFolder)));
+            }
+            {
+                var root = MakeIpod();
+                using var cts = new CancellationTokenSource();
+                var save = IpodLibrarySave.Open(root);
+                save.BeforePublishStep = s => { if (s == 0) cts.Cancel(); };
+                var late = TrySave(() => save.Save(changes, guid, pathStart: 0, ct: cts.Token), out var lerr);
+                t.True("stopping once publishing has begun is ignored: the save finishes", late is not null && cts.IsCancellationRequested, lerr);
+                t.True("…and leaves a valid, signed database", late is not null && Hash58.Verify(File.ReadAllBytes(Db(root)), guid)
+                    && ITunesDbReader.ReadFile(Db(root)).Tracks.Count == 13);
+            }
+
             // 3. Refusals happen before anything is written.
             foreach (var (label, bad) in new (string, IpodChangeSet)[]
             {
@@ -292,6 +328,12 @@ public static class IpodChangeSetTests
             var refused = Throws<Exception>(() => apply(doc));
             t.True($"one write: {label} is refused, nothing changed", refused && doc.Root.Serialize().AsSpan().SequenceEqual(before));
         }
+    }
+
+    /// <summary>Reports on the calling thread (unlike <see cref="Progress{T}"/>, which posts them later).</summary>
+    private sealed class SyncProgress(Action<IpodCopyProgress> onReport) : IProgress<IpodCopyProgress>
+    {
+        public void Report(IpodCopyProgress value) => onReport(value);
     }
 
     private static IpodSaveResult? TrySave(Func<IpodSaveResult> save, out string? error)

@@ -74,6 +74,15 @@ public static class IpodUpdateTests
             d.UpdateTracks([new(ids[1]) { Rating = 80, PlayCount = 7, LastPlayed = 1765200000 }]);
         });
 
+        // Two new songs (the same ones make_ipod_fixtures.py builds): one with plays, skips and lyrics, one plain.
+        Compare("add-with-plays", "mm-style.itdb", d => d.AddTracks(
+        [
+            songs1[0] with { PlayCount = 7, LastPlayed = 1765300000, SkipCount = 2, LastSkipped = 1765400000, HasLyrics = true },
+            songs1[0] with { Title = "Brand New Too", TrackNumber = 3, Location = "iPod_Control/Music/F07/WHAC.mp3" },
+            songs1[0] with { Title = "Brand New Three", TrackNumber = 4, Location = "iPod_Control/Music/F07/WHAD.mp3",
+                LastPlayed = 1765310000, SkipCount = 3, LastSkipped = 1765410000 },
+        ]));
+
         {
             // A visible playlist holding an entry for a song missing from the database: removing a song from it is
             // refused (iOpenPod would move that entry to the end; not ported) and nothing changes.

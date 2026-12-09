@@ -1,6 +1,4 @@
 // Ported from iOpenPod (src/storage/_writer_lock.py VolumeWriterLease), Copyright (C) 2025-2026 John Gibbons, GPL-3.0-or-later.
-using System.Security.Cryptography;
-using System.Text;
 
 namespace Wheelhouse.IPod.Device;
 
@@ -21,7 +19,7 @@ public sealed class IpodWriterLock : IDisposable
     public static IpodWriterLock Acquire(string identity)
     {
         ArgumentException.ThrowIfNullOrEmpty(identity);
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))).ToLowerInvariant();
+        var hash = IpodIdentity.FileKey(identity);
         var dir = Path.Combine(Path.GetTempPath(), "wheelhouse-ipod-locks");
         try
         {

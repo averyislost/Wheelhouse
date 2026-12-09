@@ -11,6 +11,7 @@ Writes:
   mm-style.add-1.itdb      iOpenPod adding the song in songs-1.json (MP3, new composer)
   mm-style.add-3.itdb      …adding the three songs in songs-3.json (AAC/ALAC/WAV, playlists, shared composer, Unicode)
   mm-style.remove-3-then-add-1.itdb  …adding songs-1.json to remove-3's result (dataset 2 already present)
+  mm-style.add-with-plays.itdb  …adding two copies of songs-1's song: one with plays/last played/skips/last skipped/lyrics, one plain
   play-counts.bin          synthetic iPod "Play Counts" file for mm-style (ratings, bookmarks, skips, played markers,
                            Finder's no-date marker, one extra trailing row)
   mm-style.merge.itdb      iOpenPod consuming play-counts.bin
@@ -129,15 +130,18 @@ def remove(data, remove_ids, sidecar=None):
 def add(data, songs_file, sidecar=None):
     lib = library(data, sidecar)
     snap = lib.snapshot
-    spec = json.loads((out / songs_file).read_text(encoding="utf-8"))
+    # songs_file: a songs-*.json name, or a list of track dicts in that format.
+    spec = {"tracks": songs_file} if isinstance(songs_file, list) else json.loads((out / songs_file).read_text(encoding="utf-8"))
     next_id = max((t.track_id for t in snap.tracks), default=0) + 1000
-    new_tracks, media, extra = [], [], {}
+    new_tracks, media, extra, lyrics = [], [], {}, []
     for n, t in enumerate(spec["tracks"]):
         tid = next_id + n
         meta = TrackMetadata(**t.get("metadata", {}))
         fields = {k: v for k, v in t.items() if k not in ("metadata", "encoding", "playlists")}
         new_tracks.append(Track(track_id=tid, metadata=meta, **fields))
         media.append(prepared_audio(tid, FileDependency(meta.location, fields["size_bytes"], "0" * 64), AudioEncoding(t["encoding"])))
+        if meta.lyrics:   # lyrics sit in the song file: iOpenPod needs that file's identity
+            lyrics.append(PreparedLyrics(tid, meta.lyrics, FileDependency(meta.location, fields["size_bytes"], "0" * 64)))
         for pid in t.get("playlists", []):
             extra.setdefault(pid, []).append(tid)
     pls = tuple(dataclasses.replace(p, entries=p.entries + tuple(PlaylistEntry(f"new-{k}-{tid}", tid)
@@ -145,7 +149,8 @@ def add(data, songs_file, sidecar=None):
                 for p in snap.playlists)
     draft = lib.begin_draft(dataclasses.replace(snap, tracks=snap.tracks + tuple(new_tracks), playlists=pls))
     plan = lib.analyze(draft, WriteTarget(checksum=WriteChecksum.HASH58, firewire_guid=GUID))
-    result = lib.prepare(plan, WriteResources(media=tuple(media), pending_playback_sidecars=False, file_inventory=()))
+    result = lib.prepare(plan, WriteResources(media=tuple(media), lyrics=tuple(lyrics), pending_playback_sidecars=False,
+                                              file_inventory=()))
     if result.prepared is None:
         raise SystemExit(f"iOpenPod refused: {result.issues}")
     return result.prepared.itunes
@@ -203,6 +208,19 @@ first = remove(base, {3})
 (out / "mm-style.add-1.itdb").write_bytes(add(base, "songs-1.json"))
 (out / "mm-style.add-3.itdb").write_bytes(add(base, "songs-3.json"))
 (out / "mm-style.remove-3-then-add-1.itdb").write_bytes(add(first, "songs-1.json"))
+# Two new songs built from songs-1's: the first carries playback history and a lyrics flag (lyrics are inside the song
+# file, so iOpenPod sets lyrics_flag from metadata.lyrics), the second is plain. The same values are in IpodUpdateTests.
+_base_song = json.loads((out / "songs-1.json").read_text(encoding="utf-8"))["tracks"][0]
+_played = {**_base_song, "play_count": 7, "metadata": {
+    **_base_song["metadata"], "last_played": 1765300000, "skip_count": 2, "last_skipped": 1765400000,
+    "played": True, "lyrics": "la la la"}}
+_plain = {**_base_song, "title": "Brand New Too", "track_number": 3,
+          "metadata": {**_base_song["metadata"], "location": "iPod_Control/Music/F07/WHAC.mp3"}}
+# A third song: dates and a skip count but no plays (played stays False, no lyrics).
+_skipped = {**_base_song, "title": "Brand New Three", "track_number": 4, "metadata": {
+    **_base_song["metadata"], "location": "iPod_Control/Music/F07/WHAD.mp3", "last_played": 1765310000,
+    "skip_count": 3, "last_skipped": 1765410000}}
+(out / "mm-style.add-with-plays.itdb").write_bytes(add(base, [_played, _plain, _skipped]))
 
 # Edits to songs already on the iPod (track ids in MHIT order).
 FIRST, SECOND, THIRD, FOURTH, FIFTH, SIXTH, SEVENTH = ids[:7]
