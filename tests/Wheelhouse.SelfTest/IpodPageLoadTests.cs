@@ -22,6 +22,35 @@ public static class IpodPageLoadTests
         await BusyThenGood(t, dir);
         await UnexpectedLookError(t, dir);
         await FlushWaitsForRunningSave(t, dir);
+        await Models(t, dir);
+    }
+
+    /// <summary>The model line, and Sync kept off (with its reason) for a model Wheelhouse can't write yet.</summary>
+    private static async Task Models(Check t, string dir)
+    {
+        using var r = IpodSyncRunnerTests.MakeRig(dir, [1, 2, 3], 1);
+        var access = new WrappedAccess(TestAccess.For(r, r.Runner, [])) { ChangeLook = l => l with { Model = TestModels.Nano4 } };
+        using var page = TestPage.For(r, access, new PlanSpy());
+        await TestPage.LoadAsync(page);
+        await page.WhenIdleAsync();
+        t.Equal("page: the model line for an iPod nano 4th generation", "iPod nano 16 GB (4th generation), Silver", page.ModelLine);
+        const string reason = "Syncing an iPod nano (4th generation) isn't supported yet.";
+        t.True("page: Sync is off for an unsupported model, with the reason", !page.CanSync && !page.SyncCommand.CanExecute(null)
+            && page.SyncOffReason == reason, page.SyncOffReason);
+        t.True("page: …the reason is also a notice, and the preview is still shown", page.Notices.Contains(reason) && page.Plan is not null,
+            string.Join(" | ", page.Notices));
+
+        access.ChangeLook = l => l with { Model = null };
+        await TestPage.LoadAsync(page);
+        await page.WhenIdleAsync();
+        t.True("page: an unrecognised iPod has no model line and Sync stays off", page.ModelLine == "" && !page.CanSync
+            && page.SyncOffReason == "Wheelhouse doesn't recognise this iPod, so it won't change anything on it.", page.SyncOffReason);
+
+        access.ChangeLook = null;
+        await TestPage.LoadAsync(page);
+        await page.WhenIdleAsync();
+        t.True("page: an iPod classic may sync", page.CanSync && page.SyncOffReason is null && page.Notices.Count == 0
+            && page.ModelLine.StartsWith("iPod classic"), page.SyncOffReason);
     }
 
     /// <summary>A record that is busy at first never gets its saved choices overwritten, and isn't shown as a new iPod.</summary>
@@ -88,7 +117,8 @@ public static class IpodPageLoadTests
         await TestPage.LoadAsync(page);
         var capacity = IpodSnapshot.Read(r.Root).CapacityBytes;
         t.True("page: the name is the iPod's (master playlist) name", page.Name == "Fixture iPod", page.Name);
-        t.True("page: the model line", page.ModelLine == "iPod classic");
+        t.True("page: the model line names the model", page.ModelLine == TestModels.Classic.DisplayName
+            && page.ModelLine.StartsWith("iPod classic"), page.ModelLine);
         t.True("page: the detail line shows the capacity", page.DetailLine.Contains(TimeFormat.Size(capacity)), page.DetailLine);
         t.True("page: a new iPod is not synced yet", page.SyncedTag == "Not synced with Wheelhouse yet" && !page.IsSyncedBefore, page.SyncedTag);
         t.True("page: loading is finished and nothing went wrong", !page.IsLoading && page.LoadProblem is null && page.Notices.Count == 0,
@@ -226,7 +256,7 @@ public static class IpodPageLoadTests
     private static async Task NoIdentity(Check t, string dir)
     {
         using var r = IpodSyncRunnerTests.MakeRig(dir, [1, 2, 3], 1);
-        var access = new WrappedAccess(new IpodAccess(r.Records, r.Runner, _ => null, _ => null));
+        var access = new WrappedAccess(new IpodAccess(r.Records, r.Runner, _ => null, _ => TestModels.Classic, _ => null));
         var problem = access.Look(r.Root).IdentityProblem;
         using var page = TestPage.For(r, access, new PlanSpy());
         await TestPage.LoadAsync(page);

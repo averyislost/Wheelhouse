@@ -87,7 +87,7 @@ public static class IpodPageSyncTests
         var gate = new ManualResetEventSlim(false);
         string? answer = null;
         var access = new IpodAccess(r.Records, runner, _ => new Wheelhouse.IPod.Device.IpodGuid(IpodSyncRunnerTests.GuidHex, "test", Wheelhouse.IPod.Device.GuidCheck.Unchecked),
-            _ => { gate.Wait(TimeSpan.FromSeconds(30)); return answer; });
+            _ => TestModels.Classic, _ => { gate.Wait(TimeSpan.FromSeconds(30)); return answer; });
         using var page = TestPage.For(r, access, new PlanSpy());
         await TestPage.LoadAsync(page);
         t.True("eject: Sync is on before ejecting", page.CanSync);

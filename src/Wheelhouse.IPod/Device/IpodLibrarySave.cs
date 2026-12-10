@@ -119,8 +119,10 @@ public sealed partial class IpodLibrarySave
     /// none (<see cref="IpodChangeSet.Covers"/>), only lose their old entry's link back to them.
     /// </summary>
     public IpodSaveResult Save(IReadOnlyCollection<uint> removeTrackIds, IReadOnlyList<IpodSongToAdd> add, byte[]? firewireGuid,
-        TimeZoneInfo? deviceZone = null, int? pathStart = null, bool dryRun = false, IReadOnlyList<IthmbFormat>? coverFormats = null) =>
-        Save(new IpodChangeSet { Remove = removeTrackIds, Add = add }, firewireGuid, deviceZone, pathStart, dryRun, coverFormats);
+        TimeZoneInfo? deviceZone = null, int? pathStart = null, bool dryRun = false, IReadOnlyList<IthmbFormat>? coverFormats = null,
+        Models.IpodCapabilities? capabilities = null) =>
+        Save(new IpodChangeSet { Remove = removeTrackIds, Add = add }, firewireGuid, deviceZone, pathStart, dryRun, coverFormats,
+            capabilities: capabilities);
 
     /// <summary>
     /// Apply every change of one sync in one save, in this order: merge Play Counts → remove songs → edit songs → point
@@ -130,13 +132,24 @@ public sealed partial class IpodLibrarySave
     /// iPod is touched. See the other overload for the parameters. <paramref name="progress"/> hears about each file before
     /// it is copied; <paramref name="ct"/> stops the save (<see cref="OperationCanceledException"/>, iPod unchanged) only
     /// while files are being copied, never once the new database starts to be published.
+    /// <paramref name="capabilities"/> are the iPod model's values (from <see cref="Models.IpodModelCatalog"/>): its cover
+    /// formats (unless <paramref name="coverFormats"/> is given) and how many music folders a new iPod gets. A model
+    /// Wheelhouse can't write yet (<see cref="Models.IpodCapabilities.Supported"/> false, or a signature or database
+    /// Wheelhouse doesn't write) is refused before anything is touched. Null = iPod classic values (callers that know
+    /// the model should always pass them).
     /// </summary>
     public IpodSaveResult Save(IpodChangeSet changes, byte[]? firewireGuid, TimeZoneInfo? deviceZone = null, int? pathStart = null,
         bool dryRun = false, IReadOnlyList<IthmbFormat>? coverFormats = null, IProgress<IpodCopyProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default, Models.IpodCapabilities? capabilities = null)
     {
         var removeTrackIds = changes.Remove;
         var add = changes.Add;
+        if (capabilities is not null)
+        {
+            if (!capabilities.Supported || capabilities.Checksum is not (Models.IpodChecksum.Hash58 or Models.IpodChecksum.None) || capabilities.UsesCompressedDatabase)
+                throw new InvalidOperationException($"Wheelhouse can't write this iPod model's song list yet. {NothingChanged}");
+            coverFormats ??= capabilities.CoverFormats;
+        }
         Validate(changes);
         // A signed database must be re-signed with the same GUID, or the iPod would show no songs.
         if (_database.Length >= HashingSchemeOffset + 2 && BitConverter.ToUInt16(_database, HashingSchemeOffset) == Hash58Scheme)
@@ -186,7 +199,7 @@ public sealed partial class IpodLibrarySave
 
         // Name new files: never reuse a name a current or to-be-removed song uses, or that already exists on disk.
         var locations = TrackLocations(document);
-        var allocator = new MusicPathAllocator(MusicFolderCount(), locations.Values.OfType<string>(),
+        var allocator = new MusicPathAllocator(MusicFolderCount(capabilities?.MusicFolders), locations.Values.OfType<string>(),
             rel => File.Exists(Path.Combine(_root, rel.Replace('/', Path.DirectorySeparatorChar))), pathStart);
         var tracks = new List<NewIpodTrack>();
         var tx = new IpodTransaction(_root) { BeforePublishStep = BeforePublishStep, SimulateCrash = SimulateCrash };
@@ -412,14 +425,15 @@ public sealed partial class IpodLibrarySave
         return locations;
     }
 
-    private int MusicFolderCount()
+    /// <summary>How many F00… folders the iPod uses: as many as it has, else the model's default (iPod classic: 50).</summary>
+    private int MusicFolderCount(int? modelDefault)
     {
         var music = Path.Combine(_root, "iPod_Control", "Music");
         var highest = Directory.Exists(music)
             ? Directory.EnumerateDirectories(music).Select(d => MusicFolder().Match(Path.GetFileName(d)))
                 .Where(m => m.Success).Select(m => int.Parse(m.Groups[1].Value)).DefaultIfEmpty(-1).Max()
             : -1;
-        return highest >= 0 ? highest + 1 : 50;   // iPod classic default: F00–F49
+        return highest >= 0 ? highest + 1 : modelDefault ?? 50;   // iPod classic default: F00–F49
     }
 
     private static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data));

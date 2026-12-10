@@ -172,11 +172,23 @@ internal static class TestPage
     }
 }
 
+/// <summary>Identification results for tests (from model numbers only: no serial numbers involved).</summary>
+internal static class TestModels
+{
+    /// <summary>An iPod classic 160 GB (7th generation): may sync.</summary>
+    public static Wheelhouse.IPod.Models.IpodModelResult Classic { get; } =
+        Wheelhouse.IPod.Models.IpodIdentifier.Identify(new Wheelhouse.IPod.Models.IpodEvidence("MC297", null, null));
+
+    /// <summary>An iPod nano 16 GB (4th generation): recognised, but syncing it isn't supported yet.</summary>
+    public static Wheelhouse.IPod.Models.IpodModelResult Nano4 { get; } =
+        Wheelhouse.IPod.Models.IpodIdentifier.Identify(new Wheelhouse.IPod.Models.IpodEvidence("MB903", null, null));
+}
+
 internal static class TestAccess
 {
     /// <summary>A real IpodAccess over a rig's fake iPod and record store, with the given runner and a fake eject
     /// that records calls in <paramref name="ejects"/> and returns <paramref name="ejectAnswer"/>.</summary>
     public static IpodAccess For(IpodSyncRunnerTests.Rig rig, IIpodSyncRunner runner, List<string> ejects, string? ejectAnswer = null) =>
-        new(rig.Records, runner, _ => new IpodGuid(IpodSyncRunnerTests.GuidHex, "test", GuidCheck.Unchecked),
+        new(rig.Records, runner, _ => new IpodGuid(IpodSyncRunnerTests.GuidHex, "test", GuidCheck.Unchecked), _ => TestModels.Classic,
             root => { ejects.Add(root); return ejectAnswer; });
 }

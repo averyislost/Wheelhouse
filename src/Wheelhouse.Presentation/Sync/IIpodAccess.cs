@@ -8,7 +8,11 @@ namespace Wheelhouse.Presentation.Sync;
 /// <param name="Format">The drive's file system ("FAT32"), or "" if Windows won't say.</param>
 /// <param name="Identity">IpodIdentity.For(...) as the runner works it out, or null with <paramref name="IdentityProblem"/>.</param>
 public sealed record IpodLook(IpodSnapshot Snapshot, string Name, string Format, long MusicBytes,
-    string? Identity, string? IdentityProblem);
+    string? Identity, string? IdentityProblem)
+{
+    /// <summary>Which iPod model this is, or null if it wasn't worked out (then Sync stays off).</summary>
+    public Wheelhouse.IPod.Models.IpodModelResult? Model { get; init; }
+}
 
 /// <summary>Everything the iPod page needs from outside. Every member may block: call them off the UI thread.</summary>
 public interface IIpodAccess

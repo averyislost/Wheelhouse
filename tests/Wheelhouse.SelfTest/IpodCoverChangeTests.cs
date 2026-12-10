@@ -106,6 +106,39 @@ public static class IpodCoverChangeTests
                 t.Equal($"{s.Name}: pictures added to the same files, places and bytes", string.Join(" ", want), string.Join(" ", got));
             }
 
+            // The model's capabilities: an iPod classic's give exactly the bytes of no capabilities (iOpenPod's own
+            // write of the same change); a model Wheelhouse can't write yet is refused before anything is touched.
+            {
+                const string name = "covers.mm-recover-2-uncover-1-add-1";
+                IpodChangeSet Changes() => new()
+                {
+                    Covers = [new(2, cover2), new(1, null)],
+                    Add = [new IpodSongToAdd(source, song, Cover: cover5)],
+                };
+                var root = MakeIpod();
+                var plain = IpodLibrarySave.Open(root).Save(Changes(), guid, pathStart: whab, dryRun: true);
+                var classic = IpodLibrarySave.Open(root).Save(Changes(), guid, pathStart: whab, dryRun: true,
+                    capabilities: Wheelhouse.IPod.Models.IpodModelCatalog.Capabilities(Wheelhouse.IPod.Models.IpodGeneration.Classic7));
+                t.True("capabilities: an iPod classic's give the same song list as none (and as iOpenPod)",
+                    classic.Database.AsSpan().SequenceEqual(plain.Database)
+                    && classic.Database.AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(artDir, name + ".itdb"))));
+                t.True("capabilities: an iPod classic's give the same ArtworkDB as none (and as iOpenPod)",
+                    classic.Artwork is { } a && plain.Artwork is { } p && a.AsSpan().SequenceEqual(p)
+                    && a.AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(artDir, name + ".ArtworkDB"))));
+
+                var tree = IpodSyncRunnerTests.TreeHash(root);
+                foreach (var gen in new[] { Wheelhouse.IPod.Models.IpodGeneration.Nano6, Wheelhouse.IPod.Models.IpodGeneration.Nano5,
+                             Wheelhouse.IPod.Models.IpodGeneration.Nano4 })
+                {
+                    var caps = Wheelhouse.IPod.Models.IpodModelCatalog.Capabilities(gen)!;
+                    string? refused = null;
+                    try { IpodLibrarySave.Open(root).Save(Changes(), guid, pathStart: whab, capabilities: caps); }
+                    catch (InvalidOperationException e) { refused = e.Message; }
+                    t.True($"capabilities: a save for {gen} ({caps.Checksum}) is refused before anything is touched",
+                        refused is not null && refused.EndsWith("Nothing was changed.") && IpodSyncRunnerTests.TreeHash(root) == tree, refused);
+                }
+            }
+
             // A song with no cover asked to lose it: nothing to do, the ArtworkDB is left alone.
             {
                 var root = MakeIpod();

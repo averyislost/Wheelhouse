@@ -78,6 +78,25 @@ if (args.Length is 1 or 2 && args[0] == "--ipod-guid")
     }
     return 0;
 }
+// `-- --ipod-model [iPod root]`: which iPod model this is, from SysInfo, SysInfoExtended and the USB id. Read-only;
+// never prints the serial number or GUID.
+if (args.Length is 1 or 2 && args[0] == "--ipod-model")
+{
+    var devices = args.Length == 2
+        ? [Wheelhouse.IPod.Device.IpodDevice.TryOpen(args[1]) ?? throw new ArgumentException("No iPod_Control\\iTunes\\iTunesDB there.")]
+        : Wheelhouse.IPod.Device.IpodDevice.FindAll();
+    if (devices.Count == 0) Console.WriteLine("No iPod found.");
+    foreach (var d in devices)
+    {
+        var r = d.IdentifyModel();
+        Console.WriteLine($"{d.Root}: {r.Kind}" + (r.DisplayName is { } n ? $": {n}" : "") + (r.Sources.Length > 0 ? $" (from {r.Sources})" : ""));
+        if (r.Capabilities is { } c)
+            Console.WriteLine($"  checksum {c.Checksum}, database version 0x{c.DatabaseVersion:X2}, {c.MusicFolders} music folders, "
+                + $"covers {string.Join("/", c.CoverFormats.Select(f => f.FormatId))}");
+        Console.WriteLine("  sync: " + (Wheelhouse.Presentation.Sync.IpodSyncEligibility.WhyNot(r) ?? "allowed"));
+    }
+    return 0;
+}
 // `-- --ipod-art <iPod root or ArtworkDB> [export folder]`: cover summary, byte-identical rewrite check, decode all. Read-only.
 if (args.Length is 2 or 3 && args[0] == "--ipod-art") return ArtworkTests.Dump(args[1], args.Length == 3 ? args[2] : null);
 // `-- --ipod-test-album add <iPod root> <folder> [--yes]` / `remove <iPod root> "<album>" [--yes]`: Phase C/D on a real

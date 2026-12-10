@@ -36,7 +36,7 @@ public partial class MainWindow : Window
 #if DEBUG
         // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback|smart|folders opens that dialog at startup, for screenshots and
         // checks ("folders" only shows the Music Folders window; it never removes anything by itself);
-        // ipod, ipod-review, ipod-sync and ipod-selected open the practice iPod's page (see App.AttachPracticeIpod);
+        // ipod, ipod-review, ipod-sync, ipod-selected and ipod-unsupported open the practice iPod's page (see App.AttachPracticeIpod);
         // music runs the same practice mode but stays on the Music view.
         if (App.PracticeOpen is { } mode)   // matched once, in App (Practice.FakeIpod.ModeFor)
         {

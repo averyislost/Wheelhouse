@@ -6,7 +6,6 @@ namespace Wheelhouse.Presentation.Sync;
 /// <summary>Every piece of text the iPod page shows, in one place so it can be checked and kept plain.</summary>
 public static class IpodPageText
 {
-    public const string ModelLine = "iPod classic";   // until roadmap step (b)
     public const string Unplugged = "The iPod was unplugged during the sync. Nothing was changed. Plug it back in and press Sync.";
     public const string RemovalDeclined = "Sync cancelled. Nothing was changed.";
     public const string LoadedFromBackup = "Wheelhouse's notes about this iPod were damaged, so it is using an older backup copy. The next sync counts plays from the iPod carefully so none are added twice.";

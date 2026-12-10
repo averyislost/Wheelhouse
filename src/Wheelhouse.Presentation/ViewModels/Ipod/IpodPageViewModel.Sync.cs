@@ -20,8 +20,8 @@ public sealed partial class IpodPageViewModel
     public RelayCommand EjectCommand { get; }
 
     /// <summary>
-    /// The plan on screen can be synced: it was made from the current choices, the iPod was read and has an ID, its
-    /// record was read (or start fresh was chosen), nothing blocks the iPod, it fits, and nothing else is running.
+    /// The plan on screen can be synced: it was made from the current choices, the iPod was read and has an ID, it is a
+    /// model Wheelhouse supports (<see cref="IpodSyncEligibility"/>), its record was read (or start fresh was chosen), nothing blocks the iPod, it fits, and nothing else is running.
     /// </summary>
     public bool CanSync => WhyNotSync(ignoreSpace: false) is null;
 
@@ -38,6 +38,7 @@ public sealed partial class IpodPageViewModel
         if (LoadProblem is { } problem) return problem;
         if (IsLoading || _look is not { } look) return IpodPageText.Reading;
         if (_identity is null) return look.IdentityProblem ?? IpodPageText.NoIdentity;
+        if (IpodSyncEligibility.WhyNot(look.Model) is { } notAllowed) return notAllowed;
         if (RecordDamaged || CanStartFresh) return IpodPageText.NeedsStartFreshFirst;
         if (RecordBusy) return IpodPageText.PreviewWaitingForRecord;
         if (look.Snapshot.Blocker is { } blocker) return blocker;

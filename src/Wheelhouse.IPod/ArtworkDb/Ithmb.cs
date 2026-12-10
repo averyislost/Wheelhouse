@@ -4,8 +4,11 @@ using System.Buffers.Binary;
 
 namespace Wheelhouse.IPod.ArtworkDb;
 
-/// <summary>A cover picture format: visible size and bytes per stored row (iOpenPod's catalog).</summary>
-public sealed record IthmbFormat(uint FormatId, int Width, int Height, int RowBytes)
+/// <summary>How a picture's pixels are stored (iOpenPod's ArtworkPixelFormat). The writer only uses <see cref="Rgb565Le"/> so far.</summary>
+public enum IthmbPixelFormat { Rgb565Le, Rgb565Be, Rgb565Be90, Uyvy, I420Le }
+
+/// <summary>A cover picture format: visible size, bytes per stored row and pixel layout (iOpenPod's catalog).</summary>
+public sealed record IthmbFormat(uint FormatId, int Width, int Height, int RowBytes, IthmbPixelFormat PixelFormat = IthmbPixelFormat.Rgb565Le)
 {
     public int Size => RowBytes * Height;
 }

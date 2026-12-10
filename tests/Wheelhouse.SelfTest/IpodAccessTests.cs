@@ -27,7 +27,7 @@ public static class IpodAccessTests
         var noGuid = false;
         var ejects = new List<string>();
         var access = new IpodAccess(r.Records, r.Runner,
-            _ => noGuid ? null : new IpodGuid(hex, "test", GuidCheck.Unchecked), root => { ejects.Add(root); return null; });
+            _ => noGuid ? null : new IpodGuid(hex, "test", GuidCheck.Unchecked), _ => TestModels.Classic, root => { ejects.Add(root); return null; });
         access.Look(r.Root);
         t.True("eject check: the same iPod ejects", access.Eject(r.Root) is null && ejects.Count == 1);
 
@@ -45,7 +45,7 @@ public static class IpodAccessTests
         using var gone = IpodSyncRunnerTests.MakeRig(dir, [1], 0);
         var goneEjects = new List<string>();
         var goneAccess = new IpodAccess(gone.Records, gone.Runner,
-            _ => new IpodGuid(IpodSyncRunnerTests.GuidHex, "test", GuidCheck.Unchecked), root => { goneEjects.Add(root); return null; });
+            _ => new IpodGuid(IpodSyncRunnerTests.GuidHex, "test", GuidCheck.Unchecked), _ => TestModels.Classic, root => { goneEjects.Add(root); return null; });
         goneAccess.Look(gone.Root);
         Directory.Delete(Path.Combine(gone.Root, "iPod_Control"), true);
         t.True("eject check: a drive with no iPod on it any more is refused", goneAccess.Eject(gone.Root) == IpodAccess.NotTheSameIpod && goneEjects.Count == 0);
@@ -66,12 +66,17 @@ public static class IpodAccessTests
         t.True("Look: the snapshot is the iPod's", look.Snapshot.Database.Tracks.Count == db.Tracks.Count);
         t.True("Look leaves the iPod byte-identical", IpodSyncRunnerTests.TreeHash(r.Root) == before);
 
-        var noGuid = new IpodAccess(r.Records, r.Runner, _ => null, _ => null).Look(r.Root);
+        var noGuid = new IpodAccess(r.Records, r.Runner, _ => null, _ => TestModels.Classic, _ => null).Look(r.Root);
         t.True("Look: no GUID means no identity and a plain explanation that doesn't show any ID",
             noGuid.Identity is null && noGuid.IdentityProblem is { Length: > 0 } p && !p.Contains(IpodSyncRunnerTests.GuidHex) && !p.Contains("Nothing was changed"));
-        var mismatch = new IpodAccess(r.Records, r.Runner, _ => new IpodGuid(IpodSyncRunnerTests.GuidHex, "test", GuidCheck.Mismatch), _ => null).Look(r.Root);
+        var mismatch = new IpodAccess(r.Records, r.Runner, _ => new IpodGuid(IpodSyncRunnerTests.GuidHex, "test", GuidCheck.Mismatch), _ => TestModels.Classic, _ => null).Look(r.Root);
         t.True("Look: a GUID that doesn't match the signature is explained",
             mismatch.Identity is null && mismatch.IdentityProblem is { } m && m.Contains("doesn't match") && !m.Contains(IpodSyncRunnerTests.GuidHex));
+        var oddModel = new IpodAccess(r.Records, r.Runner, _ => new IpodGuid(IpodSyncRunnerTests.GuidHex, "test", GuidCheck.Unchecked),
+            _ => throw new FormatException("odd SysInfo"), _ => null).Look(r.Root);
+        t.True("Look: an error while telling the model leaves it unknown and the iPod still loads",
+            oddModel.Model == Wheelhouse.IPod.Models.IpodModelResult.Unknown && oddModel.Identity == Identity
+            && IpodSyncEligibility.WhyNot(oddModel.Model) is { } why && why.Contains("doesn't recognise"));
 
         using var gone = IpodSyncRunnerTests.MakeRig(dir, [1], 0);
         var goneAccess = TestAccess.For(gone, gone.Runner, []);

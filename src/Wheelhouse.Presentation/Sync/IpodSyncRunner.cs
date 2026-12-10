@@ -3,6 +3,7 @@ using Wheelhouse.Core.Models;
 using Wheelhouse.Core.Tags;
 using Wheelhouse.IPod.Device;
 using Wheelhouse.IPod.ITunesDb;
+using Wheelhouse.IPod.Models;
 
 namespace Wheelhouse.Presentation.Sync;
 
@@ -36,17 +37,21 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
     private readonly IpodDeviceRecordStore _records;
     private readonly TagEditor _tags;
     private readonly Func<string, IpodGuid?> _resolveGuid;
+    private readonly Func<string, IpodModelResult> _identifyModel;
     private readonly string? _backupRoot;
 
     /// <param name="resolveGuid">Finds the iPod's FireWire GUID from its root folder (usually <c>root =&gt; IpodDevice.TryOpen(root)?.ResolveFirewireGuid()</c>).</param>
+    /// <param name="identifyModel">Which iPod model is at a root folder (usually <c>root =&gt; IpodDevice.TryOpen(root)?.IdentifyModel()</c>).
+    /// Checked again just before anything is written: only models Wheelhouse supports are synced.</param>
     /// <param name="backupRoot">Where backups go; null = the usual place in %LOCALAPPDATA%.</param>
     public IpodSyncRunner(MusicLibrary library, IpodDeviceRecordStore records, TagEditor tags,
-        Func<string, IpodGuid?> resolveGuid, string? backupRoot = null)
+        Func<string, IpodGuid?> resolveGuid, Func<string, IpodModelResult> identifyModel, string? backupRoot = null)
     {
         _library = library;
         _records = records;
         _tags = tags;
         _resolveGuid = resolveGuid;
+        _identifyModel = identifyModel;
         _backupRoot = backupRoot;
     }
 
@@ -63,6 +68,9 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
             progress?.Report(new IpodSyncProgress("Checking your iPod", 0, 0, null));
             var device = IpodDevice.TryOpen(ipodRoot);
             if (device is null) return Refused("Wheelhouse can't find an iPod there. " + NothingChanged);
+            // Second guard (the page checks first): only a model Wheelhouse supports is written to.
+            var model = _identifyModel(ipodRoot);
+            if (IpodSyncEligibility.WhyNot(model) is { } notAllowed) return Refused(notAllowed + " " + NothingChanged);
             var guid = _resolveGuid(ipodRoot);
             if (guid is null)
                 return Refused("Wheelhouse couldn't work out this iPod's ID, which it needs to write to it safely. " + NothingChanged);
@@ -122,7 +130,8 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
             IpodSaveResult saved;
             try
             {
-                saved = IpodLibrarySave.Open(ipodRoot).Save(changes, guid.Bytes, input.DeviceZone, progress: copyProgress, ct: ct);
+                saved = IpodLibrarySave.Open(ipodRoot).Save(changes, guid.Bytes, input.DeviceZone, progress: copyProgress, ct: ct,
+                    capabilities: model.Capabilities);
             }
             catch (OperationCanceledException)
             {
@@ -137,6 +146,7 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
                 var after = IpodSnapshot.Read(ipodRoot);
                 var baseRecord = input.Record ?? loaded;
                 var record = BuildRecord(plan, input, baseRecord, changes, saved, after);
+                record.ModelNumber = model.Model?.ModelNumber ?? baseRecord?.ModelNumber;
                 if (loaded?.LoadedFromBackup == true)
                     problems.Add("Wheelhouse's saved notes about this iPod came from an older backup copy, so play counts were worked out cautiously.");
 

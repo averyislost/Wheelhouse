@@ -1,5 +1,6 @@
 using Wheelhouse.Core.Models;
 using Wheelhouse.IPod.Device;
+using Wheelhouse.IPod.Models;
 
 namespace Wheelhouse.Presentation.Sync;
 
@@ -11,17 +12,20 @@ public sealed class IpodAccess : IIpodAccess
     private readonly IpodDeviceRecordStore _records;
     private readonly IIpodSyncRunner _runner;
     private readonly Func<string, IpodGuid?> _resolveGuid;
+    private readonly Func<string, IpodModelResult> _identifyModel;
     private readonly Func<string, string?> _eject;
     private readonly object _choicesLock = new();
 
     /// <param name="resolveGuid">Usually root => IpodDevice.TryOpen(root)?.ResolveFirewireGuid() (the same one the runner gets).</param>
+    /// <param name="identifyModel">Usually root => IpodDevice.TryOpen(root)?.IdentifyModel() (the same one the runner gets).</param>
     /// <param name="eject">The App's DriveEject.Eject; tests pass a fake.</param>
     public IpodAccess(IpodDeviceRecordStore records, IIpodSyncRunner runner,
-        Func<string, IpodGuid?> resolveGuid, Func<string, string?> eject)
+        Func<string, IpodGuid?> resolveGuid, Func<string, IpodModelResult> identifyModel, Func<string, string?> eject)
     {
         _records = records;
         _runner = runner;
         _resolveGuid = resolveGuid;
+        _identifyModel = identifyModel;
         _eject = eject;
     }
 
@@ -30,7 +34,15 @@ public sealed class IpodAccess : IIpodAccess
         var snapshot = IpodSnapshot.Read(root);
         var (identity, problem) = Identify(root);
         _shown[Key(root)] = identity;
-        return new IpodLook(snapshot, NameOf(snapshot, root), FormatOf(root), IpodCapacity.MusicBytes(snapshot.Database), identity, problem);
+        IpodModelResult model;
+        try { model = _identifyModel(root); }
+        // Any trouble telling the model (odd SysInfo, USB query failing) leaves it unknown: the page still loads and
+        // Sync stays off with the "doesn't recognise" reason.
+        catch (Exception e) when (e is not OperationCanceledException) { model = IpodModelResult.Unknown; }
+        return new IpodLook(snapshot, NameOf(snapshot, root), FormatOf(root), IpodCapacity.MusicBytes(snapshot.Database), identity, problem)
+        {
+            Model = model,
+        };
     }
 
     /// <summary>The identity by the runner's rules. The identity itself is never put in a message.</summary>

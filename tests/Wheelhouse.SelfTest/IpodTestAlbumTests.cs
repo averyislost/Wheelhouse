@@ -96,12 +96,24 @@ public static class IpodTestAlbumTests
             t.True("mapper accepts it", IpodTrackMapper.WhyNotCopyable(read) is null, IpodTrackMapper.WhyNotCopyable(read));
 
             string[] serials = [Guid16];
-            t.True("album not named \"Wheelhouse Test\" is refused", !IpodTestAlbum.Add(ipod, other, true, Log, backups, serials));
-            t.True("files needing conversion are refused", !IpodTestAlbum.Add(ipod, flac, true, Log, backups, serials));
-            t.True("dry run succeeds", IpodTestAlbum.Add(ipod, album, false, Log, backups, serials));
+            // Which model: from the fake iPod's own SysInfo only (no live USB ids, so the test doesn't depend on this PC).
+            static Wheelhouse.IPod.Models.IpodModelResult files(IpodDevice d) =>
+                Wheelhouse.IPod.Models.IpodIdentifier.Identify(Wheelhouse.IPod.Models.IpodEvidence.Read(d.Root, null));
+            var sysInfo = Path.Combine(Directory.CreateDirectory(Path.Combine(ipod, "iPod_Control", "Device")).FullName, "SysInfo");
+            File.WriteAllText(sysInfo, "ModelNumStr: xB903\n");   // made-up: an iPod nano (4th generation)
+            var treeBefore = IpodSyncRunnerTests.TreeHash(ipod);
+            t.True("test album: an iPod nano is refused with --yes", !IpodTestAlbum.Add(ipod, album, true, Log, backups, serials, identifyModel: files)
+                && log.Last() == "Syncing an iPod nano (4th generation) isn't supported yet. Nothing was changed.", log.LastOrDefault());
+            t.True("test album: …and nothing on it changed, no backup made", IpodSyncRunnerTests.TreeHash(ipod) == treeBefore && !Directory.Exists(backups));
+            t.True("test album: an unrecognised iPod is refused too", !IpodTestAlbum.Add(ipod, album, true, Log, backups, serials,
+                identifyModel: _ => Wheelhouse.IPod.Models.IpodModelResult.Unknown) && IpodSyncRunnerTests.TreeHash(ipod) == treeBefore);
+            File.WriteAllText(sysInfo, "ModelNumStr: xC297\n");   // made-up: an iPod classic 160 GB (7th generation)
+            t.True("album not named \"Wheelhouse Test\" is refused", !IpodTestAlbum.Add(ipod, other, true, Log, backups, serials, identifyModel: files));
+            t.True("files needing conversion are refused", !IpodTestAlbum.Add(ipod, flac, true, Log, backups, serials, identifyModel: files));
+            t.True("dry run succeeds", IpodTestAlbum.Add(ipod, album, false, Log, backups, serials, identifyModel: files));
             t.True("dry run wrote nothing (database, Play Counts, no backup)",
                 File.ReadAllBytes(db).AsSpan().SequenceEqual(signed) && File.Exists(Path.Combine(itunes, "Play Counts")) && !Directory.Exists(backups));
-            t.True("wrong GUID: refused", !IpodTestAlbum.Add(ipod, album, true, Log, backups, ["FEDCBA9876543210"])
+            t.True("wrong GUID: refused", !IpodTestAlbum.Add(ipod, album, true, Log, backups, ["FEDCBA9876543210"], identifyModel: files)
                 && File.ReadAllBytes(db).AsSpan().SequenceEqual(signed));
             t.True("dry run with covers: picture files and ArtworkDB untouched", Unchanged(artwork, artBefore));
 
@@ -115,7 +127,7 @@ public static class IpodTestAlbumTests
                 Unchanged(artwork, artBefore) && File.ReadAllBytes(db).AsSpan().SequenceEqual(signed)
                 && !Directory.Exists(Path.Combine(ipod, IpodTransaction.RecoveryFolder)));
 
-            t.True("add with --yes succeeds", IpodTestAlbum.Add(ipod, album, true, Log, backups, serials), string.Join(" | ", log.TakeLast(3)));
+            t.True("add with --yes succeeds", IpodTestAlbum.Add(ipod, album, true, Log, backups, serials, identifyModel: files), string.Join(" | ", log.TakeLast(3)));
             var after = ITunesDbReader.ReadFile(db);
             t.Equal("iPod has 13 songs", 13, after.Tracks.Count);
             t.True("new database is signed for this iPod", Hash58.Verify(File.ReadAllBytes(db), Hash58.ParseGuid(Guid16)));
@@ -126,7 +138,7 @@ public static class IpodTestAlbumTests
                 Directory.GetDirectories(backups).Single() is { } b
                 && File.ReadAllBytes(Path.Combine(b, "iPod_Control", "iTunes", "iTunesDB")).AsSpan().SequenceEqual(signed));
             t.True("Play Counts merged and kept as .bak", !File.Exists(Path.Combine(itunes, "Play Counts")) && File.Exists(Path.Combine(itunes, "Play Counts.bak")));
-            t.True("adding it again is refused", !IpodTestAlbum.Add(ipod, album, true, Log, backups, serials));
+            t.True("adding it again is refused", !IpodTestAlbum.Add(ipod, album, true, Log, backups, serials, identifyModel: files));
 
             // Covers: one shared entry for the album, all four classic sizes, existing pictures byte-for-byte unchanged.
             var art = ArtworkDbDocument.Parse(File.ReadAllBytes(Path.Combine(artwork, "ArtworkDB")));
@@ -146,8 +158,8 @@ public static class IpodTestAlbumTests
             t.True("the 320×320 picture is the album's cover", big.Pixels.AsSpan().SequenceEqual(expectedCover.Pixels));
             var picturesAfterAdd = Directory.GetFiles(artwork, "*.ithmb").ToDictionary(f => Path.GetFileName(f), File.ReadAllBytes);
 
-            t.True("removing a non-test album is refused", !IpodTestAlbum.Remove(ipod, "Alpha Album", true, Log, backups, serials));
-            t.True("remove with --yes succeeds", IpodTestAlbum.Remove(ipod, "Wheelhouse Test Album", true, Log, backups, serials));
+            t.True("removing a non-test album is refused", !IpodTestAlbum.Remove(ipod, "Alpha Album", true, Log, backups, serials, identifyModel: files));
+            t.True("remove with --yes succeeds", IpodTestAlbum.Remove(ipod, "Wheelhouse Test Album", true, Log, backups, serials, identifyModel: files));
             var removed = ITunesDbReader.ReadFile(db);
             t.True("back to 11 songs, test files gone", removed.Tracks.Count == 11
                 && added.All(x => !File.Exists(IpodDevice.LocationToPath(ipod, x.Location!))));

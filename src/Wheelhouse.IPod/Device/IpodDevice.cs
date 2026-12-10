@@ -40,6 +40,20 @@ public sealed partial class IpodDevice
     public ITunesDatabase ReadDatabase() => ITunesDbReader.ReadFile(DatabasePath);
 
     /// <summary>
+    /// Which iPod model this is (read-only: SysInfo, SysInfoExtended and the USB product id Windows reports). The GUID
+    /// picks this iPod's USB device when several are plugged in; it is never shown or stored.
+    /// </summary>
+    public Models.IpodModelResult IdentifyModel()
+    {
+        var usbIds = PresentUsbIds();
+        IpodGuid? guid;
+        try { guid = ResolveFirewireGuid(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { guid = null; }
+        var pid = UsbProductId(usbIds, guid?.Check == GuidCheck.Mismatch ? null : guid?.Hex);
+        return Models.IpodIdentifier.Identify(Models.IpodEvidence.Read(Root, pid));
+    }
+
+    /// <summary>
     /// The FireWire GUID from iPod_Control\Device\SysInfo ("FirewireGuid: 0x…") or SysInfoExtended
     /// (&lt;key&gt;FireWireGUID&lt;/key&gt;&lt;string&gt;…&lt;/string&gt;). Null when neither has it
     /// (then it comes from the USB serial number: see <see cref="ResolveFirewireGuid"/>).

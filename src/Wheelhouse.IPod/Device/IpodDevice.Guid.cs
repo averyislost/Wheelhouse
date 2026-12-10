@@ -92,6 +92,37 @@ public sealed partial class IpodDevice
             .Select(FirewireGuidFromUsbInstanceId).OfType<string>().Distinct().ToList();
     }
 
+    /// <summary>
+    /// The USB product id (0x12xx) of the connected iPod, as Windows reports it (even one not in iOpenPod's list: the
+    /// identifier decides what it means). It is the Apple USB device whose id carries <paramref name="guidHex"/>, or
+    /// else the only Apple 0x12xx device present (Windows sometimes gives the USB device a made-up id after a re-plug).
+    /// When several are present, only product ids in iOpenPod's model list are considered, so an iPhone or other Apple
+    /// device plugged in at the same time doesn't get in the way. When the GUID is known, a device whose id is a
+    /// different GUID is another iPod and never chosen. Null when it can't tell.
+    /// </summary>
+    public static int? UsbProductId(IEnumerable<string> usbInstanceIds, string? guidHex)
+    {
+        var devices = usbInstanceIds.Select(id => UsbProduct().Match(id)).Where(m => m.Success)
+            .Select(m => (Pid: Convert.ToInt32(m.Groups[1].Value, 16), Serial: m.Groups[2].Value)).ToList();
+        if (guidHex is not null)
+            foreach (var (pid, serial) in devices)
+                if (string.Equals(serial, guidHex, StringComparison.OrdinalIgnoreCase))
+                    return pid;
+        var choices = devices.Count == 1 ? devices : devices.Where(d => Models.IpodModelCatalog.IsKnownProduct(d.Pid)).ToList();
+        if (guidHex is not null) choices = choices.Where(d => !GuidSerial().IsMatch(d.Serial)).ToList();
+        return choices.Count == 1 ? choices[0].Pid : null;
+    }
+
+    /// <summary>A USB device id that is a real 16-hex-digit GUID (a made-up one after a re-plug contains '&amp;').</summary>
+    [GeneratedRegex("^[0-9A-F]{16}$", RegexOptions.IgnoreCase)]
+    private static partial Regex GuidSerial();
+
+    /// <summary>This machine's present USB device ids (Windows; empty elsewhere).</summary>
+    public static IReadOnlyList<string> PresentUsbIds() => OperatingSystem.IsWindows() ? PresentDeviceIds("USB") : [];
+
+    [GeneratedRegex(@"^USB\\VID_05AC&PID_(12[0-9A-F]{2})\\(.*)$", RegexOptions.IgnoreCase)]
+    private static partial Regex UsbProduct();
+
     private static string[] PresentDeviceIds(string enumerator)
     {
         const uint flags = 0x1 | 0x100;   // CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT

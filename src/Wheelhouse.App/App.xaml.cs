@@ -7,6 +7,7 @@ using Wheelhouse.App.Views;
 using Wheelhouse.Core.Library;
 using Wheelhouse.Core.Tags;
 using Wheelhouse.IPod.Device;
+using Wheelhouse.IPod.Models;
 using Wheelhouse.Playback;
 using Wheelhouse.Presentation.Services;
 using Wheelhouse.Presentation.Sync;
@@ -53,8 +54,9 @@ public partial class App : Application
         var libraryFolder = DataFolder;
         var artworkFolder = Path.Combine(DataFolder, "ArtworkCache");
 #if DEBUG
-        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=ipod|ipod-review|ipod-sync|ipod-selected|music shows a practice iPod
-        // instead of real ones (screenshots; "music" stays on the Music view), and WHEELHOUSE_DEBUG_THEME=Dark|Light picks the theme for this run. Either way the
+        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=ipod|ipod-review|ipod-sync|ipod-selected|ipod-unsupported|music shows a
+        // practice iPod instead of real ones (screenshots; "music" stays on the Music view; "ipod-unsupported" shows it as
+        // an iPod nano (4th generation), so Sync is off with its reason), and WHEELHOUSE_DEBUG_THEME=Dark|Light picks the theme for this run. Either way the
         // settings are read from the usual place but saved only to a temp folder (removed on exit), so settings.json is
         // never touched.
         PracticeOpen = Practice.FakeIpod.ModeFor(Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_OPEN"));
@@ -112,8 +114,10 @@ public partial class App : Application
         {
             var records = new IpodDeviceRecordStore(IpodDeviceRecordStore.DefaultFolder);   // %LOCALAPPDATA%\Wheelhouse\Devices
             Func<string, IpodGuid?> guid = root => IpodDevice.TryOpen(root)?.ResolveFirewireGuid();
-            var runner = new IpodSyncRunner(_library, records, editor, guid);              // backups: the usual %LOCALAPPDATA% place
-            var access = new IpodAccess(records, runner, guid, DriveEject.Eject);
+            // Which iPod model it is (read-only): only the models Wheelhouse supports are synced.
+            Func<string, IpodModelResult> model = root => IpodDevice.TryOpen(root)?.IdentifyModel() ?? IpodModelResult.Unknown;
+            var runner = new IpodSyncRunner(_library, records, editor, guid, model);       // backups: the usual %LOCALAPPDATA% place
+            var access = new IpodAccess(records, runner, guid, model, DriveEject.Eject);
             _viewModel.IpodLinkedSongs = records.LinkedLibraryIds;   // read-only: warns before songs leave the library
             _recycler = new ShellFileRecycler();   // Recycle Bin only; not offered in the practice mode
             _viewModel.Recycler = _recycler;
@@ -150,7 +154,7 @@ public partial class App : Application
     }
 
     /// <summary>Debug builds: the WHEELHOUSE_DEBUG_OPEN practice mode ("ipod", "ipod-review", "ipod-sync",
-    /// "ipod-selected", "music"), else null. Always null in Release.</summary>
+    /// "ipod-selected", "ipod-unsupported", "music"), else null. Always null in Release.</summary>
     public static string? PracticeOpen { get; private set; }
 
     /// <summary>Debug builds with WHEELHOUSE_DEBUG_OPEN=ipod…: the page shows a practice iPod made in %TEMP%.</summary>
@@ -168,7 +172,7 @@ public partial class App : Application
 #if DEBUG
         var root = Practice.FakeIpod.Create(_debugFolder!);
         Log.Info("Practice iPod for screenshots (nothing is written to any iPod)");
-        var access = new Practice.PracticeIpodAccess(Practice.FakeIpod.DevicesFolder);
+        var access = new Practice.PracticeIpodAccess(Practice.FakeIpod.DevicesFolder, Practice.FakeIpod.ModelFor(PracticeOpen));
         var watcher = new Practice.FakeIpodWatcher(root);
         _viewModel!.AttachIpods(watcher, r => new IpodPageViewModel(r, library, access, ui));
         watcher.Start();

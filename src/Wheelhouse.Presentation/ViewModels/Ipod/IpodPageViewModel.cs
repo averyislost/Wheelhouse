@@ -227,6 +227,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         CanStartFresh = RecordDamaged;
 
         Name = look.Name;
+        ModelLine = look.Model?.DisplayName ?? "";
         DetailLine = IpodPageText.DetailLine(look.Snapshot.CapacityBytes, look.Format);
         // A record that couldn't be opened says nothing about past syncs: don't call the iPod new.
         SyncedTag = RecordBusy ? IpodPageText.RecordBusyTag : IpodPageText.SyncedTag(_record?.LastSyncedUtc, Options.Zone, CultureInfo.CurrentCulture);
@@ -258,6 +259,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         if (look.Snapshot.NeedsRecovery) notices.Add(IpodPageText.NeedsRecovery);
         if (look.Snapshot.Blocker is { } blocker) notices.Add(blocker);
         if (look.IdentityProblem is { } identityProblem) notices.Add(identityProblem);
+        if (IpodSyncEligibility.WhyNot(look.Model) is { } notAllowed) notices.Add(notAllowed);
         if (r.Busy is { } busy) notices.Add(busy);
         _loadNotices = notices;
         RebuildNotices();
@@ -281,7 +283,9 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
     private string _name = "iPod";
     public string Name { get => _name; private set => Set(ref _name, value); }
 
-    public string ModelLine => IpodPageText.ModelLine;
+    private string _modelLine = "";
+    /// <summary>Which iPod model this is ("iPod classic 160 GB (7th generation), Black"), or "" when not recognised.</summary>
+    public string ModelLine { get => _modelLine; private set => Set(ref _modelLine, value); }
 
     private string _detailLine = "";
     public string DetailLine { get => _detailLine; private set => Set(ref _detailLine, value); }

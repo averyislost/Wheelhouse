@@ -4,6 +4,7 @@ using Wheelhouse.App.Services;
 using Wheelhouse.Core.Models;
 using Wheelhouse.IPod.Device;
 using Wheelhouse.IPod.ITunesDb;
+using Wheelhouse.IPod.Models;
 using Wheelhouse.Presentation.Sync;
 
 // Not "Wheelhouse.App.Debug": that would hide System.Diagnostics.Debug in the rest of the App.
@@ -22,8 +23,14 @@ public static class FakeIpod
 
     /// <summary>The WHEELHOUSE_DEBUG_OPEN values that run the practice mode (App and MainWindow both match through
     /// <see cref="ModeFor"/>). "music" runs it the same way (temp library copy and settings, no scan, no real iPod
-    /// watcher, the practice iPod under DEVICES) but stays on the Music view, for screenshots of the main window.</summary>
-    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "music"];
+    /// watcher, the practice iPod under DEVICES) but stays on the Music view, for screenshots of the main window.
+    /// "ipod-unsupported" shows the practice iPod as an iPod nano (4th generation), so Sync is off with its reason.</summary>
+    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-unsupported", "music"];
+
+    /// <summary>The model the practice iPod pretends to be (from a model number only; no serial number involved):
+    /// an iPod nano (4th generation) in "ipod-unsupported", else an iPod classic 160 GB (7th generation).</summary>
+    public static IpodModelResult ModelFor(string? mode) =>
+        IpodIdentifier.Identify(new IpodEvidence(mode == "ipod-unsupported" ? "MB903" : "MC297", null, null));
 
     /// <summary>The practice mode named by a WHEELHOUSE_DEBUG_OPEN value (exact, ignoring case and spaces), else null.</summary>
     public static string? ModeFor(string? value) =>
@@ -93,11 +100,13 @@ public sealed class PracticeIpodAccess : IIpodAccess
 
     private readonly IpodAccess _inner;
 
-    public PracticeIpodAccess(string devicesFolder)
+    /// <param name="model">The model the page is told this is (<see cref="FakeIpod.ModelFor"/>).</param>
+    public PracticeIpodAccess(string devicesFolder, IpodModelResult model)
     {
         var records = new IpodDeviceRecordStore(devicesFolder);
         _inner = new IpodAccess(records, new NoRunner(),
             _ => new IpodGuid(FakeIpod.Guid, "practice", GuidCheck.Unchecked),
+            _ => model,
             _ => Ejected);
     }
 

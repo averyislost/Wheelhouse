@@ -3,12 +3,14 @@ using Wheelhouse.Core.Tags;
 using Wheelhouse.IPod.ArtworkDb;
 using Wheelhouse.IPod.Device;
 using Wheelhouse.IPod.ITunesDb;
+using Wheelhouse.IPod.Models;
 
 namespace Wheelhouse.Presentation.Sync;
 
 /// <summary>
 /// Phase C/D of the iPod plan: add one clearly named test album to a real iPod, or remove it again.
-/// Safety rules: the album name must contain "Wheelhouse Test"; nothing is written unless <c>confirm</c> is true
+/// Safety rules: the iPod must be a model Wheelhouse can write (<see cref="IpodSyncEligibility"/>); the album name
+/// must contain "Wheelhouse Test"; nothing is written unless <c>confirm</c> is true
 /// (otherwise it's a dry run that changes nothing); the iPod is backed up first; the signing GUID must match the
 /// iPod's own signature; afterwards the database is read back and checked.
 /// </summary>
@@ -18,9 +20,12 @@ public static class IpodTestAlbum
 
     public static bool IsTestAlbum(string? album) => album?.Contains(RequiredName, StringComparison.OrdinalIgnoreCase) == true;
 
-    /// <summary>Add every song in <paramref name="folder"/> (one test album) to the iPod at <paramref name="ipodRoot"/>.</summary>
+    /// <summary>Add every song in <paramref name="folder"/> (one test album) to the iPod at <paramref name="ipodRoot"/>.
+    /// <paramref name="identifyModel"/> says which model it is (default <see cref="IpodDevice.IdentifyModel"/>; tests
+    /// pass one that reads only the iPod's files).</summary>
     public static bool Add(string ipodRoot, string folder, bool confirm, Action<string> log,
-        string? backupRoot = null, IReadOnlyList<string>? usbSerials = null, int? pathStart = null)
+        string? backupRoot = null, IReadOnlyList<string>? usbSerials = null, int? pathStart = null,
+        Func<IpodDevice, IpodModelResult>? identifyModel = null)
     {
         var device = Open(ipodRoot, log);
         if (device is null) return false;
@@ -49,13 +54,13 @@ public static class IpodTestAlbum
         var withCover = add.Count(a => a.Cover is not null);
         log($"Adding \"{album}\": {add.Count} song(s), {add.Sum(a => (long)a.Track.SizeBytes) / 1048576.0:0.0} MB, "
             + (withCover == 0 ? "no cover." : $"{withCover} with a cover."));
-        return Save(device, before.Tracks.Count, [], add, confirm, log, backupRoot, usbSerials, pathStart,
+        return Save(device, before.Tracks.Count, [], add, confirm, log, backupRoot, usbSerials, pathStart, identifyModel,
             after => after.Tracks.Count(t => string.Equals(t.Album, album, StringComparison.OrdinalIgnoreCase)) == add.Count);
     }
 
     /// <summary>Remove every song on the album <paramref name="album"/> (must be a test album) from the iPod.</summary>
     public static bool Remove(string ipodRoot, string album, bool confirm, Action<string> log,
-        string? backupRoot = null, IReadOnlyList<string>? usbSerials = null)
+        string? backupRoot = null, IReadOnlyList<string>? usbSerials = null, Func<IpodDevice, IpodModelResult>? identifyModel = null)
     {
         if (!IsTestAlbum(album)) { log($"Only albums whose name contains \"{RequiredName}\" can be removed with this. Nothing was changed."); return false; }
         var device = Open(ipodRoot, log);
@@ -64,7 +69,7 @@ public static class IpodTestAlbum
         var ids = before.Tracks.Where(t => string.Equals(t.Album, album, StringComparison.OrdinalIgnoreCase)).Select(t => t.TrackId).ToList();
         if (ids.Count == 0) { log($"\"{album}\" isn't on the iPod. Nothing was changed."); return false; }
         log($"Removing \"{album}\": {ids.Count} song(s).");
-        return Save(device, before.Tracks.Count, ids, [], confirm, log, backupRoot, usbSerials, null,
+        return Save(device, before.Tracks.Count, ids, [], confirm, log, backupRoot, usbSerials, null, identifyModel,
             after => after.Tracks.All(t => !string.Equals(t.Album, album, StringComparison.OrdinalIgnoreCase)));
     }
 
@@ -98,8 +103,18 @@ public static class IpodTestAlbum
 
     private static bool Save(IpodDevice device, int countBefore, IReadOnlyCollection<uint> remove, IReadOnlyList<IpodSongToAdd> add,
         bool confirm, Action<string> log, string? backupRoot, IReadOnlyList<string>? usbSerials, int? pathStart,
-        Func<ITunesDatabase, bool> albumCheck)
+        Func<IpodDevice, IpodModelResult>? identifyModel, Func<ITunesDatabase, bool> albumCheck)
     {
+        // Only models Wheelhouse can write (the same rule as the sync page and runner).
+        var model = identifyModel is null ? device.IdentifyModel() : identifyModel(device);
+        if (IpodSyncEligibility.WhyNot(model) is { } notAllowed)
+        {
+            log($"{notAllowed} Nothing was changed.");
+            return false;
+        }
+        log($"Model: {model.DisplayName} (from {model.Sources}).");
+        var capabilities = model.Capabilities;
+
         var guid = usbSerials is null ? device.ResolveFirewireGuid() : device.ResolveFirewireGuid(usbSerials);
         var dbBytes = File.ReadAllBytes(device.DatabasePath);
         var signed = dbBytes.Length >= 0x32 && BitConverter.ToUInt16(dbBytes, 0x30) == 1;
@@ -114,7 +129,7 @@ public static class IpodTestAlbum
         // Dry run first, always: proves the whole change builds before anything touches the iPod.
         var save = IpodLibrarySave.Open(device.Root);
         if (save.HasPendingPlayCounts) log("The iPod's Play Counts will be merged in the same save (kept as Play Counts.bak).");
-        var trial = save.Save(remove, add, guid?.Bytes, pathStart: pathStart, dryRun: true);
+        var trial = save.Save(remove, add, guid?.Bytes, pathStart: pathStart, dryRun: true, capabilities: capabilities);
         var trialDb = ITunesDbReader.Read(trial.Database);
         var expected = countBefore - remove.Count + add.Count;
         if (trialDb.Tracks.Count != expected || !albumCheck(trialDb) || (guid is not null && signed && !Hash58.Verify(trial.Database, guid.Bytes)))
@@ -128,7 +143,7 @@ public static class IpodTestAlbum
         var backup = IpodBackup.Create(device, backupRoot);
         log($"Backed up the iPod's database folders to {backup}");
 
-        var result = IpodLibrarySave.Open(device.Root).Save(remove, add, guid?.Bytes, pathStart: pathStart);
+        var result = IpodLibrarySave.Open(device.Root).Save(remove, add, guid?.Bytes, pathStart: pathStart, capabilities: capabilities);
         foreach (var a in result.Added) log($"  copied to {a.Location}");
         foreach (var r in result.RemovedFiles) log($"  removed {r}");
 

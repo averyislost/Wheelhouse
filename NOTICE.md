@@ -16,6 +16,10 @@ even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE
 Wheelhouse's iPod support (`src/Wheelhouse.IPod`) is ported from **iOpenPod**
 (<https://github.com/TheRealSavi/iOpenPod>), Copyright (C) 2025-2026 John Gibbons,
 licensed GPL-3.0-or-later. Ported files say which iOpenPod modules they come from.
+The iPod model list and identification (`src/Wheelhouse.IPod/Models`) are ported from iOpenPod's
+`src/device_registry` (`data/catalog.py`, `registry.py`, `identifiers.py`, `models.py`, `metadata.py`) at commit
+`a03fa8d44f1d90c7281723aa54321c08608937fe`; `IpodModelCatalog.Data.cs` is generated from that `catalog.py` by
+`tests/tools/make_ipod_catalog.py`.
 The iTunesDB test fixtures in `tests/Wheelhouse.SelfTest/Fixtures/iTunesDB` are iOpenPod's
 (`tests/fixtures/iTunesDB`), and the `*.iopenpod.json` files are iOpenPod's own parse of them.
 

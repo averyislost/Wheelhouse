@@ -17,6 +17,8 @@ public sealed class IpodDeviceRecord
     public IpodSyncMode Mode { get; set; } = IpodSyncMode.EntireLibrary;
     public IpodSelection Selection { get; set; } = new();
     public bool EjectWhenDone { get; set; }
+    /// <summary>The iPod's model number (e.g. "MC297") as last recognised; not personal. Null in older records.</summary>
+    public string? ModelNumber { get; set; }
     public List<IpodSongLink> Songs { get; set; } = [];
     public List<IpodPlaylistLink> Playlists { get; set; } = [];
     /// <summary>iPod songs the user chose to keep in Review (persistent ids); not asked about again.</summary>

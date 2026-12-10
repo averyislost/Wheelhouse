@@ -283,7 +283,7 @@ public static class IpodSyncCommands
 
             var mode = IpodSyncMode.EntireLibrary;
             var selection = new IpodSelection();
-            IpodSyncRunner Runner() => new(library!, records, new TagEditor(library!), _ => guid, backupRoot);
+            IpodSyncRunner Runner() => new(library!, records, new TagEditor(library!), _ => guid, _ => TestModels.Classic, backupRoot);   // the fake stands in for an iPod classic
 
             IpodSyncResult Sync(IpodSyncRunner runner, bool keepAllReview, CancellationToken ct = default, Action<IpodSyncProgress>? onProgress = null)
             {

@@ -87,7 +87,7 @@ public static class IpodSyncRunnerTests
         var records = new FlakyStore(Path.Combine(work, "devices"));
         var tags = new TagEditor(library);
         var runner = new IpodSyncRunner(library, records, tags,
-            _ => new IpodGuid(GuidHex, "test", GuidCheck.Unchecked), Path.Combine(work, "backups"));
+            _ => new IpodGuid(GuidHex, "test", GuidCheck.Unchecked), _ => TestModels.Classic, Path.Combine(work, "backups"));
         var rig = new Rig { Work = work, Root = root, Library = library, Records = records, Tags = tags, Runner = runner, Scenario = scenario };
 
         var seed = 0;
@@ -561,8 +561,20 @@ public static class IpodSyncRunnerTests
         t.True("the refusal ends with Nothing was changed.", locked.Message.EndsWith("Nothing was changed."));
         t.True("a locked iPod is left untouched and no record or backup is made",
             TreeHash(r.Root) == ipodBefore && Directory.GetFiles(r.RecordFolder).Length == recordsBefore && !Directory.Exists(r.BackupRoot));
+        // A model Wheelhouse can't write yet (here an iPod nano 4th generation) is refused before anything is touched.
+        var nanoRunner = new IpodSyncRunner(r.Library, r.Records, r.Tags,
+            _ => new IpodGuid(GuidHex, "test", GuidCheck.Unchecked), _ => TestModels.Nano4, r.BackupRoot);
+        var dbPath = Path.Combine(r.Root, "iPod_Control", "iTunes", "iTunesDB");
+        var dbBefore = File.ReadAllBytes(dbPath);
+        var nano = nanoRunner.Run(r.Root, plan, input);
+        t.True("an unsupported model is refused with a plain reason", !nano.Synced && nano.Message.Contains("isn't supported yet")
+            && nano.Message.EndsWith("Nothing was changed."), nano.Message);
+        t.True("…and the iPod's database, records and backups are untouched", File.ReadAllBytes(dbPath).SequenceEqual(dbBefore)
+            && TreeHash(r.Root) == ipodBefore && Directory.GetFiles(r.RecordFolder).Length == recordsBefore && !Directory.Exists(r.BackupRoot));
+
         var ok = r.Runner.Run(r.Root, plan, input);
         t.True("once the lock is released the sync works", ok.Synced, ok.Message);
+        t.Equal("the record remembers the model number (not personal)", "MC297", r.Records.Load(Identity)?.ModelNumber);
 
         // The iPod's database changed after planning (another app synced it).
         input = Input(r);
