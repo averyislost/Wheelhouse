@@ -34,6 +34,7 @@ public static class IpodPageLoadTests
         await TestPage.LoadAsync(page);
         await page.WhenIdleAsync();
         t.Equal("page: the model line for an iPod nano 4th generation", "iPod nano 16 GB (4th generation), Silver", page.ModelLine);
+        t.Equal("page: the picture for an iPod nano 4th generation", IpodPictureShape.Nano45, page.PictureShape);
         const string reason = "Syncing an iPod nano (4th generation) isn't supported yet.";
         t.True("page: Sync is off for an unsupported model, with the reason", !page.CanSync && !page.SyncCommand.CanExecute(null)
             && page.SyncOffReason == reason, page.SyncOffReason);
@@ -45,12 +46,14 @@ public static class IpodPageLoadTests
         await page.WhenIdleAsync();
         t.True("page: an unrecognised iPod has no model line and Sync stays off", page.ModelLine == "" && !page.CanSync
             && page.SyncOffReason == "Wheelhouse doesn't recognise this iPod, so it won't change anything on it.", page.SyncOffReason);
+        t.Equal("page: an unrecognised iPod gets the generic picture", IpodPictureShape.Generic, page.PictureShape);
 
         access.ChangeLook = null;
         await TestPage.LoadAsync(page);
         await page.WhenIdleAsync();
         t.True("page: an iPod classic may sync", page.CanSync && page.SyncOffReason is null && page.Notices.Count == 0
             && page.ModelLine.StartsWith("iPod classic"), page.SyncOffReason);
+        t.Equal("page: an iPod classic gets the classic picture", IpodPictureShape.Classic, page.PictureShape);
     }
 
     /// <summary>A record that is busy at first never gets its saved choices overwritten, and isn't shown as a new iPod.</summary>

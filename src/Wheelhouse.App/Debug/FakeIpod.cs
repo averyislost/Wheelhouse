@@ -28,9 +28,17 @@ public static class FakeIpod
     public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-unsupported", "music"];
 
     /// <summary>The model the practice iPod pretends to be (from a model number only; no serial number involved):
-    /// an iPod nano (4th generation) in "ipod-unsupported", else an iPod classic 160 GB (7th generation).</summary>
-    public static IpodModelResult ModelFor(string? mode) =>
-        IpodIdentifier.Identify(new IpodEvidence(mode == "ipod-unsupported" ? "MB903" : "MC297", null, null));
+    /// WHEELHOUSE_DEBUG_IPOD_MODEL (e.g. "MA107") when it names a model in the catalog, else an iPod nano (4th
+    /// generation) in "ipod-unsupported" and an iPod classic 160 GB (7th generation) in the other modes.</summary>
+    public static IpodModelResult ModelFor(string? mode) => ModelFor(mode, Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_IPOD_MODEL"));
+
+    internal static IpodModelResult ModelFor(string? mode, string? modelNumber)
+    {
+        var chosen = modelNumber?.Trim();
+        if (string.IsNullOrEmpty(chosen) || IpodModelCatalog.ByModelNumber(chosen) is null)
+            chosen = mode == "ipod-unsupported" ? "MB903" : "MC297";
+        return IpodIdentifier.Identify(new IpodEvidence(chosen, null, null));
+    }
 
     /// <summary>The practice mode named by a WHEELHOUSE_DEBUG_OPEN value (exact, ignoring case and spaces), else null.</summary>
     public static string? ModeFor(string? value) =>

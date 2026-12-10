@@ -8,6 +8,10 @@
     <!-- The iPod's page (layout only): IpodPageViewModel holds all the logic. Shown in the main content area in place
          of the song list while an iPod is selected in DEVICES. -->
     <UserControl.Resources>
+      <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="/Wheelhouse;component/Controls/IpodPicture.xaml" />
+        </ResourceDictionary.MergedDictionaries>
         <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
         <conv:NotEmptyToVisibilityConverter x:Key="NotEmptyToVis" />
         <conv:ShareToStarConverter x:Key="ShareToStar" />
@@ -80,6 +84,7 @@
                 </Grid>
             </CheckBox>
         </DataTemplate>
+      </ResourceDictionary>
     </UserControl.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -98,14 +103,9 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- iPod drawing: body, screen and click wheel -->
+                <!-- iPod picture for this model (Controls/IpodPicture.xaml). -->
                 <!-- Row 0 only: spanning the empty second row would give that row height (a gap) in the wide layout. -->
-                <Canvas Width="64" Height="104" VerticalAlignment="Top">
-                    <Rectangle Width="64" Height="104" RadiusX="10" RadiusY="10" Fill="{DynamicResource IpodBody}" Stroke="{DynamicResource IpodBodyEdge}" StrokeThickness="1.2" />
-                    <Rectangle Canvas.Left="8" Canvas.Top="8" Width="48" Height="38" RadiusX="3" RadiusY="3" Fill="{DynamicResource IpodScreen}" Stroke="{DynamicResource IpodBodyEdge}" StrokeThickness="0.8" />
-                    <Ellipse Canvas.Left="12" Canvas.Top="54" Width="40" Height="40" Fill="{DynamicResource IpodWheel}" Stroke="{DynamicResource IpodBodyEdge}" StrokeThickness="1" />
-                    <Ellipse Canvas.Left="25" Canvas.Top="67" Width="14" Height="14" Fill="{DynamicResource IpodWheelCenter}" Stroke="{DynamicResource IpodBodyEdge}" StrokeThickness="0.8" />
-                </Canvas>
+                <ContentControl Style="{StaticResource IpodPictureStyle}" Content="{Binding PictureShape}" VerticalAlignment="Top" />
 
                 <StackPanel Grid.Column="1" Margin="20,2,16,0" VerticalAlignment="Top">
                     <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />

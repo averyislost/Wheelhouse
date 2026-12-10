@@ -56,9 +56,10 @@ public partial class App : Application
 #if DEBUG
         // Debug builds only: WHEELHOUSE_DEBUG_OPEN=ipod|ipod-review|ipod-sync|ipod-selected|ipod-unsupported|music shows a
         // practice iPod instead of real ones (screenshots; "music" stays on the Music view; "ipod-unsupported" shows it as
-        // an iPod nano (4th generation), so Sync is off with its reason), and WHEELHOUSE_DEBUG_THEME=Dark|Light picks the theme for this run. Either way the
-        // settings are read from the usual place but saved only to a temp folder (removed on exit), so settings.json is
-        // never touched.
+        // an iPod nano (4th generation), so Sync is off with its reason), and WHEELHOUSE_DEBUG_THEME=Dark|Light picks the theme for this run.
+        // Either way the settings are read from the usual place but saved only to a temp folder (removed on exit), so
+        // settings.json is never touched. WHEELHOUSE_DEBUG_IPOD_MODEL=<model number> (e.g. MA107) makes the practice iPod
+        // that model, to see its picture.
         PracticeOpen = Practice.FakeIpod.ModeFor(Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_OPEN"));
         var themeOverride = Enum.TryParse<AppTheme>(Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_THEME"), ignoreCase: true, out var debugTheme)
                             && Enum.IsDefined(debugTheme);

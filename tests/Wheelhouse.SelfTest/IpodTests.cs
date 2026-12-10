@@ -141,6 +141,7 @@ public static class IpodTests
         ToolbarLayoutTests.Run(t);
         IpodModelTests.Run(t);
         IpodDescriptionTests.Run(t);
+        IpodPictureTests.Run(t);
         IpodWatcherTests.RunAsync(t).GetAwaiter().GetResult();
     }
 

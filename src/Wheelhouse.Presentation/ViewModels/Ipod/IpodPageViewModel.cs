@@ -228,6 +228,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
 
         Name = look.Name;
         ModelLine = look.Model?.DisplayName ?? "";
+        PictureShape = IpodPicture.ShapeFor(look.Model);
         DetailLine = IpodPageText.DetailLine(look.Snapshot.CapacityBytes, look.Format);
         // A record that couldn't be opened says nothing about past syncs: don't call the iPod new.
         SyncedTag = RecordBusy ? IpodPageText.RecordBusyTag : IpodPageText.SyncedTag(_record?.LastSyncedUtc, Options.Zone, CultureInfo.CurrentCulture);
@@ -286,6 +287,10 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
     private string _modelLine = "";
     /// <summary>Which iPod model this is ("iPod classic 160 GB (7th generation), Black"), or "" when not recognised.</summary>
     public string ModelLine { get => _modelLine; private set => Set(ref _modelLine, value); }
+
+    private IpodPictureShape _pictureShape = IpodPictureShape.Generic;
+    /// <summary>Which outline picture the header draws (<see cref="IpodPicture.ShapeFor"/>).</summary>
+    public IpodPictureShape PictureShape { get => _pictureShape; private set => Set(ref _pictureShape, value); }
 
     private string _detailLine = "";
     public string DetailLine { get => _detailLine; private set => Set(ref _detailLine, value); }
