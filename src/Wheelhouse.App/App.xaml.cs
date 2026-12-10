@@ -21,6 +21,7 @@ public partial class App : Application
     private NAudioPlayer? _player;
     private MainViewModel? _viewModel;
     private IpodWatcher? _ipodWatcher;
+    private ShellFileRecycler? _recycler;
 
     public static bool IsDark { get; private set; }
 
@@ -52,8 +53,8 @@ public partial class App : Application
         var libraryFolder = DataFolder;
         var artworkFolder = Path.Combine(DataFolder, "ArtworkCache");
 #if DEBUG
-        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=ipod|ipod-review|ipod-sync|ipod-selected shows a practice iPod instead
-        // of real ones (screenshots), and WHEELHOUSE_DEBUG_THEME=Dark|Light picks the theme for this run. Either way the
+        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=ipod|ipod-review|ipod-sync|ipod-selected|music shows a practice iPod
+        // instead of real ones (screenshots; "music" stays on the Music view), and WHEELHOUSE_DEBUG_THEME=Dark|Light picks the theme for this run. Either way the
         // settings are read from the usual place but saved only to a temp folder (removed on exit), so settings.json is
         // never touched.
         PracticeOpen = Practice.FakeIpod.ModeFor(Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_OPEN"));
@@ -95,7 +96,9 @@ public partial class App : Application
         }
 
         var scanner = new LibraryScanner(_library);
-        var editor = new TagEditor(_library);
+        // The practice modes edit only their temp copy of the library: ratings, Get Info and Undo never write to the
+        // real music files there. (Remove from Library's Recycle Bin is off there too: Recycler stays null below.)
+        var editor = IsPracticeMode ? TagEditor.LibraryOnly(_library) : new TagEditor(_library);
         _player = new NAudioPlayer();
         var ui = new WpfUiServices(Dispatcher);
         _viewModel = new MainViewModel(_library, scanner, editor, _player, ui, settings, settingsStore);
@@ -112,6 +115,8 @@ public partial class App : Application
             var runner = new IpodSyncRunner(_library, records, editor, guid);              // backups: the usual %LOCALAPPDATA% place
             var access = new IpodAccess(records, runner, guid, DriveEject.Eject);
             _viewModel.IpodLinkedSongs = records.LinkedLibraryIds;   // read-only: warns before songs leave the library
+            _recycler = new ShellFileRecycler();   // Recycle Bin only; not offered in the practice mode
+            _viewModel.Recycler = _recycler;
             DriveEject.ProtectedPaths = () => [DataFolder, .. library.WatchFolders];
             var watcher = new IpodWatcher();
             _ipodWatcher = watcher;
@@ -130,6 +135,7 @@ public partial class App : Application
         var window = new MainWindow(_viewModel);
         MainWindow = window;
         window.Show();
+        if (_recycler is not null) _recycler.Owner = new System.Windows.Interop.WindowInteropHelper(window).Handle;
 
         if (_library.RecoveredFrom is { } recovered)
         {
@@ -143,8 +149,8 @@ public partial class App : Application
             _ = _viewModel.ScanAsync(_library.WatchFolders, "Checking your music folders");
     }
 
-    /// <summary>Debug builds: the WHEELHOUSE_DEBUG_OPEN practice-iPod mode ("ipod", "ipod-review", "ipod-sync",
-    /// "ipod-selected"), else null. Always null in Release.</summary>
+    /// <summary>Debug builds: the WHEELHOUSE_DEBUG_OPEN practice mode ("ipod", "ipod-review", "ipod-sync",
+    /// "ipod-selected", "music"), else null. Always null in Release.</summary>
     public static string? PracticeOpen { get; private set; }
 
     /// <summary>Debug builds with WHEELHOUSE_DEBUG_OPEN=ipod…: the page shows a practice iPod made in %TEMP%.</summary>

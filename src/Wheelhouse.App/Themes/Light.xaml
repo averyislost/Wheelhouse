@@ -41,6 +41,12 @@
     <SolidColorBrush x:Key="MenuBackground" Color="#FFFFFF" />
     <SolidColorBrush x:Key="NowPlayingBrush" Color="#2563C9" />
     <SolidColorBrush x:Key="WarningText" Color="#8A4B0A" />
+    <!-- Menu bar (File, Edit, View…) and the dividers that resize the sidebar, Up Next, Cover Flow and the browser -->
+    <SolidColorBrush x:Key="MenuBarBackground" Color="#F7F8FA" />
+    <SolidColorBrush x:Key="MenuBarHover" Color="#E3E8EF" />
+    <SolidColorBrush x:Key="MenuBarPressed" Color="#D3DCE8" />
+    <SolidColorBrush x:Key="SplitterLine" Color="#D9DEE5" />
+    <SolidColorBrush x:Key="SplitterLineHover" Color="#8FAEDF" />
     <!-- iPod page: capacity bar, notices, result, tags and the iPod drawing -->
     <SolidColorBrush x:Key="CapacityMusic" Color="#2563C9" />
     <SolidColorBrush x:Key="CapacityOther" Color="#D9922E" />

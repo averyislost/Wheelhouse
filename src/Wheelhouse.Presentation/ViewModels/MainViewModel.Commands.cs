@@ -69,6 +69,26 @@ public sealed partial class MainViewModel
 
     public event EventHandler<AppTheme>? ThemeChanged;
 
+    // ================= What the menu bar can do right now =================
+
+    /// <summary>Play/Pause would do something: a song is loaded, or there is one to start (the selection, the list,
+    /// Cover Flow's centre album). Mirrors <see cref="PlayPause"/>.</summary>
+    public bool CanPlayPause =>
+        HasNowPlaying || _queue.Current != 0 || HasSelection || _tracks.Count > 0 || (ShowCoverFlow && CenterAlbum is not null);
+
+    /// <summary>Show in File Explorer has a song to show: the selected one, else the one playing.</summary>
+    public bool CanShowInExplorer => HasSelection || HasNowPlaying;
+
+    /// <summary>Keeps <see cref="CanPlayPause"/> and <see cref="CanShowInExplorer"/> up to date (called once, from the constructor).</summary>
+    private void TrackMenuState() => PropertyChanged += (_, e) =>
+    {
+        if (e.PropertyName is nameof(HasNowPlaying) or nameof(HasSelection) or nameof(IsListEmpty) or nameof(CenterAlbum) or nameof(ShowCoverFlow))
+        {
+            OnPropertyChanged(nameof(CanPlayPause));
+            OnPropertyChanged(nameof(CanShowInExplorer));
+        }
+    };
+
     // ================= Commands =================
 
     public RelayCommand PlayPauseCommand { get; private set; } = null!;
@@ -189,6 +209,7 @@ public sealed partial class MainViewModel
             NowPlayingFocusRequested?.Invoke(this, _nowPlaying.Id);
         });
         CreateLibraryCommands();
+        TrackMenuState();
     }
 
     /// <summary>Asks the view to scroll the list to a song.</summary>

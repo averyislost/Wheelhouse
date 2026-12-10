@@ -20,9 +20,10 @@ public static class FakeIpod
     public const string Guid = "0123456789abcdef";
     public const string Label = "Practice iPod";
 
-    /// <summary>The WHEELHOUSE_DEBUG_OPEN values that open the practice iPod (App and MainWindow both match through
-    /// <see cref="ModeFor"/>).</summary>
-    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected"];
+    /// <summary>The WHEELHOUSE_DEBUG_OPEN values that run the practice mode (App and MainWindow both match through
+    /// <see cref="ModeFor"/>). "music" runs it the same way (temp library copy and settings, no scan, no real iPod
+    /// watcher, the practice iPod under DEVICES) but stays on the Music view, for screenshots of the main window.</summary>
+    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "music"];
 
     /// <summary>The practice mode named by a WHEELHOUSE_DEBUG_OPEN value (exact, ignoring case and spaces), else null.</summary>
     public static string? ModeFor(string? value) =>

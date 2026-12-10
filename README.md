@@ -39,7 +39,9 @@ back to Claude and it will fix the problem. To update to a newer version later, 
 - **Built for big libraries**: the song list only draws the rows on screen, search runs in the background,
   and the library file is written safely with automatic backups. In testing, a 60,000-song library searched
   in under 10 ms, sorted in about 0.3 s and loaded in under a second.
-- Light and dark mode (in the **⋯** menu), plus keyboard shortcuts (**⋯ → Keyboard Shortcuts**).
+- Light and dark mode (**View → Dark Mode**), plus keyboard shortcuts (**Help → Keyboard Shortcuts**).
+- A menu bar (File, Edit, View, Controls, Help), and the sidebar, Up Next, Cover Flow and the browser can be resized by
+  dragging their dividers (double-click one to put it back).
 
 ## Where your data lives
 

@@ -41,6 +41,13 @@ public sealed class AppSettings
     public double WindowHeight { get; set; } = 840;
     public bool WindowMaximized { get; set; }
 
+    // Sizes the person dragged the areas around the song list to (see PaneLayout). Null = the usual size; older
+    // settings files don't have them.
+    public double? SidebarWidth { get; set; }
+    public double? UpNextWidth { get; set; }
+    public double? CoverFlowHeight { get; set; }
+    public double? BrowserHeight { get; set; }
+
     // Playback (see PlaybackSettingsViewModel)
     /// <summary>Output device id; null = the Windows default device.</summary>
     public string? OutputDeviceId { get; set; }
@@ -81,7 +88,11 @@ public sealed class SettingsStore
         try
         {
             if (File.Exists(_path))
-                return JsonSerializer.Deserialize(File.ReadAllText(_path), SettingsJsonContext.Default.AppSettings) ?? new AppSettings();
+            {
+                var settings = JsonSerializer.Deserialize(File.ReadAllText(_path), SettingsJsonContext.Default.AppSettings) ?? new AppSettings();
+                PaneLayout.Normalize(settings);   // remembered area sizes back within their limits
+                return settings;
+            }
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {

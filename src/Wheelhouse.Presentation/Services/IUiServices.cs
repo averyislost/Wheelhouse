@@ -2,6 +2,9 @@ using Wheelhouse.Presentation.ViewModels;
 
 namespace Wheelhouse.Presentation.Services;
 
+/// <summary>The answer to "Remove from Library": nothing, the library only, or the library plus the files to the Recycle Bin.</summary>
+public enum RemoveChoice { Cancel, LibraryOnly, RecycleBin }
+
 /// <summary>Things only the window layer can do. The WPF app implements this.</summary>
 public interface IUiServices
 {
@@ -26,6 +29,15 @@ public interface IUiServices
     string? Prompt(string title, string message, string initialText);
 
     bool Confirm(string title, string message);
+
+    /// <summary>
+    /// Asks how to remove songs: [Move to Recycle Bin] (default), [Remove from Library Only] or [Cancel].
+    /// Esc or closing the window = Cancel. <paramref name="cancelIsDefault"/> (big removals): Enter means Cancel.
+    /// </summary>
+    RemoveChoice AskRemoveFromLibrary(string title, string message, bool cancelIsDefault);
+
+    /// <summary>Shows a message with a list one click away (e.g. files that couldn't be moved), and an OK button.</summary>
+    void ShowMessageWithList(string title, string message, string listHeader, IReadOnlyList<string> items);
 
     void ShowError(string title, string message);
 

@@ -134,6 +134,11 @@ public static class IpodTests
         IpodReviewTests.RunAsync(t, dir).GetAwaiter().GetResult();
         MainViewModelDeviceTests.RunAsync(t, dir).GetAwaiter().GetResult();
         LibraryRemovalTests.Run(t);
+        RecycleBinTests.Run(t);
+        PaneLayoutTests.Run(t);   // not iPod, but part of the everyday `-- --ipod` run
+        PracticeModeTests.Run(t);
+        MenuStateTests.Run(t);
+        ToolbarLayoutTests.Run(t);
         IpodWatcherTests.RunAsync(t).GetAwaiter().GetResult();
     }
 

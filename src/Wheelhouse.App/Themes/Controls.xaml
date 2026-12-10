@@ -17,6 +17,9 @@
     <Geometry x:Key="IconShuffle">M3,6 H7 L17,18 H21 M3,18 H7 L10,14.4 M14,9.6 L17,6 H21 M18,3 L21,6 L18,9 M18,15 L21,18 L18,21</Geometry>
     <Geometry x:Key="IconRepeat">M4,12 V9 A3,3 0 0 1 7,6 H20 M17,3 L20,6 L17,9 M20,12 V15 A3,3 0 0 1 17,18 H4 M7,21 L4,18 L7,15</Geometry>
     <Geometry x:Key="IconUpNext">M4,6 H15 M4,12 H15 M4,18 H11 M18,14 V21 M15,18 H21</Geometry>
+    <!-- Cover Flow: one cover facing you with a tilted one on each side. Browser: three columns. -->
+    <Geometry x:Key="IconCoverFlow">M8.5,5 H15.5 V19 H8.5 Z M2.5,7.5 L6,6.5 V17.5 L2.5,16.5 Z M21.5,7.5 L18,6.5 V17.5 L21.5,16.5 Z</Geometry>
+    <Geometry x:Key="IconBrowser">M3,5 H21 V19 H3 Z M9,5 V19 M15,5 V19</Geometry>
     <Geometry x:Key="IconMusic">M9,18 V5 L20,3 V16 M9,18 A3,3 0 1 1 3,18 A3,3 0 1 1 9,18 Z M20,16 A3,3 0 1 1 14,16 A3,3 0 1 1 20,16 Z</Geometry>
     <Geometry x:Key="IconPlaylist">M4,6 H16 M4,12 H16 M4,18 H11 M18,16 V20 M16,20 A2,2 0 1 0 20,20 A2,2 0 1 0 16,20</Geometry>
     <Geometry x:Key="IconSmart">M12,3 L13.8,7.6 L18.5,9 L13.8,10.4 L12,15 L10.2,10.4 L5.5,9 L10.2,7.6 Z M18,15 L18.8,17 L20.8,17.8 L18.8,18.6 L18,20.6 L17.2,18.6 L15.2,17.8 L17.2,17 Z</Geometry>
@@ -308,6 +311,21 @@
         </Setter>
     </Style>
 
+    <!-- Smaller versions for the top bar's secondary buttons (shuffle, repeat, view switches, Up Next), so the
+         playback buttons and Now Playing stand out. -->
+    <Style x:Key="ToolButtonCompact" TargetType="Button" BasedOn="{StaticResource ToolButton}">
+        <Setter Property="Height" Value="26" />
+        <Setter Property="MinWidth" Value="28" />
+        <Setter Property="Padding" Value="7,0" />
+        <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style x:Key="ToolToggleCompact" TargetType="ToggleButton" BasedOn="{StaticResource ToolToggle}">
+        <Setter Property="Height" Value="26" />
+        <Setter Property="MinWidth" Value="28" />
+        <Setter Property="Padding" Value="7,0" />
+        <Setter Property="FontSize" Value="11" />
+    </Style>
+
     <!-- Flat link-style button (Clear, + New Playlist) -->
     <Style x:Key="LinkButton" TargetType="Button">
         <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
@@ -591,6 +609,8 @@
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
         <Setter Property="TextOptions.TextRenderingMode" Value="Grayscale" />
+        <!-- Right-click menus open at the pointer, to the right and down (a menu asked for under a button opens under it). -->
+        <Setter Property="c:PopupPlacement.Spot" Value="AtMouse" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
@@ -616,6 +636,45 @@
         </Setter>
     </Style>
 
+    <!-- A title on the menu bar (File, Edit…). Its list uses the same rounded popup and rows as the right-click menus. -->
+    <ControlTemplate x:Key="TopLevelMenuItemTemplate" TargetType="MenuItem">
+        <Border x:Name="Bd" Margin="0,2" Padding="9,3" CornerRadius="4" Background="Transparent" SnapsToDevicePixels="True">
+            <Grid>
+                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" />
+                <!-- c:PopupPlacement: always under the title, left edges lined up (WPF's own placement opens it to the
+                     left on PCs set to right-handed); flips up/left only when there's no room on the screen. -->
+                <Popup x:Name="PART_Popup" PlacementTarget="{Binding ElementName=Bd}" c:PopupPlacement.Spot="Below" c:PopupPlacement.Gap="1"
+                       AllowsTransparency="True" Focusable="False" PopupAnimation="Fade"
+                       IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                    <Border Margin="0,0,10,10" Padding="0,5" CornerRadius="8" MinWidth="230"
+                            Background="{DynamicResource MenuBackground}" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
+                            TextElement.Foreground="{DynamicResource TextBrush}"
+                            TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.22" Color="Black" />
+                        </Border.Effect>
+                        <!-- Scrolls on a short screen instead of running off it. -->
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="560">
+                            <ItemsPresenter Grid.IsSharedSizeScope="True" KeyboardNavigation.DirectionalNavigation="Cycle"
+                                            KeyboardNavigation.TabNavigation="Cycle" />
+                        </ScrollViewer>
+                    </Border>
+                </Popup>
+            </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MenuBarHover}" />
+            </Trigger>
+            <Trigger Property="IsSubmenuOpen" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MenuBarPressed}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.45" />
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
     <Style TargetType="MenuItem">
         <Setter Property="OverridesDefaultStyle" Value="True" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
@@ -637,7 +696,8 @@
                                        Foreground="{DynamicResource TextSubtle}" VerticalAlignment="Center" />
                             <TextBlock x:Name="Arrow" Grid.Column="3" Text="&#xE76C;" FontFamily="{StaticResource IconFont}" FontSize="9"
                                        Foreground="{DynamicResource TextSubtle}" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed" />
-                            <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="6" VerticalOffset="-7" AllowsTransparency="True"
+                            <!-- Submenus (Rating ▸) open to the right, first rows lined up; to the left only at the screen edge. -->
+                            <Popup x:Name="PART_Popup" c:PopupPlacement.Spot="Beside" c:PopupPlacement.Gap="6" c:PopupPlacement.Lift="7" AllowsTransparency="True"
                                    Focusable="False" PopupAnimation="Fade"
                                    IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
                                 <Border Margin="0,0,10,10" Padding="0,5" CornerRadius="8" MinWidth="160"
@@ -665,6 +725,103 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <!-- File, Edit, View… along the menu bar: a flat title that opens its list below it. -->
+            <Trigger Property="Role" Value="TopLevelHeader">
+                <Setter Property="Template" Value="{StaticResource TopLevelMenuItemTemplate}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- The menu bar along the top of the main window. -->
+    <Style TargetType="Menu">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource MenuBarBackground}" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+        <Setter Property="TextOptions.TextRenderingMode" Value="Grayscale" />
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Menu">
+                    <Border Background="{TemplateBinding Background}" Padding="6,1">
+                        <ItemsPresenter />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- The dividers beside the sidebar and Up Next (drag sideways) and under Cover Flow / the browser (drag up and down):
+         a 1px line with a wider invisible grip. MainWindow does the resizing (sizes and limits come from PaneLayout). -->
+    <Style x:Key="PaneSplitterBase" TargetType="Thumb">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <!-- Mouse only: never takes keyboard focus, so a click leaves no dashed focus box behind. -->
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Panel.ZIndex" Value="10" />
+    </Style>
+
+    <Style x:Key="PaneSplitterVertical" TargetType="Thumb" BasedOn="{StaticResource PaneSplitterBase}">
+        <!-- Where the 1px line sits in the 6px grip: set HorizontalContentAlignment + Padding on each divider so the line
+             is the panel's edge pixel and the grip lies mostly on the panel, not over the song list. -->
+        <Setter Property="Width" Value="6" />
+        <Setter Property="Cursor" Value="SizeWE" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Line" Width="1" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" Margin="{TemplateBinding Padding}"
+                                Background="{DynamicResource SplitterLine}" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource SplitterLineHover}" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource SplitterLineHover}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="PaneSplitterHorizontal" TargetType="Thumb" BasedOn="{StaticResource PaneSplitterBase}">
+        <!-- 6px grip with its line 1px from the bottom: with Margin="0,0,0,-1" the line is the panel's bottom pixel. -->
+        <Setter Property="Height" Value="6" />
+        <Setter Property="Cursor" Value="SizeNS" />
+        <Setter Property="VerticalContentAlignment" Value="Bottom" />
+        <Setter Property="Padding" Value="0,0,0,1" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Line" Height="1" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Margin="{TemplateBinding Padding}"
+                                Background="{DynamicResource SplitterLine}" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource SplitterLineHover}" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource SplitterLineHover}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -742,7 +899,7 @@
                         <ContentPresenter Margin="11,0,32,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                           Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                           ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" />
-                        <Popup x:Name="PART_Popup" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True" Focusable="False"
+                        <Popup x:Name="PART_Popup" c:PopupPlacement.Spot="Below" c:PopupPlacement.Gap="4" AllowsTransparency="True" Focusable="False"
                                PopupAnimation="Fade" IsOpen="{TemplateBinding IsDropDownOpen}">
                             <Border Margin="0,0,10,10" Padding="0,4" CornerRadius="8" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
                                     Background="{DynamicResource MenuBackground}" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1">

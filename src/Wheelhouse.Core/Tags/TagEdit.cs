@@ -87,6 +87,12 @@ public sealed class TagEditor
         _writeRating = writeRating ?? (writeFile is null ? TagWriter.WriteRating : writeFile);
     }
 
+    /// <summary>
+    /// An editor that changes only the library, never the music files (tags and ratings stay as they are on disk).
+    /// For the Debug practice modes, which work on a temp copy of the library and must not touch real songs.
+    /// </summary>
+    public static TagEditor LibraryOnly(MusicLibrary library) => new(library, static _ => { }, static _ => { });
+
     public bool CanUndo
     {
         get { lock (_lock) return _undo.Count > 0; }

@@ -4,7 +4,8 @@
         xmlns:c="clr-namespace:Wheelhouse.App.Controls"
         xmlns:conv="clr-namespace:Wheelhouse.App.Converters"
         xmlns:v="clr-namespace:Wheelhouse.App.Views"
-        Title="Wheelhouse" Width="1360" Height="840" MinWidth="980" MinHeight="600"
+        xmlns:svc="clr-namespace:Wheelhouse.Presentation.Services;assembly=Wheelhouse.Presentation"
+        Title="Wheelhouse" Width="1360" Height="840" MinWidth="1000" MinHeight="600"
         Background="{DynamicResource WindowBackground}"
         Foreground="{DynamicResource TextBrush}"
         FontFamily="{StaticResource UiFont}" FontSize="13"
@@ -20,13 +21,83 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- ================= Menu bar =================
+             The shortcuts shown here are handled in OnWindowPreviewKeyDown (and Enter / Delete in OnSongGridKeyDown). -->
+        <Menu x:Name="MainMenu">
+            <MenuItem Header="_File">
+                <MenuItem Header="New _Playlist" Command="{Binding NewPlaylistCommand}" InputGestureText="Ctrl+N" />
+                <MenuItem Header="New Playlist from _Selection" Command="{Binding NewPlaylistFromSelectionCommand}" InputGestureText="Ctrl+Shift+N"
+                          IsEnabled="{Binding HasSelection}" />
+                <MenuItem Header="New S_mart Playlist…" Command="{Binding NewSmartPlaylistCommand}" InputGestureText="Ctrl+Alt+N" />
+                <Separator />
+                <MenuItem Header="_Add Folder to Library…" Command="{Binding AddMusicFolderCommand}" InputGestureText="Ctrl+O" />
+                <MenuItem Header="Music _Folders…" Command="{Binding MusicFoldersCommand}" />
+                <MenuItem Header="_Check Music Folders for Changes" Command="{Binding RescanCommand}" InputGestureText="F5" />
+                <Separator />
+                <MenuItem Header="Show in File _Explorer" Command="{Binding ShowInExplorerCommand}" IsEnabled="{Binding CanShowInExplorer}" />
+                <Separator />
+                <MenuItem Header="E_xit" Click="OnExitClick" InputGestureText="Alt+F4" />
+            </MenuItem>
+            <MenuItem Header="_Edit">
+                <MenuItem Header="{Binding UndoLabel}" Command="{Binding UndoCommand}" InputGestureText="Ctrl+Z" />
+                <Separator />
+                <MenuItem Header="Select _All" Click="OnSelectAllClick" InputGestureText="Ctrl+A" IsEnabled="{Binding ShowSongList}" />
+                <Separator />
+                <MenuItem Header="Get _Info" Command="{Binding GetInfoCommand}" InputGestureText="Ctrl+I" />
+                <MenuItem Header="_Rating" IsEnabled="{Binding HasSelection}">
+                    <MenuItem Header="★★★★★" Command="{Binding SetRatingCommand}" CommandParameter="5" InputGestureText="Ctrl+5" />
+                    <MenuItem Header="★★★★☆" Command="{Binding SetRatingCommand}" CommandParameter="4" InputGestureText="Ctrl+4" />
+                    <MenuItem Header="★★★☆☆" Command="{Binding SetRatingCommand}" CommandParameter="3" InputGestureText="Ctrl+3" />
+                    <MenuItem Header="★★☆☆☆" Command="{Binding SetRatingCommand}" CommandParameter="2" />
+                    <MenuItem Header="★☆☆☆☆" Command="{Binding SetRatingCommand}" CommandParameter="1" />
+                    <MenuItem Header="None" Command="{Binding SetRatingCommand}" CommandParameter="0" InputGestureText="Ctrl+0" />
+                </MenuItem>
+                <MenuItem Header="Remove from _Library…" Command="{Binding RemoveFromLibraryCommand}" IsEnabled="{Binding ShowSongList}" />
+                <Separator />
+                <MenuItem Header="Playback _Settings…" Command="{Binding PlaybackSettingsCommand}" InputGestureText="Ctrl+," />
+            </MenuItem>
+            <MenuItem Header="_View">
+                <MenuItem Header="_Cover Flow" Command="{Binding ShowCoverFlowCommand}" IsChecked="{Binding ShowCoverFlow, Mode=OneWay}" InputGestureText="Ctrl+1" />
+                <MenuItem Header="Column _Browser" Command="{Binding ShowBrowserCommand}" IsChecked="{Binding ShowBrowser, Mode=OneWay}" InputGestureText="Ctrl+2" />
+                <Separator />
+                <MenuItem Header="_Up Next" Command="{Binding ToggleUpNextCommand}" IsChecked="{Binding ShowUpNext, Mode=OneWay}" InputGestureText="Ctrl+U" />
+                <MenuItem Header="_Visualizer in Now Playing" Command="{Binding ToggleVisualizerCommand}" IsChecked="{Binding ShowVisualizer, Mode=OneWay}" />
+                <MenuItem Header="Show Current _Song" Command="{Binding FocusNowPlayingCommand}" InputGestureText="Ctrl+L" IsEnabled="{Binding HasNowPlaying}" />
+                <Separator />
+                <MenuItem Header="_Dark Mode" Command="{Binding ToggleThemeCommand}" IsChecked="{Binding IsDarkTheme, Mode=OneWay}" />
+            </MenuItem>
+            <MenuItem Header="_Controls">
+                <MenuItem Header="{Binding PlayPauseLabel}" Command="{Binding PlayPauseCommand}" InputGestureText="Space" IsEnabled="{Binding CanPlayPause}" />
+                <MenuItem Header="_Stop" Click="OnStopClick" IsEnabled="{Binding HasNowPlaying}" />
+                <MenuItem Header="_Next Song" Command="{Binding NextCommand}" InputGestureText="Ctrl+Right" IsEnabled="{Binding HasNowPlaying}" />
+                <MenuItem Header="_Previous Song" Command="{Binding PreviousCommand}" InputGestureText="Ctrl+Left" IsEnabled="{Binding HasNowPlaying}" />
+                <Separator />
+                <MenuItem Header="Play Ne_xt" Command="{Binding PlayNextCommand}" IsEnabled="{Binding HasSelection}" />
+                <MenuItem Header="_Add to Up Next" Command="{Binding AddToUpNextCommand}" IsEnabled="{Binding HasSelection}" />
+                <MenuItem Header="C_lear Up Next" Command="{Binding ClearUpNextCommand}" IsEnabled="{Binding HasUpNext}" />
+                <Separator />
+                <MenuItem Header="S_huffle" Command="{Binding ToggleShuffleCommand}" IsChecked="{Binding Shuffle, Mode=OneWay}" />
+                <!-- "Repeat off" → "Repeat all" → "Repeat one", like the toolbar button -->
+                <MenuItem Header="{Binding RepeatLabel}" Command="{Binding CycleRepeatCommand}" IsChecked="{Binding IsRepeatOn, Mode=OneWay}" />
+                <Separator />
+                <MenuItem Header="Volume _Up" Click="OnVolumeUpClick" InputGestureText="Ctrl+Up" />
+                <MenuItem Header="Volume _Down" Click="OnVolumeDownClick" InputGestureText="Ctrl+Down" />
+            </MenuItem>
+            <MenuItem Header="_Help">
+                <MenuItem Header="_Keyboard Shortcuts…" Click="OnShortcutsClick" />
+                <Separator />
+                <MenuItem Header="_About Wheelhouse" Click="OnAboutClick" />
+            </MenuItem>
+        </Menu>
+
         <!-- ================= Toolbar ================= -->
-        <Border Background="{DynamicResource ToolbarBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,10">
-            <Grid>
+        <Border Grid.Row="1" Background="{DynamicResource ToolbarBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+            <Grid x:Name="ToolbarGrid" SizeChanged="OnToolbarSizeChanged">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -34,7 +105,7 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Playback controls -->
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel x:Name="LeftControls" Orientation="Horizontal" VerticalAlignment="Center" SizeChanged="OnToolbarSizeChanged">
                     <Button Style="{StaticResource RaisedRoundButton}" Command="{Binding PreviousCommand}" ToolTip="Previous (Ctrl+Left)">
                         <Path Data="{StaticResource IconPrevious}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="12" Height="12" Stretch="Uniform" />
                     </Button>
@@ -50,23 +121,23 @@
                         <Path Data="{StaticResource IconNext}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="12" Height="12" Stretch="Uniform" />
                     </Button>
 
-                    <ToggleButton Style="{StaticResource ToolToggle}" IsChecked="{Binding Shuffle}" ToolTip="Shuffle" Margin="14,0,0,0">
-                        <Path Data="{StaticResource IconShuffle}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="2" Width="15" Height="15" Stretch="Uniform" />
+                    <ToggleButton Style="{StaticResource ToolToggleCompact}" IsChecked="{Binding Shuffle}" ToolTip="Shuffle" Margin="14,0,0,0">
+                        <Path Data="{StaticResource IconShuffle}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.8" Width="13" Height="13" Stretch="Uniform" />
                     </ToggleButton>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding CycleRepeatCommand}" Tag="{Binding IsRepeatOn}" ToolTip="{Binding RepeatLabel}" Margin="6,0,0,0">
+                    <Button Style="{StaticResource ToolButtonCompact}" Command="{Binding CycleRepeatCommand}" Tag="{Binding IsRepeatOn}" ToolTip="{Binding RepeatLabel}" Margin="5,0,0,0">
                         <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource IconRepeat}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="2" Width="15" Height="15" Stretch="Uniform" />
+                            <Path Data="{StaticResource IconRepeat}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="13" Height="13" Stretch="Uniform" />
                             <TextBlock Text="1" FontSize="10" FontWeight="Bold" Margin="2,0,0,0" VerticalAlignment="Center"
                                        Visibility="{Binding IsRepeatOne, Converter={StaticResource BoolToVis}}" />
                         </StackPanel>
                     </Button>
 
                     <TextBlock Text="&#xE767;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="16,0,6,0" ToolTip="Volume (Ctrl+Up / Ctrl+Down)" />
-                    <Slider Style="{StaticResource SlimSlider}" Width="96" Minimum="0" Maximum="1" Value="{Binding Volume}" VerticalAlignment="Center" ToolTip="Volume" />
+                    <Slider x:Name="VolumeSlider" Style="{StaticResource SlimSlider}" Width="96" Minimum="0" Maximum="1" Value="{Binding Volume}" VerticalAlignment="Center" ToolTip="Volume" />
                 </StackPanel>
 
                 <!-- Now Playing display -->
-                <Border Grid.Column="1" MaxWidth="580" MinWidth="340" Margin="20,0" Height="70"
+                <Border x:Name="NowPlayingDisplay" Grid.Column="1" MaxWidth="580" MinWidth="300" Margin="20,0" Height="70"
                         Background="{DynamicResource LcdBackground}" BorderBrush="{DynamicResource LcdBorder}" BorderThickness="1" CornerRadius="8">
                     <Grid>
                         <!-- top inner shadow: the display looks set into the toolbar -->
@@ -129,18 +200,29 @@
                 </Border>
 
                 <!-- View switches, Up Next, menu, search -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Style="{StaticResource ToolButton}" Content="Cover Flow" Command="{Binding ShowCoverFlowCommand}" Tag="{Binding ShowCoverFlow}" ToolTip="Browse albums by cover" />
-                    <Button Style="{StaticResource ToolButton}" Content="Browser" Command="{Binding ShowBrowserCommand}" Tag="{Binding ShowBrowser}" Margin="4,0,0,0" ToolTip="Browse by genre, artist and album" />
-                    <ToggleButton Style="{StaticResource ToolToggle}" IsChecked="{Binding ShowUpNext}" Margin="10,0,0,0" ToolTip="Show or hide Up Next">
+                <!-- In a narrow window the search box shrinks, the names below give way to their icons and the volume
+                     slider shortens, so Now Playing keeps its room (FitToolbar, using ToolbarLayout). -->
+                <StackPanel x:Name="RightControls" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource ToolButtonCompact}" Command="{Binding ShowCoverFlowCommand}" Tag="{Binding ShowCoverFlow}" ToolTip="Cover Flow: browse albums by cover">
+                        <Grid>
+                            <TextBlock x:Name="CoverFlowName" Text="Cover Flow" VerticalAlignment="Center" />
+                            <Path x:Name="CoverFlowIcon" Data="{StaticResource IconCoverFlow}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.6" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform" Visibility="Collapsed" />
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource ToolButtonCompact}" Command="{Binding ShowBrowserCommand}" Tag="{Binding ShowBrowser}" Margin="4,0,0,0" ToolTip="Browser: browse by genre, artist and album">
+                        <Grid>
+                            <TextBlock x:Name="BrowserName" Text="Browser" VerticalAlignment="Center" />
+                            <Path x:Name="BrowserIcon" Data="{StaticResource IconBrowser}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.6" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform" Visibility="Collapsed" />
+                        </Grid>
+                    </Button>
+                    <ToggleButton Style="{StaticResource ToolToggleCompact}" IsChecked="{Binding ShowUpNext}" Margin="8,0,0,0" ToolTip="Show or hide Up Next">
                         <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource IconUpNext}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="2" Width="14" Height="14" Stretch="Uniform" />
-                            <TextBlock Text="Up Next" Margin="6,0,0,0" VerticalAlignment="Center" />
+                            <Path Data="{StaticResource IconUpNext}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.8" Width="12" Height="12" Stretch="Uniform" />
+                            <TextBlock x:Name="UpNextName" Text="Up Next" Margin="5,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
                     </ToggleButton>
-                    <Button x:Name="MenuButton" Style="{StaticResource ToolButton}" Margin="6,0,0,0" Click="OnMenuButtonClick" ToolTip="More">
-                        <TextBlock Text="&#xE712;" FontFamily="{StaticResource IconFont}" FontSize="14" VerticalAlignment="Center" />
-                    </Button>
                     <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}" Width="210" Margin="10,0,0,0" Tag="Search library (Ctrl+F)"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" />
                 </StackPanel>
@@ -148,16 +230,20 @@
         </Border>
 
         <!-- ================= Body ================= -->
-        <Grid Grid.Row="1">
+        <!-- The sidebar, Up Next, Cover Flow and the browser are resized by dragging the dividers at the end of this grid
+             and of MainContent; their sizes are set from code (ApplyPaneSizes, using PaneLayout). -->
+        <Grid x:Name="Body" Grid.Row="2" SizeChanged="OnPaneAreaSizeChanged">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="232" />
+                <ColumnDefinition x:Name="SidebarColumn" Width="232" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- Sidebar -->
-            <Border Background="{DynamicResource SidebarBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <!-- Sidebar (its right-hand line is drawn by the divider) -->
+            <Border Background="{DynamicResource SidebarBackground}">
+                <!-- Not focusable: a click in an empty part of the sidebar (e.g. just beside the divider) would otherwise
+                     focus this scroll area and draw a dashed box around the whole sidebar. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" FocusVisualStyle="{x:Null}">
                     <StackPanel Margin="10,0,10,16">
                         <TextBlock Text="LIBRARY" Style="{StaticResource SectionHeader}" />
                         <ListBox Style="{StaticResource SidebarList}" ItemsSource="{Binding LibrarySources}" SelectedItem="{Binding SelectedSource, Converter={StaticResource SourceForList}, ConverterParameter=Library}">
@@ -189,11 +275,11 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                        <StackPanel Orientation="Horizontal" Margin="12,2,8,0" Opacity="0.85"
-                                    Visibility="{Binding HasDevices, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                        <DockPanel Margin="12,2,8,0" Opacity="0.85"
+                                   Visibility="{Binding HasDevices, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
                             <Path Data="{StaticResource IconDevice}" Stroke="{DynamicResource TextSubtle}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,1,10,0" VerticalAlignment="Top" />
-                            <TextBlock Text="Plug in an iPod to sync it." TextWrapping="Wrap" Width="160" FontSize="12" Foreground="{DynamicResource TextSubtle}" />
-                        </StackPanel>
+                            <TextBlock Text="Plug in an iPod to sync it." TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSubtle}" />
+                        </DockPanel>
 
                         <TextBlock Text="PLAYLISTS" Style="{StaticResource SectionHeader}" />
                         <ListBox x:Name="PlaylistList" Style="{StaticResource SidebarList}" ItemsSource="{Binding Playlists}" SelectedItem="{Binding SelectedSource, Converter={StaticResource SourceForList}, ConverterParameter=Playlists}"
@@ -221,14 +307,14 @@
             </Border>
 
             <!-- Main content -->
-            <Grid Grid.Column="1" Background="{DynamicResource ContentBackground}">
+            <Grid x:Name="MainContent" Grid.Column="1" Background="{DynamicResource ContentBackground}" SizeChanged="OnPaneAreaSizeChanged">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
                 <!-- Cover Flow -->
-                <Border Height="340" Background="{DynamicResource CoverFlowBackground}" Visibility="{Binding ShowCoverFlow, Converter={StaticResource BoolToVis}}">
+                <Border x:Name="CoverFlowPanel" Height="340" Background="{DynamicResource CoverFlowBackground}" Visibility="{Binding ShowCoverFlow, Converter={StaticResource BoolToVis}}">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
@@ -245,7 +331,8 @@
                             <TextBlock Text="{Binding CenterAlbum.Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource CoverFlowText}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="520" />
                             <TextBlock Text="{Binding CenterAlbum.Subtitle}" FontSize="12" Foreground="{DynamicResource CoverFlowSubtext}" HorizontalAlignment="Center" Margin="0,2,0,0" />
                         </StackPanel>
-                        <Grid Grid.Row="2" HorizontalAlignment="Center" Width="520" Margin="0,0,0,12">
+                        <!-- At most 520 wide, centred; narrower with the song area so ‹ › always show. -->
+                        <Grid Grid.Row="2" MaxWidth="520" Margin="16,0,16,12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -263,7 +350,7 @@
                 </Border>
 
                 <!-- Column browser -->
-                <Border Height="176" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ShowBrowser, Converter={StaticResource BoolToVis}}">
+                <Border x:Name="BrowserPanel" Height="176" Visibility="{Binding ShowBrowser, Converter={StaticResource BoolToVis}}">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -381,10 +468,21 @@
                 <!-- The selected iPod's page -->
                 <v:IpodPage Grid.RowSpan="2" DataContext="{Binding CurrentIpodPage}"
                             Visibility="{Binding DataContext.IsIpodSource, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+
+                <!-- Dividers under Cover Flow and the browser: drag up or down. 6px grip: its 1px line is the panel's
+                     bottom pixel, 4px above it are on the panel and only 1px reaches over the column headers. -->
+                <Thumb Style="{StaticResource PaneSplitterHorizontal}" Tag="{x:Static svc:Pane.CoverFlow}" VerticalAlignment="Bottom" Margin="0,0,0,-1"
+                       Focusable="False" FocusVisualStyle="{x:Null}"
+                       Visibility="{Binding ShowCoverFlow, Converter={StaticResource BoolToVis}}"
+                       DragStarted="OnSplitterDragStarted" DragDelta="OnSplitterDragDelta" PreviewMouseLeftButtonDown="OnSplitterMouseDown" />
+                <Thumb Style="{StaticResource PaneSplitterHorizontal}" Tag="{x:Static svc:Pane.Browser}" VerticalAlignment="Bottom" Margin="0,0,0,-1"
+                       Focusable="False" FocusVisualStyle="{x:Null}"
+                       Visibility="{Binding ShowBrowser, Converter={StaticResource BoolToVis}}"
+                       DragStarted="OnSplitterDragStarted" DragDelta="OnSplitterDragDelta" PreviewMouseLeftButtonDown="OnSplitterMouseDown" />
             </Grid>
 
-            <!-- Up Next -->
-            <Border Grid.Column="2" Width="284" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0"
+            <!-- Up Next (its left-hand line is drawn by the divider) -->
+            <Border x:Name="UpNextPanel" Grid.Column="2" Width="284" Background="{DynamicResource PanelBackground}"
                     Visibility="{Binding ShowUpNext, Converter={StaticResource BoolToVis}}">
                 <DockPanel>
                     <Grid DockPanel.Dock="Top" Margin="16,14,10,6">
@@ -469,10 +567,20 @@
                     </Grid>
                 </DockPanel>
             </Border>
+
+            <!-- Dividers beside the sidebar and Up Next: drag sideways. Each is a 6px grip whose 1px line is the panel's
+                 edge pixel; 4px lie on the panel and only 1px reaches over the song list (and its scroll bar). -->
+            <Thumb Style="{StaticResource PaneSplitterVertical}" Tag="{x:Static svc:Pane.Sidebar}" HorizontalAlignment="Right" Margin="0,0,-1,0"
+                   HorizontalContentAlignment="Right" Padding="0,0,1,0" Focusable="False" FocusVisualStyle="{x:Null}"
+                   DragStarted="OnSplitterDragStarted" DragDelta="OnSplitterDragDelta" PreviewMouseLeftButtonDown="OnSplitterMouseDown" />
+            <Thumb Grid.Column="2" Style="{StaticResource PaneSplitterVertical}" Tag="{x:Static svc:Pane.UpNext}" HorizontalAlignment="Left" Margin="-1,0,0,0"
+                   HorizontalContentAlignment="Left" Padding="1,0,0,0" Focusable="False" FocusVisualStyle="{x:Null}"
+                   Visibility="{Binding ShowUpNext, Converter={StaticResource BoolToVis}}"
+                   DragStarted="OnSplitterDragStarted" DragDelta="OnSplitterDragDelta" PreviewMouseLeftButtonDown="OnSplitterMouseDown" />
         </Grid>
 
         <!-- ================= Status bar ================= -->
-        <Border Grid.Row="2" Height="30" Background="{DynamicResource ChromeBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+        <Border Grid.Row="3" Height="30" Background="{DynamicResource ChromeBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
             <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
         </Border>
     </Grid>

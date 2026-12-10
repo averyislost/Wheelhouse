@@ -2,6 +2,7 @@ using Wheelhouse.Core.Library;
 using Wheelhouse.Core.Models;
 using Wheelhouse.Core.Util;
 using Wheelhouse.Presentation.Mvvm;
+using Wheelhouse.Presentation.Services;
 
 namespace Wheelhouse.Presentation.ViewModels;
 
@@ -78,11 +79,14 @@ public sealed partial class MainViewModel
             var ids = songs.Select(t => t.Id).Distinct().ToList();
             var linked = IpodLinkedSongs;
             var watched = _library.WatchFolders;
-            var (onIpod, stillInFolder) = await Task.Run(() =>
+            var recycler = Recycler;
+            var canRecycle = CanRecycle;
+            var (onIpod, stillInFolder, files) = await Task.Run(() =>
             {
                 var ipod = LibraryRemoval.AnyOnIpod(ids, linked);
                 var roots = LibraryRemoval.Prefixes(watched).Where(Directory.Exists).ToList();
-                return (ipod, songs.Any(t => LibraryRemoval.IsUnder(t.Path, roots) && File.Exists(t.Path)));
+                var stays = songs.Any(t => LibraryRemoval.IsUnder(t.Path, roots) && File.Exists(t.Path));
+                return (ipod, stays, recycler is null ? RemovalFiles.Empty : RemovalFiles.Sort(songs, canRecycle, recycler.RecycleBinRoom, recycler.VolumeOf));
             });
             if (_isScanning)
             {
@@ -90,9 +94,37 @@ public sealed partial class MainViewModel
                 ClearActivityLater(4);
                 return 0;
             }
-            if (!_ui.Confirm("Remove from Library?", LibraryRemoval.SongsMessage(ids.Count, what, onIpod, stillInFolder, severalArtists))) return 0;
-            var removed = await Task.Run(() => _library.Remove(ids));
-            if (removed > 0)
+
+            var choice = RemoveChoice.Cancel;
+            if (recycler is not null && files.Recyclable.Count > 0)
+                choice = _ui.AskRemoveFromLibrary(LibraryRemoval.RecycleTitle(ids.Count, what),
+                    LibraryRemoval.RecycleMessage(ids.Count, what, onIpod, stillInFolder, severalArtists, files.NoRecycleBin.Count, files.TooBig.Count),
+                    cancelIsDefault: FileRecycling.IsBigRemoval(ids.Count, files.RecyclableBytes));
+            else if (_ui.Confirm("Remove from Library?", LibraryRemoval.SongsMessage(ids.Count, what, onIpod, stillInFolder, severalArtists)
+                         + LibraryRemoval.NotTriedSentences(files.NoRecycleBin.Count, files.TooBig.Count, files.AllFiles)))
+                choice = RemoveChoice.LibraryOnly;
+            if (choice == RemoveChoice.Cancel) return 0;
+
+            // The songs leave the library and Up Next first, which also lets go of the next song the player has
+            // opened in advance, so only the song actually playing is "in use". Every chosen song leaves, also those
+            // whose file then can't be moved. The folder watcher may see the deletions; removing twice is harmless.
+            var removed = await Task.Run(() =>
+            {
+                _library.Remove(ids);
+                return ids.Count(id => _library.Get(id) is null);
+            });
+            _queue.RemoveTracks(ids.ToHashSet());   // at once, not when the library's event arrives (harmless twice)
+            if (choice == RemoveChoice.RecycleBin && recycler is not null)
+            {
+                var (recycled, folders) = await Task.Run(() =>
+                {
+                    var result = recycler.Recycle(files.Recyclable);
+                    return (result, FileRecycling.TidyFolders(result.Recycled, watched, recycler));
+                });
+                LastRemovalFolders = folders;
+                ReportRecycled(removed, recycled, files, folders.Count);
+            }
+            else if (removed > 0)
             {
                 Activity = $"Removed {TimeFormat.Count(removed, "song", "songs")} from your library.";
                 ClearActivityLater(4);
@@ -104,6 +136,31 @@ public sealed partial class MainViewModel
             SetRemoving(false);
         }
     }
+
+    /// <summary>The emptied album folders the last Recycle Bin removal moved too (for tests).</summary>
+    internal IReadOnlyList<string> LastRemovalFolders { get; private set; } = [];
+
+    /// <summary>The status line, or a message with the files that couldn't be moved.</summary>
+    private void ReportRecycled(int removed, RecycleResult recycled, RemovalFiles files, int folders)
+    {
+        var left = recycled.Failed.Concat(files.NotTried).ToList();
+        if (left.Count == 0)
+        {
+            if (removed == 0 && recycled.Recycled.Count == 0) return;
+            Activity = LibraryRemoval.RecycledText(removed, recycled.Recycled.Count, folders);
+            ClearActivityLater(5);
+            return;
+        }
+        _ui.ShowMessageWithList("Some Files Weren't Moved", LibraryRemoval.PartlyRecycledMessage(removed, left.Count, folders,
+            left.Count(f => f.Why == RecycleFailure.DeletedNotRecycled)),
+            LibraryRemoval.FilesListHeader(left.Count), left.Select(f => LibraryRemoval.FailureLine(f.Path, f.Why)).ToList());
+    }
+
+    /// <summary>Moves files to the Recycle Bin (never deletes). Null = the Recycle Bin choice isn't offered (tests, practice mode).</summary>
+    public IFileRecycler? Recycler { get; set; }
+
+    /// <summary>Whether a file's drive has a Recycle Bin (local fixed drive). Tests replace it so they don't depend on the machine.</summary>
+    public Func<string, bool> CanRecycle { get; set; } = FileRecycling.IsOnLocalFixedDrive;
 
     /// <summary>The songs a column-browser item plays: what selecting it would list (search and the columns to its left apply).</summary>
     private Task<List<Track>> BrowserSongsAsync(BrowserTarget target)
@@ -160,9 +217,151 @@ public sealed partial class MainViewModel
     }
 }
 
+/// <summary>
+/// The music files of songs being removed: those that may go to the Recycle Bin (local fixed drive, and they fit in
+/// that drive's Recycle Bin), those on a drive with none, and those that don't fit. Files already missing are in none
+/// (the songs just leave the library). <see cref="RecyclableBytes"/> is the size of the recyclable ones.
+/// </summary>
+public sealed record RemovalFiles(IReadOnlyList<string> Recyclable, IReadOnlyList<string> NoRecycleBin, IReadOnlyList<string> TooBig, long RecyclableBytes)
+{
+    public static readonly RemovalFiles Empty = new([], [], [], 0);
+
+    /// <summary>Every file that stays where it is without being tried, with the reason.</summary>
+    public IEnumerable<(string Path, RecycleFailure Why)> NotTried =>
+        NoRecycleBin.Select(p => (p, RecycleFailure.NoRecycleBin)).Concat(TooBig.Select(p => (p, RecycleFailure.TooBig)));
+
+    public int AllFiles => Recyclable.Count + NoRecycleBin.Count + TooBig.Count;
+
+    /// <summary>
+    /// Sorts the files. Per drive, the files' total size must fit in that drive's Recycle Bin (<see cref="FileRecycling.Fits"/>
+    /// with <paramref name="room"/>); if not, or the room can't be told, none of that drive's files are offered.
+    /// </summary>
+    public static RemovalFiles Sort(IEnumerable<Track> songs, Func<string, bool> canRecycle, Func<string, long?> room, Func<string, string>? volumeOf = null)
+    {
+        volumeOf ??= p => Path.GetPathRoot(Path.GetFullPath(p)) ?? "";
+        var no = new List<string>();
+        var byDrive = new Dictionary<string, List<(string Path, long Bytes)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in songs.Select(t => t.Path).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!File.Exists(path)) continue;   // also never a folder
+            if (!canRecycle(path))
+            {
+                no.Add(path);
+                continue;
+            }
+            long bytes;
+            try { bytes = new FileInfo(path).Length; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            var drive = volumeOf(path);
+            if (!byDrive.TryGetValue(drive, out var list)) byDrive[drive] = list = [];
+            list.Add((path, bytes));
+        }
+        var yes = new List<string>();
+        var tooBig = new List<string>();
+        long total = 0;
+        foreach (var files in byDrive.Values)
+        {
+            var bytes = files.Sum(f => f.Bytes);
+            if (FileRecycling.Fits(bytes, room(files[0].Path)))
+            {
+                yes.AddRange(files.Select(f => f.Path));
+                total += bytes;
+            }
+            else tooBig.AddRange(files.Select(f => f.Path));
+        }
+        return new RemovalFiles(yes, no, tooBig, total);
+    }
+}
+
 /// <summary>The wording and path rules for removing songs and music folders from the library.</summary>
 public static class LibraryRemoval
 {
+    /// <summary>The title of the three-way question: "Remove 12 songs?", "Remove the album “Blue”?".</summary>
+    public static string RecycleTitle(int count, string? what) =>
+        what is null ? $"Remove {TimeFormat.Count(count, "song", "songs")}?" : $"Remove {what}?";
+
+    /// <summary>The three-way question: [Move to Recycle Bin] [Remove from Library Only] [Cancel]. Paragraphs split by a blank line.</summary>
+    public static string RecycleMessage(int count, string? what, bool onIpod, bool stillInFolder, bool severalArtists, int noRecycleBin, int tooBig = 0)
+    {
+        var one = count == 1;
+        var songs = TimeFormat.Count(count, "song", "songs");
+        var first = what is null
+            ? (one ? "This song will be removed from your library." : $"These {songs} will be removed from your library.")
+            : $"{songs}{(severalArtists ? ", by several artists," : "")} will be removed from your library.";
+        first += one ? " Its play count and rating in Wheelhouse are lost." : " Their play counts and ratings in Wheelhouse are lost.";
+        var parts = new List<string>
+        {
+            first,
+            one ? "Do you also want to move the music file to the Recycle Bin? You can restore it from there if you change your mind."
+                : "Do you also want to move the music files to the Recycle Bin? You can restore them from there if you change your mind.",
+        };
+        // Some files are always offered here, so these say "K of the files".
+        if (noRecycleBin > 0) parts.Add(NotTriedSentence(noRecycleBin, int.MaxValue, tooBig: false));
+        if (tooBig > 0) parts.Add(NotTriedSentence(tooBig, int.MaxValue, tooBig: true));
+        var only = one ? "If you choose Remove from Library Only, the file stays where it is." : "If you choose Remove from Library Only, the files stay where they are.";
+        if (stillInFolder)
+            only += one
+                ? " It's in one of your music folders, so it comes back the next time Wheelhouse checks that folder. To stop that, remove the folder in ⋯ > Music Folders."
+                : " Files still in one of your music folders come back the next time Wheelhouse checks that folder. To stop that, remove the folder in ⋯ > Music Folders.";
+        parts.Add(only);
+        if (onIpod) parts.Add(IpodSentence(one));
+        return string.Join("\n\n", parts);
+    }
+
+    /// <summary>
+    /// Added to the plain question (when none of the files can go to the Recycle Bin): why they stay. Empty if all files
+    /// are missing. Starts with a space.
+    /// </summary>
+    public static string NotTriedSentences(int noRecycleBin, int tooBig, int allFiles) =>
+        (noRecycleBin > 0 ? " " + NotTriedSentence(noRecycleBin, allFiles, tooBig: false) : "")
+        + (tooBig > 0 ? " " + NotTriedSentence(tooBig, allFiles, tooBig: true) : "");
+
+    /// <summary>"The files are …" when it's all of them, else "K of the files are …".</summary>
+    private static string NotTriedSentence(int count, int allFiles, bool tooBig)
+    {
+        var why = tooBig ? "too big for the Recycle Bin" : "on a network or removable drive, which has no Recycle Bin";
+        if (count >= allFiles) return count == 1 ? $"The file is {why}, so it stays where it is." : $"The files are {why}, so they stay where they are.";
+        return count == 1 ? $"1 of the files is {why}, so it stays where it is." : $"{count:N0} of the files are {why}, so they stay where they are.";
+    }
+
+    private static string Folders(int folders) => TimeFormat.Count(folders, "emptied album folder", "emptied album folders");
+
+    /// <summary>The status line after a Recycle Bin removal where every file went (and <paramref name="folders"/> emptied album folders).</summary>
+    public static string RecycledText(int removed, int recycledFiles, int folders = 0)
+    {
+        var songs = TimeFormat.Count(removed, "song", "songs");
+        if (recycledFiles != removed)
+            return $"Removed {songs} from your library and moved {TimeFormat.Count(recycledFiles, "file", "files")}"
+                   + (folders > 0 ? $" and {Folders(folders)}" : "") + " to the Recycle Bin.";
+        if (folders > 0)
+            return $"Moved {songs} and {Folders(folders)} to the Recycle Bin and removed the {(removed == 1 ? "song" : "songs")} from your library.";
+        return removed == 1 ? "Moved 1 song to the Recycle Bin and removed it from your library."
+            : $"Moved {songs} to the Recycle Bin and removed them from your library.";
+    }
+
+    /// <summary>The message when some files stayed where they are (the list follows).</summary>
+    /// <paramref name="deleted"/>: how many of those Windows deleted instead (then "left where they are" isn't true).
+    public static string PartlyRecycledMessage(int removed, int leftFiles, int folders = 0, int deleted = 0) =>
+        $"Removed {TimeFormat.Count(removed, "song", "songs")} from your library"
+        + (folders > 0 ? $" and moved {Folders(folders)} to the Recycle Bin" : "") + ". " + (deleted > 0
+            ? (leftFiles == 1 ? "1 file wasn't moved to the Recycle Bin:" : $"{leftFiles:N0} files weren't moved to the Recycle Bin:")
+            : leftFiles == 1
+                ? "1 file couldn't be moved to the Recycle Bin and was left where it is:"
+                : $"{leftFiles:N0} files couldn't be moved to the Recycle Bin and were left where they are:");
+
+    public static string FilesListHeader(int files) => $"Show the files ({files:N0})";
+
+    /// <summary>One line of that list: the path and why it stayed.</summary>
+    public static string FailureLine(string path, RecycleFailure why) => path + " — " + why switch
+    {
+        RecycleFailure.InUse => "in use (for example, the song that's playing)",
+        RecycleFailure.AccessDenied => "access denied",
+        RecycleFailure.NoRecycleBin => "no Recycle Bin on that drive",
+        RecycleFailure.TooBig => "too big for the Recycle Bin",
+        RecycleFailure.DeletedNotRecycled => "Windows deleted it instead of moving it to the Recycle Bin",
+        _ => "Windows couldn't move it",
+    };
+
     /// <summary>Shown when removing isn't possible because a scan is running.</summary>
     public const string WaitForScan = "Wait for the music folder check to finish, then try again.";
 

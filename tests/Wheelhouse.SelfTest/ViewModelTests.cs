@@ -149,6 +149,27 @@ internal sealed class FakeUi : IUiServices
     }
     public void ShowError(string title, string message) => Errors.Add(title + ": " + message);
     public void RevealInExplorer(string path) { }
+    /// <summary>What the three-way Remove from Library question answers.</summary>
+    public RemoveChoice RemoveChoiceAnswer { get; set; } = RemoveChoice.Cancel;
+    /// <summary>Every three-way question asked: title and message.</summary>
+    public List<(string Title, string Message)> RemoveChoices { get; } = new();
+    /// <summary>Whether each three-way question made Cancel the default button.</summary>
+    public List<bool> RemoveChoiceCancelDefault { get; } = new();
+    public RemoveChoice AskRemoveFromLibrary(string title, string message, bool cancelIsDefault)
+    {
+        lock (RemoveChoices)
+        {
+            RemoveChoices.Add((title, message));
+            RemoveChoiceCancelDefault.Add(cancelIsDefault);
+        }
+        return RemoveChoiceAnswer;
+    }
+    /// <summary>Every message-with-list shown: title, message, list header and lines.</summary>
+    public List<(string Title, string Message, string Header, IReadOnlyList<string> Items)> ListMessages { get; } = new();
+    public void ShowMessageWithList(string title, string message, string listHeader, IReadOnlyList<string> items)
+    {
+        lock (ListMessages) ListMessages.Add((title, message, listHeader, items));
+    }
 }
 
 internal static class ViewModelTests

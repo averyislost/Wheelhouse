@@ -12,6 +12,8 @@
         <StackPanel x:Name="Body" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
             <Button x:Name="CancelButton" Content="Cancel" Style="{StaticResource RaisedButton}" IsCancel="True" MinWidth="88" Margin="0,0,10,0" />
+            <!-- Only for three-way questions (e.g. Remove from Library Only); hidden otherwise. -->
+            <Button x:Name="SecondButton" Style="{StaticResource RaisedButton}" MinWidth="88" Margin="0,0,10,0" Padding="14,0" Visibility="Collapsed" Click="OnSecond" />
             <Button x:Name="OkButton" Content="OK" Style="{StaticResource AccentButton}" IsDefault="True" MinWidth="88" Click="OnOk" />
         </StackPanel>
     </StackPanel>

@@ -39,6 +39,50 @@ public partial class MessageWindow : Window
     public static bool AskWithList(Window? owner, string title, string message, string okLabel, IReadOnlyList<string> items)
     {
         var w = Create(owner, title, message, okLabel, "Cancel");
+        w.AddList($"Show the songs ({items.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)})", items);
+        return w.ShowDialog() == true;
+    }
+
+    /// <summary>Shows a message with a list one click away and one OK button.</summary>
+    public static void InformWithList(Window? owner, string title, string message, string listHeader, IReadOnlyList<string> items)
+    {
+        var w = Create(owner, title, message, "OK", null);
+        w.Width = 560;
+        w.AddList(listHeader, items, expanded: items.Count <= 12);
+        w.ShowDialog();
+    }
+
+    /// <summary>
+    /// A three-way question: 1 = <paramref name="primary"/> (the accent, default button), 2 = <paramref name="second"/>,
+    /// 0 = Cancel (also Esc or closing the window). <paramref name="cancelIsDefault"/>: Enter means Cancel, and Cancel
+    /// has the focus.
+    /// </summary>
+    public static int Choose(Window? owner, string title, string message, string primary, string second, bool cancelIsDefault = false)
+    {
+        var w = Create(owner, title, message, primary, "Cancel");
+        w.Width = 540;
+        w.SecondButton.Content = second;
+        w.SecondButton.Visibility = Visibility.Visible;
+        if (cancelIsDefault)
+        {
+            w.OkButton.IsDefault = false;
+            w.CancelButton.IsDefault = true;
+            w.Loaded += (_, _) => w.CancelButton.Focus();
+        }
+        var result = w.ShowDialog();
+        return result == true ? 1 : w._second ? 2 : 0;
+    }
+
+    private bool _second;
+
+    private void OnSecond(object sender, RoutedEventArgs e)
+    {
+        _second = true;
+        DialogResult = false;
+    }
+
+    private void AddList(string header, IReadOnlyList<string> items, bool expanded = false)
+    {
         var list = new ListBox
         {
             ItemsSource = items, MaxHeight = 260, Margin = new Thickness(0, 6, 0, 0), BorderThickness = new Thickness(1),
@@ -49,13 +93,8 @@ public partial class MessageWindow : Window
         VirtualizingPanel.SetIsVirtualizing(list, true);
         VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
         ScrollViewer.SetCanContentScroll(list, true);
-        var expander = new Expander
-        {
-            Header = $"Show the songs ({items.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)})",
-            Content = list, Margin = new Thickness(0, 0, 0, 4),
-        };
-        w.Body.Children.Add(expander);
-        return w.ShowDialog() == true;
+        var expander = new Expander { Header = header, Content = list, Margin = new Thickness(0, 0, 0, 4), IsExpanded = expanded };
+        Body.Children.Add(expander);
     }
 
     private static MessageWindow Create(Window? owner, string title, string message, string ok, string? cancel)

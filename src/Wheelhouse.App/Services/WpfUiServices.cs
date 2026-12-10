@@ -74,6 +74,17 @@ public sealed class WpfUiServices : IUiServices
 
     public void ShowError(string title, string message) => MessageWindow.Inform(Owner, title, message);
 
+    public RemoveChoice AskRemoveFromLibrary(string title, string message, bool cancelIsDefault) =>
+        MessageWindow.Choose(Owner, title, message, "Move to Recycle Bin", "Remove from Library Only", cancelIsDefault) switch
+        {
+            1 => RemoveChoice.RecycleBin,
+            2 => RemoveChoice.LibraryOnly,
+            _ => RemoveChoice.Cancel,
+        };
+
+    public void ShowMessageWithList(string title, string message, string listHeader, IReadOnlyList<string> items) =>
+        MessageWindow.InformWithList(Owner, title, message, listHeader, items);
+
     public bool ConfirmIpodRemoval(string message, IReadOnlyList<string> songs) =>
         MessageWindow.AskWithList(Owner, "Remove songs from your iPod", message, "Remove", songs);
 

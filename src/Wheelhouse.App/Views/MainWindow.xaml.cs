@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -15,6 +16,7 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
     private readonly DispatcherTimer _tick;
+    private readonly PaneLayout _panes;
     private MediaKeys? _mediaKeys;
     private Point _dragStart;
     private QueueItemViewModel? _dragItem;
@@ -23,7 +25,9 @@ public partial class MainWindow : Window
     {
         _vm = vm;
         DataContext = vm;
+        _panes = new PaneLayout(vm.Settings);
         InitializeComponent();
+        ApplyPaneSizes();   // the remembered sizes (fitted to the window again once it has its size)
         // The slider handles clicks on its track itself (jump-to-point) and marks them handled, so listen to
         // handled events too; otherwise IsSeeking never turns on and the next position tick snaps it back.
         SeekSlider.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(OnSeekStart), handledEventsToo: true);
@@ -32,7 +36,8 @@ public partial class MainWindow : Window
 #if DEBUG
         // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback|smart|folders opens that dialog at startup, for screenshots and
         // checks ("folders" only shows the Music Folders window; it never removes anything by itself);
-        // ipod, ipod-review, ipod-sync and ipod-selected open the practice iPod's page (see App.AttachPracticeIpod).
+        // ipod, ipod-review, ipod-sync and ipod-selected open the practice iPod's page (see App.AttachPracticeIpod);
+        // music runs the same practice mode but stays on the Music view.
         if (App.PracticeOpen is { } mode)   // matched once, in App (Practice.FakeIpod.ModeFor)
         {
             ContentRendered += async (_, _) =>
@@ -77,6 +82,12 @@ public partial class MainWindow : Window
     /// a playlist and an artist in Selected mode.</summary>
     private async Task OpenPracticeIpodAsync(string mode)
     {
+        if (mode == "music")
+        {
+            // Same safe practice run, but the main Music view stays in front (screenshots of the menu bar, dividers…).
+            _vm.SelectedSource = _vm.MusicSource;
+            return;
+        }
         for (var i = 0; i < 100 && _vm.DeviceSources.Count == 0; i++) await Task.Delay(100);
         if (_vm.DeviceSources.Count == 0) return;
         _vm.SelectedSource = _vm.DeviceSources[0];
@@ -101,6 +112,105 @@ public partial class MainWindow : Window
         }
     }
 #endif
+
+    // ---------- Resizable areas (sizes, limits and memory are PaneLayout's; this only measures and applies) ----------
+
+    private Point _splitterDragOrigin;
+
+    // ===== Top bar in a narrow window =====
+
+    /// <summary>How much wider Cover Flow / Browser / Up Next are with their names than icon-only (measured while the names show).</summary>
+    private double _buttonNamesWidth = double.NaN;
+    private double _baseMinWidth = double.NaN;
+
+    private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e) => FitToolbar();
+
+    /// <summary>
+    /// Sizes the search box and volume slider and picks names or icons for the view buttons, so Now Playing keeps its
+    /// room (the order is <see cref="ToolbarLayout"/>'s). Also raises the window's minimum width if this screen's fonts
+    /// need more than the XAML value, so nothing in the bar can overlap.
+    /// </summary>
+    private void FitToolbar()
+    {
+        if (ToolbarGrid.ActualWidth <= 0) return;
+        if (double.IsNaN(_baseMinWidth)) _baseMinWidth = MinWidth;
+
+        bool iconOnly = CoverFlowIcon.Visibility == Visibility.Visible;
+        if (!iconOnly && CoverFlowName.ActualWidth > 0)
+        {
+            _buttonNamesWidth = Math.Max(0, CoverFlowName.ActualWidth - CoverFlowIcon.Width)
+                              + Math.Max(0, BrowserName.ActualWidth - BrowserIcon.Width)
+                              + UpNextName.ActualWidth + UpNextName.Margin.Left;
+        }
+        double names = double.IsNaN(_buttonNamesWidth) ? 150 : _buttonNamesWidth;
+
+        // Everything in the bar that keeps its size whatever the width.
+        double leftFixed = LeftControls.ActualWidth - VolumeSlider.ActualWidth;
+        double rightFixed = RightControls.ActualWidth - SearchBox.ActualWidth - (iconOnly ? 0 : names);
+        double margins = NowPlayingDisplay.Margin.Left + NowPlayingDisplay.Margin.Right;
+        double room = ToolbarGrid.ActualWidth - leftFixed - rightFixed - margins;
+
+        var fit = ToolbarLayout.Fit(room, names);
+        if (SearchBox.Width != fit.SearchWidth) SearchBox.Width = fit.SearchWidth;
+        if (VolumeSlider.Width != fit.VolumeWidth) VolumeSlider.Width = fit.VolumeWidth;
+        if (!Equals(SearchBox.Tag, fit.SearchHint)) SearchBox.Tag = fit.SearchHint;
+        if (fit.IconOnlyButtons != iconOnly)
+        {
+            var labels = fit.IconOnlyButtons ? Visibility.Collapsed : Visibility.Visible;
+            var icons = fit.IconOnlyButtons ? Visibility.Visible : Visibility.Collapsed;
+            CoverFlowName.Visibility = BrowserName.Visibility = UpNextName.Visibility = labels;
+            CoverFlowIcon.Visibility = BrowserIcon.Visibility = icons;
+        }
+
+        // The window can't get narrower than the bar's smallest layout (plus the window frame around the bar).
+        double frame = ActualWidth - ToolbarGrid.ActualWidth;
+        double needed = Math.Ceiling(leftFixed + rightFixed + margins + ToolbarLayout.MinRoom + frame);
+        double min = Math.Max(_baseMinWidth, needed);
+        if (ActualWidth > 0 && Math.Abs(MinWidth - min) >= 1) MinWidth = min;
+    }
+
+    /// <summary>Tells the layout the space there is now, then sizes the sidebar, Up Next, Cover Flow and the browser.</summary>
+    private void ApplyPaneSizes()
+    {
+        _panes.BodyWidth = Body.ActualWidth;
+        _panes.ContentHeight = MainContent.ActualHeight;
+        _panes.UpNextShown = _vm.ShowUpNext;
+        SidebarColumn.Width = new GridLength(_panes.SidebarWidth);
+        UpNextPanel.Width = _panes.UpNextWidth;
+        CoverFlowPanel.Height = _panes.CoverFlowHeight;
+        BrowserPanel.Height = _panes.BrowserHeight;
+    }
+
+    private void OnPaneAreaSizeChanged(object sender, SizeChangedEventArgs e) => ApplyPaneSizes();
+
+    private void OnSplitterDragStarted(object sender, DragStartedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: Pane pane }) return;
+        ApplyPaneSizes();
+        _splitterDragOrigin = Mouse.GetPosition(this);   // window coordinates: they don't move while the divider does
+        _panes.BeginDrag(pane);
+    }
+
+    private void OnSplitterDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: Pane pane }) return;
+        var now = Mouse.GetPosition(this);
+        _panes.DragTo(pane, PaneLayout.IsWidth(pane) ? now.X - _splitterDragOrigin.X : now.Y - _splitterDragOrigin.Y);
+        ApplyPaneSizes();
+    }
+
+    /// <summary>
+    /// Double-click a divider: that area goes back to its usual size. Handled here, on the second press, so the press
+    /// never starts a drag that could undo the reset (and any drag still running is cancelled).
+    /// </summary>
+    private void OnSplitterMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount < 2 || sender is not Thumb { Tag: Pane pane } thumb) return;
+        thumb.CancelDrag();
+        _panes.Reset(pane);
+        ApplyPaneSizes();
+        e.Handled = true;
+    }
 
     // ---------- Window placement ----------
 
@@ -173,6 +283,7 @@ public partial class MainWindow : Window
     {
         if (e.PropertyName is nameof(MainViewModel.SortColumn) or nameof(MainViewModel.SortAscending)) UpdateSortArrows();
         if (e.PropertyName == nameof(MainViewModel.IsDarkTheme)) NativeMethods.SetDarkTitleBar(this, App.IsDark);
+        if (e.PropertyName == nameof(MainViewModel.ShowUpNext)) ApplyPaneSizes();   // Up Next takes room from the list only while shown
     }
 
     // ---------- Keyboard shortcuts ----------
@@ -182,6 +293,8 @@ public partial class MainWindow : Window
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         var typing = Keyboard.FocusedElement is TextBox;
+        // Moving through the menu bar with the keyboard (Alt, arrows, Enter): leave the keys to the menu.
+        if (Keyboard.FocusedElement is MenuItem) return;
 
         if (typing && e.Key == Key.Escape && ReferenceEquals(Keyboard.FocusedElement, SearchBox))
         {
@@ -201,8 +314,9 @@ public partial class MainWindow : Window
                 case Key.Z when !typing: _vm.UndoCommand.Execute(null); e.Handled = true; return;
                 case Key.Right when !typing: _vm.Next(); e.Handled = true; return;
                 case Key.Left when !typing: _vm.Previous(); e.Handled = true; return;
-                case Key.Up: _vm.Volume += 0.05; e.Handled = true; return;
-                case Key.Down: _vm.Volume -= 0.05; e.Handled = true; return;
+                case Key.A when !typing && _vm.ShowSongList: SelectAllSongs(); e.Handled = true; return;   // in the search box it selects the text
+                case Key.Up: _vm.Volume += VolumeStep; e.Handled = true; return;
+                case Key.Down: _vm.Volume -= VolumeStep; e.Handled = true; return;
                 case Key.L: _vm.FocusNowPlayingCommand.Execute(null); e.Handled = true; return;
                 case Key.OemComma: _vm.PlaybackSettingsCommand.Execute(null); e.Handled = true; return;
                 case Key.N when Keyboard.Modifiers.HasFlag(ModifierKeys.Alt): _vm.NewSmartPlaylistCommand.Execute(null); e.Handled = true; return;
@@ -496,33 +610,38 @@ public partial class MainWindow : Window
 
     private void OnNowPlayingArtClick(object sender, MouseButtonEventArgs e) => _vm.FocusNowPlayingCommand.Execute(null);
 
-    // ---------- Menu ----------
+    // ---------- Menu bar (most items are bound to view-model commands in MainWindow.xaml) ----------
 
-    private void OnMenuButtonClick(object sender, RoutedEventArgs e)
+    private void OnExitClick(object sender, RoutedEventArgs e) => Close();   // same as the window's X (asks during a sync)
+
+    private void OnSelectAllClick(object sender, RoutedEventArgs e) => SelectAllSongs();
+
+    private void SelectAllSongs()
     {
-        var menu = new ContextMenu { PlacementTarget = MenuButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        menu.Items.Add(Item("Add Music Folder…", _vm.AddMusicFolderCommand, "Ctrl+O"));
-        menu.Items.Add(Item("Check Music Folders for Changes", _vm.RescanCommand, "F5"));
-        menu.Items.Add(Item("Music Folders…", _vm.MusicFoldersCommand));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(Item("New Playlist", _vm.NewPlaylistCommand, "Ctrl+N"));
-        menu.Items.Add(Item("New Smart Playlist…", _vm.NewSmartPlaylistCommand, "Ctrl+Alt+N"));
-        menu.Items.Add(Item(_vm.UndoLabel, _vm.UndoCommand, "Ctrl+Z"));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(Item("Playback Settings…", _vm.PlaybackSettingsCommand, "Ctrl+,"));
-        var dark = Item("Dark Mode", _vm.ToggleThemeCommand);
-        dark.IsChecked = _vm.IsDarkTheme;
-        menu.Items.Add(dark);
-        menu.Items.Add(new MenuItem { Header = "Keyboard Shortcuts…", Command = new Presentation.Mvvm.RelayCommand(ShowShortcuts) });
-        menu.Items.Add(new MenuItem { Header = "About Wheelhouse", Command = new Presentation.Mvvm.RelayCommand(ShowAbout) });
-        menu.IsOpen = true;
+        if (!_vm.ShowSongList) return;
+        SongGrid.Focus();
+        SongGrid.SelectAll();
     }
+
+    private void OnStopClick(object sender, RoutedEventArgs e) => _vm.StopPlayback();
+
+    private void OnVolumeUpClick(object sender, RoutedEventArgs e) => _vm.Volume += VolumeStep;
+
+    private void OnVolumeDownClick(object sender, RoutedEventArgs e) => _vm.Volume -= VolumeStep;
+
+    /// <summary>Ctrl+Up / Ctrl+Down and the Controls menu change the volume by this much.</summary>
+    private const double VolumeStep = 0.05;
+
+    private void OnShortcutsClick(object sender, RoutedEventArgs e) => ShowShortcuts();
+
+    private void OnAboutClick(object sender, RoutedEventArgs e) => ShowAbout();
 
     private void ShowShortcuts() => MessageWindow.Inform(this, "Keyboard Shortcuts",
         "Space\tPlay / Pause\n" +
         "Ctrl+Right / Left\tNext / Previous song\n" +
         "Ctrl+Up / Down\tVolume\n" +
         "Enter\tPlay the selected song\n" +
+        "Ctrl+A\tSelect all songs in the list\n" +
         "Delete\tRemove the selected songs (from your library in Music, from the playlist in a playlist)\n" +
         "Ctrl+F\tSearch (Esc clears)\n" +
         "Ctrl+I\tGet Info\n" +
@@ -536,7 +655,8 @@ public partial class MainWindow : Window
         "Ctrl+N\tNew playlist (Ctrl+Shift+N from selection)\n" +
         "Ctrl+O\tAdd a music folder\n" +
         "F5\tCheck music folders for changes\n" +
-        "Left / Right (in Cover Flow)\tPrevious / next album\n\n" +
+        "Left / Right (in Cover Flow)\tPrevious / next album\n" +
+        "Alt\tThe menu bar (Alt+F for File, and so on)\n\n" +
         "Keyboard media keys work even when Wheelhouse is in the background" +
         (_mediaKeys?.IsGlobal == true ? "." : " (another app is using them right now, so they only work while Wheelhouse is active)."));
 
