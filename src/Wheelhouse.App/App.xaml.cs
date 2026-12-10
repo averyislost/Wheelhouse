@@ -111,6 +111,7 @@ public partial class App : Application
             Func<string, IpodGuid?> guid = root => IpodDevice.TryOpen(root)?.ResolveFirewireGuid();
             var runner = new IpodSyncRunner(_library, records, editor, guid);              // backups: the usual %LOCALAPPDATA% place
             var access = new IpodAccess(records, runner, guid, DriveEject.Eject);
+            _viewModel.IpodLinkedSongs = records.LinkedLibraryIds;   // read-only: warns before songs leave the library
             DriveEject.ProtectedPaths = () => [DataFolder, .. library.WatchFolders];
             var watcher = new IpodWatcher();
             _ipodWatcher = watcher;

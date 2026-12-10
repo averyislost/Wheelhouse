@@ -38,7 +38,7 @@ public sealed class FolderWatcher : IDisposable
         lock (_lock)
         {
             if (_disposed) return;
-            var wanted = _library.WatchFolders.Where(Directory.Exists).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var wanted = _library.WatchFolders.Select(MusicLibrary.NormalizeFolder).Where(Directory.Exists).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var gone in _watchers.Keys.Where(k => !wanted.Contains(k)).ToList())
             {
                 _watchers[gone].Dispose();

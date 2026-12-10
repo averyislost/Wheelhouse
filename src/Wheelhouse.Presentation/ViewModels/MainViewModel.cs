@@ -242,6 +242,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _selectedRows = value ?? new List<object>();
             GetInfoCommand.RaiseCanExecuteChanged();
+            RemoveFromLibraryCommand.RaiseCanExecuteChanged();
             OnPropertyChanged(nameof(HasSelection));
             OnPropertyChanged(nameof(SelectionStars));
         }

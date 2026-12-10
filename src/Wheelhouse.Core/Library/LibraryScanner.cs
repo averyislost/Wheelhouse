@@ -28,7 +28,7 @@ public sealed class LibraryScanner
     public Task<ScanProgress> ScanFoldersAsync(IEnumerable<string> folders, IProgress<ScanProgress>? progress = null, CancellationToken ct = default) =>
         Task.Run(() =>
         {
-            var roots = folders.Select(MusicLibrary.NormalizePath).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var roots = folders.Select(MusicLibrary.NormalizeFolder).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var files = new List<string>();
             foreach (var root in roots)
             {
@@ -41,7 +41,7 @@ public sealed class LibraryScanner
             var result = Process(files, progress, ct, rereadAll);
             // Only a scan that walked every watch folder (all reachable) counts as the one-time full reread.
             if (rereadAll && !ct.IsCancellationRequested && roots.All(Directory.Exists)
-                && _library.WatchFolders.Select(MusicLibrary.NormalizePath).All(w => roots.Contains(w, StringComparer.OrdinalIgnoreCase)))
+                && _library.WatchFolders.Select(MusicLibrary.NormalizeFolder).All(w => roots.Contains(w, StringComparer.OrdinalIgnoreCase)))
                 _library.MarkFullRereadDone();
 
             // Remove tracks whose files vanished, but only under roots that are currently reachable:

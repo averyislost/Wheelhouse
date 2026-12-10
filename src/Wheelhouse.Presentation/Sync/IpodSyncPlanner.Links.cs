@@ -17,6 +17,7 @@ public static partial class IpodSyncPlanner
         {
             var removed = RemovedTicked();
             var untickedUpdates = Update.Where(u => !IsTicked(u.Item1)).Select(u => u.Item2.Id).ToHashSet();
+            var replacedTicked = Replace.Where(r => IsTicked(r.Item1)).Select(r => r.Item2.Id).ToHashSet();
             var links = new List<IpodSongLink>();
             foreach (var song in IpodSongs)
             {
@@ -24,6 +25,15 @@ public static partial class IpodSyncPlanner
                 var t = ById[link.LibraryId];
                 var after = WithPlays(Facts(t, song.DbTrackId, coverHash: null), Outcomes[song.DbTrackId].Ipod);
                 if (untickedUpdates.Contains(t.Id)) after.TagHash = NotSent;
+                // Found again after being removed and added back: unless new audio is really being sent, keep the old
+                // audio facts, so a different audio file (an upgraded rip) is offered again next time.
+                if (RelinkedFrom.TryGetValue(song.DbTrackId, out var old) && !replacedTicked.Contains(t.Id))
+                {
+                    // New audio was planned but not sent (unticked or can't be copied): no tags were sent either.
+                    if (old.AudioKey != after.AudioKey || old.LyricsHash != after.LyricsHash) after.TagHash = NotSent;
+                    after.AudioKey = old.AudioKey;
+                    after.LyricsHash = old.LyricsHash;
+                }
                 after.HandPaired = Paired.Contains(song.DbTrackId);
                 links.Add(after);
             }
@@ -69,6 +79,7 @@ public static partial class IpodSyncPlanner
         {
             IpodPersistentId = persistentId,
             LibraryTrackId = t.Id,
+            LibraryPath = t.Path,
             FileSize = t.FileSize,
             FileModifiedUtc = t.FileModifiedUtc,
             AudioKey = IpodSongFacts.AudioKey(t),
@@ -79,7 +90,7 @@ public static partial class IpodSyncPlanner
 
         private static IpodSongLink Clone(IpodSongLink l) => new()
         {
-            IpodPersistentId = l.IpodPersistentId, LibraryTrackId = l.LibraryTrackId, FileSize = l.FileSize,
+            IpodPersistentId = l.IpodPersistentId, LibraryTrackId = l.LibraryTrackId, LibraryPath = l.LibraryPath, FileSize = l.FileSize,
             FileModifiedUtc = l.FileModifiedUtc, AudioKey = l.AudioKey, LyricsHash = l.LyricsHash, TagHash = l.TagHash,
             CoverHash = l.CoverHash, Rating = l.Rating, PlayCount = l.PlayCount, LastPlayedUnix = l.LastPlayedUnix, HandPaired = l.HandPaired,
         };

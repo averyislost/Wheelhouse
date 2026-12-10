@@ -14,7 +14,10 @@ public sealed class WpfUiServices : IUiServices
 
     public WpfUiServices(Dispatcher dispatcher) => _dispatcher = dispatcher;
 
-    private static Window? Owner => Application.Current?.MainWindow is { IsLoaded: true } w ? w : null;
+    /// <summary>The window a dialog belongs to: the active one (e.g. Music Folders when it asks), else the main window.</summary>
+    private static Window? Owner =>
+        Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w.IsLoaded)
+        ?? (Application.Current?.MainWindow is { IsLoaded: true } w ? w : null);
 
     public void Post(Action action)
     {
@@ -47,6 +50,12 @@ public sealed class WpfUiServices : IUiServices
     {
         var window = new SmartPlaylistWindow { DataContext = viewModel, Owner = Owner };
         return window.ShowDialog() == true;
+    }
+
+    public void ShowMusicFolders(MusicFoldersViewModel viewModel)
+    {
+        var window = new MusicFoldersWindow { DataContext = viewModel, Owner = Owner };
+        window.ShowDialog();
     }
 
     public string? Prompt(string title, string message, string initialText)

@@ -9,6 +9,12 @@ namespace Wheelhouse.Presentation.Sync;
 /// Works out what a sync would change (spec "Planner"). Pure: no clock, no randomness, and the only questions it asks
 /// about files go through <see cref="IpodSyncInput.CoverHash"/> and <see cref="IpodSyncInput.WhyNotCopyable"/>, so the
 /// same input always gives the same plan and it can rerun for the preview.
+/// In "Selected" mode, an iPod song that isn't linked yet and matches a library song that isn't chosen is left alone
+/// (not linked, removed or reviewed). Songs already linked by an earlier sync are still removed when their library
+/// song isn't chosen any more (unless hand-paired); a large removal asks first (<see cref="IpodSyncPlan.IsBigRemoval"/>).
+/// In "Entire library" mode, a linked song whose library song is gone (e.g. removed and added back with a new id) is
+/// found again first: by its file (path, or size + time + audio; hand-paired ones too), then by tags. A different audio
+/// file is sent as new audio. Only the ones with no possible match are removed; unsure ones go to Review.
 /// </summary>
 public static partial class IpodSyncPlanner
 {
@@ -16,9 +22,11 @@ public static partial class IpodSyncPlanner
     {
         var w = new Work(input);
         w.LinkFromRecord();
+        w.RelinkByFile();
         w.MatchTheRest();
         w.ApplyReview();
         w.PlanLinkedSongs();
+        w.HoldBackForKeptRemovals();
         w.PlanNewSongs();
         w.PlanPlays();
         return w.Finish(PlanPlaylists(w));
@@ -128,6 +136,19 @@ public static partial class IpodSyncPlanner
 
         /// <summary>Held back because an iPod song in Review may be this one (as opposed to a song the user chose to keep).</summary>
         public readonly HashSet<long> HeldInReview = [];
+        /// <summary>Held back because it may be an iPod song whose removal is unticked (it stays on the iPod).</summary>
+        public readonly HashSet<long> HeldForRemoval = [];
+        /// <summary>
+        /// "Entire library" mode: iPod songs linked to a library song that is gone, in record order. They are matched
+        /// again before anything is removed (a song removed and added back has a new id).
+        /// </summary>
+        public readonly List<IpodTrack> GoneLinks = [];
+        /// <summary>The record's link for each iPod song (by persistent id), as it was at the last sync.</summary>
+        public readonly Dictionary<ulong, IpodSongLink> RecordLinks = [];
+        /// <summary>Gone links found again (new library id): the old link, whose audio facts are compared with the new file.</summary>
+        public readonly Dictionary<ulong, IpodSongLink> RelinkedFrom = [];
+        /// <summary>Record links whose iPod song is still on the iPod (the base for "most are gone").</summary>
+        public int OnIpodLinkCount;
         /// <summary>Most of the record's songs are gone from the library: their removals are left unticked.</summary>
         public bool MassGone;
         public bool AnyForcedUnticked;
@@ -157,25 +178,28 @@ public static partial class IpodSyncPlanner
 
         /// <summary>
         /// Links from the record. A link whose iPod song is gone is dropped (its library song is matched again). A link
-        /// whose library song is gone: removed from the iPod in "Entire library" mode, otherwise matched again (Review).
+        /// whose library song is gone: in "Entire library" mode it waits in <see cref="GoneLinks"/> to be matched again
+        /// (a hand-paired one isn't matched; it is removed as before); otherwise it is matched again (Review).
         /// </summary>
         public void LinkFromRecord()
         {
             if (In.Record is not { } record) return;
             var onIpod = IpodSongs.ToDictionary(p => p.DbTrackId);
-            // A library that is empty, or that has lost most of what was synced (a wrong folder, a failed drive), must not
-            // turn into a list of ticked removals: those removals are left unticked and the plan carries a warning.
-            var onIpodLinks = record.Songs.Where(l => onIpod.ContainsKey(l.IpodPersistentId)).ToList();
-            var gone = onIpodLinks.Count(l => !ById.ContainsKey(l.LibraryTrackId));
-            MassGone = In.Mode == IpodSyncMode.EntireLibrary && gone > 0
-                && (ById.Count == 0 || (gone > MassGoneMinimum && gone * 2 > onIpodLinks.Count));
+            OnIpodLinkCount = record.Songs.Count(l => onIpod.ContainsKey(l.IpodPersistentId));
+            var waiting = new HashSet<ulong>();
             foreach (var link in record.Songs)
             {
                 if (!onIpod.TryGetValue(link.IpodPersistentId, out var song)) continue;
+                RecordLinks.TryAdd(link.IpodPersistentId, link);
                 if (Links.ContainsKey(link.IpodPersistentId) || LinkedLibrary.Contains(link.LibraryTrackId) || Handled.Contains(song.DbTrackId)) continue;
                 if (!ById.ContainsKey(link.LibraryTrackId))
                 {
-                    if (In.Mode == IpodSyncMode.EntireLibrary) RemoveSong(song, forceUnticked: MassGone);
+                    if (In.Mode == IpodSyncMode.EntireLibrary && waiting.Add(song.DbTrackId))
+                    {
+                        GoneLinks.Add(song);
+                        GoneRecord[song.DbTrackId] = link;
+                        if (link.HandPaired) Handled.Add(song.DbTrackId);   // confirmed by hand: not matched by tags
+                    }
                     continue;
                 }
                 Link(link.IpodPersistentId, link.LibraryTrackId, link);
@@ -183,25 +207,95 @@ public static partial class IpodSyncPlanner
             }
         }
 
+        /// <summary>The record's link of each gone link.</summary>
+        private readonly Dictionary<ulong, IpodSongLink> GoneRecord = [];
+
         /// <summary>
-        /// The matcher pairs unlinked iPod songs with unlinked library songs. A match to a song that isn't chosen is not
-        /// linked (it would be removed on an unconfirmed match): it goes to Review with that song as its only candidate.
+        /// Gone links found again by their file, before any tag matching (hand-paired ones too, which keep the flag): a
+        /// chosen, unlinked library song at the same path, or else with the same size, modified time and audio (the same
+        /// file scanned again under a new id). More than one candidate, or one library song claimed by two gone links,
+        /// isn't guessed: those fall through to tag matching (hand-paired ones are then removed).
+        /// </summary>
+        public void RelinkByFile()
+        {
+            if (GoneLinks.Count == 0) return;
+            var free = In.Library.Where(t => In.Chosen.Contains(t.Id) && !LinkedLibrary.Contains(t.Id)).ToList();
+            // Library paths are stored full and normalized (MusicLibrary), and the record keeps them as they were.
+            var byPath = free.GroupBy(t => t.Path, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+            var byFile = free.GroupBy(FileIdentity).ToDictionary(g => g.Key, g => g.ToList());
+            var picks = new List<(IpodTrack Song, IpodSongLink Old, Track Track)>();
+            foreach (var song in GoneLinks)
+            {
+                var old = GoneRecord[song.DbTrackId];
+                Track? pick = null;
+                // A path can now hold a different song (replaced in place, reused names like "01 Track.mp3"): it counts
+                // only if the file is unchanged or the song still matches the iPod's by title, artist, album and length.
+                if (old.LibraryPath is { } path && byPath.TryGetValue(path, out var samePath) && samePath.Count == 1
+                    && (FileIdentity(samePath[0]) == FileIdentity(old) || SameSong(song, samePath[0])))
+                    pick = samePath[0];
+                else if (byFile.TryGetValue(FileIdentity(old), out var sameFile) && sameFile.Count == 1)
+                    pick = sameFile[0];
+                if (pick is not null) picks.Add((song, old, pick));
+            }
+            var claims = picks.GroupBy(p => p.Track.Id).ToDictionary(g => g.Key, g => g.Count());
+            foreach (var (song, old, t) in picks)
+            {
+                if (claims[t.Id] != 1) continue;
+                Link(song.DbTrackId, t.Id, null);
+                RelinkedFrom[song.DbTrackId] = old;
+                Handled.Remove(song.DbTrackId);
+                if (old.HandPaired) Paired.Add(song.DbTrackId);
+            }
+        }
+
+        /// <summary>Whether the matcher would pair these (same folded title, artist, album; length within 2 seconds).</summary>
+        private static bool SameSong(IpodTrack song, Track t) =>
+            IpodSongFacts.MatchKey(song) == IpodSongFacts.MatchKey(t)
+            && Math.Abs(t.DurationMs - (long)song.LengthMs) <= IpodMatcher.LengthToleranceMs;
+
+        private static (long, DateTime, string) FileIdentity(Track t) => (t.FileSize, t.FileModifiedUtc, IpodSongFacts.AudioKey(t));
+
+        private static (long, DateTime, string) FileIdentity(IpodSongLink l) => (l.FileSize, l.FileModifiedUtc, l.AudioKey);
+
+        /// <summary>
+        /// The matcher pairs unlinked iPod songs with unlinked library songs. A match to a chosen song is linked. A match to
+        /// a song that isn't chosen (only possible in "Selected" mode) is left alone: not linked (that would remove it on an
+        /// unconfirmed match) and not listed in Review, because the song is in the library, just not picked for this iPod.
+        /// Songs not in the library and songs with more than one possible match go to Review, except songs whose earlier
+        /// link is gone ("Entire library" mode) and that have no possible match at all, which are removed.
         /// </summary>
         public void MatchTheRest()
         {
             var library = In.Library.Where(t => !LinkedLibrary.Contains(t.Id)).ToList();
             var ipod = IpodSongs.Where(p => !Links.ContainsKey(p.DbTrackId) && !Handled.Contains(p.DbTrackId)).ToList();
             var result = IpodMatcher.Match(library, ipod);
-            var unchosen = new List<(IpodTrack, IReadOnlyList<Track>)>();
             foreach (var (song, track) in result.Linked)
-            {
-                if (In.Chosen.Contains(track.Id)) Link(song.DbTrackId, track.Id, null);
-                else unchosen.Add((song, [track]));
-            }
+                if (In.Chosen.Contains(track.Id))
+                {
+                    Link(song.DbTrackId, track.Id, null);
+                    if (GoneRecord.TryGetValue(song.DbTrackId, out var old)) RelinkedFrom[song.DbTrackId] = old;
+                }
+            // A gone link with more than one possible match isn't removed: it goes to Review like other unsure songs.
+            RemoveGoneLinks(result.Ambiguous.Select(a => a.Ipod.DbTrackId).ToHashSet());
             var order = ipod.Select((p, i) => (p.DbTrackId, i)).ToDictionary(x => x.DbTrackId, x => x.i);
             Unplaced = result.NotInLibrary.Select(p => (p, (IReadOnlyList<Track>)[]))
-                .Concat(result.Ambiguous).Concat(unchosen)
+                .Concat(result.Ambiguous)
+                .Where(u => !Handled.Contains(u.Item1.DbTrackId))
                 .OrderBy(u => order[u.Item1.DbTrackId]).ToList();
+        }
+
+        /// <summary>
+        /// Removes the iPod songs whose library song is really gone (not matched again). A library that is empty, or that
+        /// has lost most of what was synced (a wrong folder, a failed drive), must not turn into a list of ticked removals:
+        /// those removals are left unticked and the plan carries a warning. Songs matched again don't count as gone.
+        /// </summary>
+        private void RemoveGoneLinks(IReadOnlySet<ulong> unsure)
+        {
+            var gone = GoneLinks.Where(p => !Links.ContainsKey(p.DbTrackId) && !unsure.Contains(p.DbTrackId)).ToList();
+            MassGone = In.Mode == IpodSyncMode.EntireLibrary && gone.Count > 0
+                && (ById.Count == 0 || (gone.Count > MassGoneMinimum && gone.Count * 2 > OnIpodLinkCount));
+            foreach (var song in gone) RemoveSong(song, forceUnticked: MassGone);
         }
 
         /// <summary>
@@ -269,7 +363,15 @@ public static partial class IpodSyncPlanner
                 }
                 else if (link.Last is null)
                 {
-                    if (DiffersOnIpod(t, song)) Update.Add((Item($"update:{t.Id}", Label(t), 0), t, song));
+                    // Found again after being removed and added back: a different audio file (an upgraded rip) is sent
+                    // as new audio. The plays baseline stays "no last sync", so the iPod's plays since then aren't lost.
+                    if (RelinkedFrom.TryGetValue(song.DbTrackId, out var old)
+                        && (old.AudioKey != IpodSongFacts.AudioKey(t) || old.LyricsHash != t.LyricsHash))
+                    {
+                        if (In.WhyNotCopyable(t) is { } reason) Skipped.Add((t, FormatInfo.PlanForIpod(t), reason));
+                        else Replace.Add((Item($"replace:{t.Id}", Label(t), t.FileSize), t, song));
+                    }
+                    else if (DiffersOnIpod(t, song)) Update.Add((Item($"update:{t.Id}", Label(t), 0), t, song));
                 }
                 else PlanChanges(t, song, link.Last);
             }
@@ -301,13 +403,38 @@ public static partial class IpodSyncPlanner
                 FileOnly.Add(t.Id);
         }
 
+        /// <summary>
+        /// Safety net: a chosen, unlinked library song that matches an iPod song whose removal is unticked (so it stays on
+        /// the iPod) is not added, so the iPod never ends up with the song twice.
+        /// </summary>
+        public void HoldBackForKeptRemovals()
+        {
+            var staying = Remove.Where(r => !IsTicked(r.Item1)).Select(r => r.Item2).ToList();
+            if (staying.Count == 0) return;
+            var free = In.Library.Where(t => In.Chosen.Contains(t.Id) && !LinkedLibrary.Contains(t.Id) && !HeldForReview.Contains(t.Id)).ToList();
+            var result = IpodMatcher.Match(free, staying);
+            foreach (var (_, t) in result.Linked) HeldForRemoval.Add(t.Id);
+            foreach (var (_, candidates) in result.Ambiguous)
+                foreach (var t in candidates) HeldForRemoval.Add(t.Id);
+            // By file too (a hand-paired song's tags differ by design): the same path, or the same size and audio.
+            var oldLinks = staying.Select(p => RecordLinks.GetValueOrDefault(p.DbTrackId)).OfType<IpodSongLink>().ToList();
+            if (oldLinks.Count == 0) return;
+            var paths = oldLinks.Where(l => l.LibraryPath is not null).Select(l => l.LibraryPath!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var sizes = oldLinks.Select(l => (l.FileSize, l.AudioKey)).ToHashSet();
+            foreach (var t in free)
+                if (paths.Contains(t.Path) || sizes.Contains((t.FileSize, IpodSongFacts.AudioKey(t))))
+                    HeldForRemoval.Add(t.Id);
+        }
+
         /// <summary>Chosen songs not on the iPod: added if copyable, otherwise listed with the reason.</summary>
         public void PlanNewSongs()
         {
             foreach (var t in In.Library)
             {
                 if (!In.Chosen.Contains(t.Id) || LinkedLibrary.Contains(t.Id)) continue;
-                if (HeldForReview.Contains(t.Id))
+                if (HeldForRemoval.Contains(t.Id))
+                    Skipped.Add((t, FormatInfo.PlanForIpod(t), "it may already be on the iPod as a song you chose not to remove"));
+                else if (HeldForReview.Contains(t.Id))
                     Skipped.Add((t, FormatInfo.PlanForIpod(t), HeldInReview.Contains(t.Id)
                         ? "it may already be on the iPod; choose in Review first"
                         : "it may be the iPod song you chose to keep, so it isn't added again"));

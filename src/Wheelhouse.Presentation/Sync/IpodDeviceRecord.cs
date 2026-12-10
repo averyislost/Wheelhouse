@@ -52,6 +52,11 @@ public sealed class IpodSongLink
 {
     public ulong IpodPersistentId { get; set; }
     public long LibraryTrackId { get; set; }
+    /// <summary>
+    /// The library file's path when the link's file facts were taken. Only a hint for finding the song again after it was
+    /// removed and added back (new id). Older records have null.
+    /// </summary>
+    public string? LibraryPath { get; set; }
     public long FileSize { get; set; }
     public DateTime FileModifiedUtc { get; set; }
     /// <summary>format|sampleRate|bitrate|durationSeconds (decision 2).</summary>
@@ -115,21 +120,24 @@ public class IpodDeviceRecordStore
     /// </summary>
     public IpodDeviceRecord? Load(string identity)
     {
-        lock (_ioLock)
-        {
-            var main = PathFor(identity);
-            var backups = Enumerable.Range(1, BackupCount).Select(n => BackupPath(identity, n)).Where(File.Exists).ToList();
-            if (!File.Exists(main) && backups.Count == 0) return null;
-            if (File.Exists(main) && ReadMain(main) is { } record) return record;
-            foreach (var backup in backups)
-                if (TryRead(backup) is { } older)
-                {
-                    older.LoadedFromBackup = true;
-                    return older;
-                }
-            throw new InvalidDataException(
-                "Wheelhouse's saved notes about this iPod are damaged and its backup copies couldn't be read either. You can start fresh; the next sync will re-match the songs.");
-        }
+        lock (_ioLock) return LoadKey(IpodIdentity.FileKey(identity));
+    }
+
+    /// <summary><see cref="Load"/> by file key (the record's file name without ".json"). Call inside <c>_ioLock</c>.</summary>
+    private IpodDeviceRecord? LoadKey(string key)
+    {
+        var main = Path.Combine(_folder, key + ".json");
+        var backups = Enumerable.Range(1, BackupCount).Select(n => Path.Combine(_folder, $"{key}.bak{n}.json")).Where(File.Exists).ToList();
+        if (!File.Exists(main) && backups.Count == 0) return null;
+        if (File.Exists(main) && ReadMain(main) is { } record) return record;
+        foreach (var backup in backups)
+            if (TryRead(backup) is { } older)
+            {
+                older.LoadedFromBackup = true;
+                return older;
+            }
+        throw new InvalidDataException(
+            "Wheelhouse's saved notes about this iPod are damaged and its backup copies couldn't be read either. You can start fresh; the next sync will re-match the songs.");
     }
 
     private static IpodDeviceRecord? ReadMain(string file)
@@ -160,6 +168,34 @@ public class IpodDeviceRecordStore
             if (File.Exists(path) && TryRead(path) is not null) AtomicFile.RotateBackups(path, n => BackupPath(identity, n), BackupCount);
             AtomicFile.Swap(temp, path);
         }
+    }
+
+    /// <summary>
+    /// Library song ids that are linked on any iPod this store remembers. Each iPod's record is read the same way as
+    /// <see cref="Load"/>: a damaged main file falls back to its newest good backup. A record that can't be read at all
+    /// (every copy damaged, or locked) is skipped. Read-only. Used to warn before songs are removed from the library.
+    /// </summary>
+    public virtual IReadOnlySet<long> LinkedLibraryIds()
+    {
+        var ids = new HashSet<long>();
+        lock (_ioLock)
+        {
+            if (!Directory.Exists(_folder)) return ids;
+            // Main files are "<key>.json"; backups are "<key>.bak<n>.json" (a key may have only backups left).
+            var keys = Directory.EnumerateFiles(_folder, "*.json")
+                .Select(f => Path.GetFileNameWithoutExtension(f))
+                .Select(name => name.Contains('.') ? name[..name.IndexOf('.')] : name)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var key in keys)
+            {
+                IpodDeviceRecord? record;
+                try { record = LoadKey(key); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException) { continue; }
+                if (record is not null)
+                    foreach (var link in record.Songs) ids.Add(link.LibraryTrackId);
+            }
+        }
+        return ids;
     }
 
     private static IpodDeviceRecord? TryRead(string file)

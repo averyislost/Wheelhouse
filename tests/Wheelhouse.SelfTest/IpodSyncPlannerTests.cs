@@ -315,9 +315,18 @@ public static class IpodSyncPlannerTests
         var lib = new List<Track> { s.Like(1, 101), s.Like(2, 102), s.Like(7, 107), s.Like(7, 117), s.File(120) };
         var sel = IpodSyncPlanner.Plan(Simple(s, lib, new HashSet<long> { 101 }, null, IpodSyncMode.Selected));
         var pid2 = IpodSyncScenario.Pid(2);
-        t.True("selected mode, no record: a matched song that isn't chosen is not removed, no link, in Review with it as the candidate",
-            sel.Remove.Count == 0 && sel.NewLinks.All(l => l.IpodPersistentId != pid2)
-            && sel.Review.SingleOrDefault(r => r.OnIpod.DbTrackId == pid2) is { } r2 && r2.Candidates.Select(c => c.Id).SequenceEqual([102L]));
+        t.True("selected mode, no record: a matched song that isn't chosen is not removed and not linked",
+            sel.Remove.Count == 0 && sel.NewLinks.All(l => l.IpodPersistentId != pid2) && !sel.OnIpod.ContainsKey(102)
+            && sel.LinksAfter.All(l => l.IpodPersistentId != pid2 && l.LibraryTrackId != 102));
+        t.True("selected mode: a matched song that isn't chosen is not in Review (it is in the library) and not added",
+            sel.Review.All(r => r.OnIpod.DbTrackId != pid2) && sel.Add.All(a => a.Song.Id != 102)
+            && sel.Skipped.All(x => x.Song.Id != 102) && sel.Update.All(u => u.Song.Id != 102));
+        t.True("selected mode: a chosen match is still linked",
+            sel.NewLinks.Any(l => l.IpodPersistentId == IpodSyncScenario.Pid(1) && l.LibraryTrackId == 101) && sel.OnIpod.ContainsKey(101));
+        t.True("selected mode: an iPod song that isn't in the library is still in Review",
+            sel.Review.SingleOrDefault(r => r.OnIpod.DbTrackId == IpodSyncScenario.Pid(3)) is { Candidates.Count: 0 });
+        t.True("selected mode: Review lists only the iPod songs not matched to one library song (12 songs - 2 exact matches)",
+            sel.Review.Count == 10);
 
         var pid7 = IpodSyncScenario.Pid(7);
         var all = lib.Select(x => x.Id).ToHashSet();

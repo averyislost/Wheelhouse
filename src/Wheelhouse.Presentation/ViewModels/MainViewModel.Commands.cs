@@ -143,11 +143,7 @@ public sealed partial class MainViewModel
             var t = SelectedTrackList().FirstOrDefault() ?? _nowPlaying;
             if (t is not null) _ui.RevealInExplorer(t.Path);
         });
-        AddMusicFolderCommand = new RelayCommand(() =>
-        {
-            var folder = _ui.PickFolder("Choose a folder with your music");
-            if (folder is not null) _ = ImportAsync(new[] { folder });
-        });
+        AddMusicFolderCommand = new RelayCommand(() => _ = AddMusicFolderAsync());
         RescanCommand = new RelayCommand(() => _ = ScanAsync(_library.WatchFolders, "Checking your music folders"), () => !_isScanning);
         NewPlaylistCommand = new RelayCommand(() => NewPlaylist(withSelection: false));
         NewPlaylistFromSelectionCommand = new RelayCommand(() => NewPlaylist(withSelection: true));
@@ -192,6 +188,7 @@ public sealed partial class MainViewModel
             }
             NowPlayingFocusRequested?.Invoke(this, _nowPlaying.Id);
         });
+        CreateLibraryCommands();
     }
 
     /// <summary>Asks the view to scroll the list to a song.</summary>
@@ -308,9 +305,11 @@ public sealed partial class MainViewModel
     public bool IsScanning
     {
         get => _isScanning;
-        private set
+        internal set   // internal: the self-test sets it to check that removing waits for a scan
         {
-            if (Set(ref _isScanning, value)) RescanCommand.RaiseCanExecuteChanged();
+            if (!Set(ref _isScanning, value)) return;
+            RescanCommand.RaiseCanExecuteChanged();
+            RemoveFromLibraryCommand.RaiseCanExecuteChanged();
         }
     }
 

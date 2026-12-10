@@ -235,7 +235,12 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <c:CoverFlowView x:Name="CoverFlow" ItemsSource="{Binding Albums}" SelectedIndex="{Binding CoverFlowIndex}" PlayCommand="{Binding PlayAlbumCommand}" />
+                        <c:CoverFlowView x:Name="CoverFlow" ItemsSource="{Binding Albums}" SelectedIndex="{Binding CoverFlowIndex}" PlayCommand="{Binding PlayAlbumCommand}"
+                                         ContextMenuOpening="OnCoverFlowContextMenuOpening">
+                            <c:CoverFlowView.ContextMenu>
+                                <ContextMenu />
+                            </c:CoverFlowView.ContextMenu>
+                        </c:CoverFlowView>
                         <StackPanel Grid.Row="1" HorizontalAlignment="Center" Margin="0,0,0,6">
                             <TextBlock Text="{Binding CenterAlbum.Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource CoverFlowText}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="520" />
                             <TextBlock Text="{Binding CenterAlbum.Subtitle}" FontSize="12" Foreground="{DynamicResource CoverFlowSubtext}" HorizontalAlignment="Center" Margin="0,2,0,0" />
@@ -278,14 +283,24 @@
                                 <TextBlock Text="Artists" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSubtle}" />
                             </Border>
                             <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
-                                <ListBox Style="{StaticResource BrowserList}" ItemsSource="{Binding ArtistColumn}" SelectedItem="{Binding SelectedArtist}" DisplayMemberPath="Label" />
+                                <ListBox x:Name="ArtistList" Style="{StaticResource BrowserList}" ItemsSource="{Binding ArtistColumn}" SelectedItem="{Binding SelectedArtist}" DisplayMemberPath="Label"
+                                         ContextMenuOpening="OnArtistListContextMenuOpening">
+                                    <ListBox.ContextMenu>
+                                        <ContextMenu />
+                                    </ListBox.ContextMenu>
+                                </ListBox>
                             </Border>
                         </DockPanel>
                         <DockPanel Grid.Column="2">
                             <Border DockPanel.Dock="Top" Background="{DynamicResource HeaderBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,6">
                                 <TextBlock Text="Albums" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSubtle}" />
                             </Border>
-                            <ListBox Style="{StaticResource BrowserList}" ItemsSource="{Binding AlbumColumn}" SelectedItem="{Binding SelectedAlbumItem}" DisplayMemberPath="Label" />
+                            <ListBox x:Name="AlbumList" Style="{StaticResource BrowserList}" ItemsSource="{Binding AlbumColumn}" SelectedItem="{Binding SelectedAlbumItem}" DisplayMemberPath="Label"
+                                     ContextMenuOpening="OnAlbumListContextMenuOpening">
+                                <ListBox.ContextMenu>
+                                    <ContextMenu />
+                                </ListBox.ContextMenu>
+                            </ListBox>
                         </DockPanel>
                     </Grid>
                 </Border>

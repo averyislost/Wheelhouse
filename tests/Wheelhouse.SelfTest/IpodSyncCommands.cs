@@ -163,6 +163,14 @@ public static class IpodSyncCommands
         o.WriteLine($"iPod: {snapshot.Database.Tracks.Count} songs, {Size(snapshot.FreeBytes)} free of {Size(snapshot.CapacityBytes)}");
         o.WriteLine($"Library: {librarySongs} songs");
         o.WriteLine($"Already matched before: {plan.OnIpod.Count - plan.NewLinks.Count}   matched now: {plan.NewLinks.Count}   need Review: {plan.Review.Count}");
+        if (mode == IpodSyncMode.Selected)
+        {
+            // Selected mode leaves alone iPod songs that match a library song that isn't chosen (and songs kept in Review).
+            var placed = plan.OnIpod.Values.Select(p => p.DbTrackId).Concat(plan.Review.Select(r => r.OnIpod.DbTrackId))
+                .Concat(plan.Remove.Select(r => r.OnIpod.DbTrackId)).ToHashSet();
+            var leftAlone = snapshot.Database.Tracks.Select(p => p.DbTrackId).Distinct().Count(id => !placed.Contains(id));
+            o.WriteLine($"Left alone on the iPod (in your library but not chosen, or kept earlier): {leftAlone}");
+        }
         o.WriteLine($"Plan: {plan.Add.Count} to add, {plan.Update.Count} to update, {plan.ReplaceAudio.Count} to replace, {plan.Remove.Count} to remove, "
             + $"{plan.Skipped.Count} can't go on yet, {plan.PlaysAndRatings.Count} with plays/ratings to share, {plan.Playlists.Count} playlist changes");
         Section(o, "To add", plan.Add, a => $"{a.Item.Label} ({Size(a.Item.Bytes)})");

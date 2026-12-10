@@ -226,10 +226,10 @@ public sealed class MusicLibrary : IDisposable
 
     public bool AddWatchFolder(string folder)
     {
-        var full = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var full = NormalizeFolder(folder);
         lock (_lock)
         {
-            if (_data.WatchFolders.Any(f => string.Equals(f, full, StringComparison.OrdinalIgnoreCase))) return false;
+            if (_data.WatchFolders.Any(f => SameFolder(f, full))) return false;
             _data.WatchFolders.Add(full);
             MarkChanged();
         }
@@ -242,7 +242,7 @@ public sealed class MusicLibrary : IDisposable
         bool removed;
         lock (_lock)
         {
-            removed = _data.WatchFolders.RemoveAll(f => string.Equals(f, folder, StringComparison.OrdinalIgnoreCase)) > 0;
+            removed = _data.WatchFolders.RemoveAll(f => SameFolder(f, folder)) > 0;
             if (removed) MarkChanged();
         }
         if (removed) Raise(LibraryChangeKind.WatchFoldersChanged);
@@ -408,6 +408,27 @@ public sealed class MusicLibrary : IDisposable
         }
         _snapshot = null;
     }
+
+    /// <summary>
+    /// A folder's full path without a trailing separator, except a drive root, which keeps it ("C:\"). A drive stored
+    /// as "C:" means the root too (Path.GetFullPath alone would turn it into the current folder on that drive).
+    /// </summary>
+    public static string NormalizeFolder(string folder)
+    {
+        try
+        {
+            var withSeparator = Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(withSeparator));
+        }
+        catch
+        {
+            return folder;
+        }
+    }
+
+    /// <summary>Whether two folder paths name the same folder ("C:" and "C:\" are the same).</summary>
+    public static bool SameFolder(string a, string b) =>
+        string.Equals(NormalizeFolder(a), NormalizeFolder(b), StringComparison.OrdinalIgnoreCase);
 
     public static string NormalizePath(string path)
     {

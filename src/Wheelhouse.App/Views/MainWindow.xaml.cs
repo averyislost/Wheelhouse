@@ -30,7 +30,8 @@ public partial class MainWindow : Window
         SeekSlider.AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(OnSeekEnd), handledEventsToo: true);
         RestorePlacement();
 #if DEBUG
-        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback|smart opens that dialog at startup, for screenshots and checks;
+        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback|smart|folders opens that dialog at startup, for screenshots and
+        // checks ("folders" only shows the Music Folders window; it never removes anything by itself);
         // ipod, ipod-review, ipod-sync and ipod-selected open the practice iPod's page (see App.AttachPracticeIpod).
         if (App.PracticeOpen is { } mode)   // matched once, in App (Practice.FakeIpod.ModeFor)
         {
@@ -48,6 +49,9 @@ public partial class MainWindow : Window
             case "smart": // edits the first smart playlist
                 ContentRendered += (_, _) => Dispatcher.BeginInvoke(() =>
                     _vm.EditSmartPlaylistCommand.Execute(_vm.Playlists.FirstOrDefault(p => p.IsSmart)));
+                break;
+            case "folders":
+                ContentRendered += (_, _) => Dispatcher.BeginInvoke(() => _vm.MusicFoldersCommand.Execute(null));
                 break;
         }
 #endif
@@ -252,6 +256,13 @@ public partial class MainWindow : Window
             _vm.PlaySelectedCommand.Execute(null);
             e.Handled = true;
         }
+        else if (e.Key == Key.Delete && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            // Music: remove from the library (asks first). A regular playlist: remove from the playlist only.
+            if (_vm.IsMusicSource) _vm.RemoveFromLibraryCommand.Execute(null);
+            else if (_vm.SelectedSource?.Kind == SourceKind.Playlist) _vm.RemoveFromPlaylistCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     private void OnSongGridSorting(object sender, DataGridSortingEventArgs e)
@@ -320,11 +331,59 @@ public partial class MainWindow : Window
         }
         menu.Items.Add(addTo);
 
-        if (_vm.SelectedSource?.Kind == SourceKind.Playlist)
-            menu.Items.Add(Item("Remove from Playlist", _vm.RemoveFromPlaylistCommand));
+        // Delete removes from the playlist inside a playlist, and from the library in Music (see OnSongGridKeyDown).
+        var inPlaylist = _vm.SelectedSource?.Kind == SourceKind.Playlist;
+        if (inPlaylist)
+            menu.Items.Add(Item("Remove from Playlist", _vm.RemoveFromPlaylistCommand, "Delete"));
+        menu.Items.Add(Item("Remove from Library…", _vm.RemoveFromLibraryCommand, _vm.IsMusicSource ? "Delete" : null));
 
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Show in File Explorer", _vm.ShowInExplorerCommand));
+    }
+
+    // ---------- Albums and artists (Cover Flow, column browser) ----------
+
+    /// <summary>Right-click on a cover (or the menu key: the center album): Play, Remove from Library….</summary>
+    private void OnCoverFlowContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        var menu = CoverFlow.ContextMenu!;
+        menu.Items.Clear();
+        if (CoverFlow.ItemAt(e.OriginalSource) is not AlbumViewModel album)
+        {
+            e.Handled = true;
+            return;
+        }
+        AddAlbumItems(menu, _vm.PlayAlbumCommand, album);
+    }
+
+    private void OnArtistListContextMenuOpening(object sender, ContextMenuEventArgs e) => FillBrowserMenu(ArtistList, BrowserColumn.Artist, e);
+
+    private void OnAlbumListContextMenuOpening(object sender, ContextMenuEventArgs e) => FillBrowserMenu(AlbumList, BrowserColumn.Album, e);
+
+    /// <summary>The artist or album under the mouse (else the selected one). Nothing for the "All …" entry.</summary>
+    private void FillBrowserMenu(ListBox list, BrowserColumn column, ContextMenuEventArgs e)
+    {
+        var menu = list.ContextMenu!;
+        menu.Items.Clear();
+        var item = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext as BrowserItem
+                   ?? list.SelectedItem as BrowserItem;
+        if (item?.Value is null)
+        {
+            e.Handled = true;
+            return;
+        }
+        AddAlbumItems(menu, _vm.PlayBrowserItemCommand, new BrowserTarget(column, item));
+    }
+
+    private void AddAlbumItems(ContextMenu menu, ICommand play, object target)
+    {
+        var playItem = Item("Play", play);
+        playItem.CommandParameter = target;
+        var remove = Item("Remove from Library…", _vm.RemoveFromLibraryCommand);
+        remove.CommandParameter = target;
+        menu.Items.Add(playItem);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(remove);
     }
 
     private static MenuItem Item(string header, ICommand command, string? gesture = null) =>
@@ -444,6 +503,7 @@ public partial class MainWindow : Window
         var menu = new ContextMenu { PlacementTarget = MenuButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
         menu.Items.Add(Item("Add Music Folder…", _vm.AddMusicFolderCommand, "Ctrl+O"));
         menu.Items.Add(Item("Check Music Folders for Changes", _vm.RescanCommand, "F5"));
+        menu.Items.Add(Item("Music Folders…", _vm.MusicFoldersCommand));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("New Playlist", _vm.NewPlaylistCommand, "Ctrl+N"));
         menu.Items.Add(Item("New Smart Playlist…", _vm.NewSmartPlaylistCommand, "Ctrl+Alt+N"));
@@ -463,6 +523,7 @@ public partial class MainWindow : Window
         "Ctrl+Right / Left\tNext / Previous song\n" +
         "Ctrl+Up / Down\tVolume\n" +
         "Enter\tPlay the selected song\n" +
+        "Delete\tRemove the selected songs (from your library in Music, from the playlist in a playlist)\n" +
         "Ctrl+F\tSearch (Esc clears)\n" +
         "Ctrl+I\tGet Info\n" +
         "Ctrl+Z\tUndo the last edit\n" +

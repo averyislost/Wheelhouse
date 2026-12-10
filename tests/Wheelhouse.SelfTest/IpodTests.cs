@@ -122,6 +122,7 @@ public static class IpodTests
         IpodSyncSelectionTests.Run(t);
         PlaysAndRatingsTests.Run(t);
         IpodSyncPlannerTests.Run(t, dir);
+        IpodPlannerRelinkTests.Run(t, dir);
         IpodChangeSetBuilderTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
         IpodSyncRunnerTests.Run(t, dir);
         IpodPageHelpersTests.Run(t, dir);
@@ -132,6 +133,7 @@ public static class IpodTests
         IpodPageSyncTests.RunAsync(t, dir).GetAwaiter().GetResult();
         IpodReviewTests.RunAsync(t, dir).GetAwaiter().GetResult();
         MainViewModelDeviceTests.RunAsync(t, dir).GetAwaiter().GetResult();
+        LibraryRemovalTests.Run(t);
         IpodWatcherTests.RunAsync(t).GetAwaiter().GetResult();
     }
 

@@ -126,13 +126,18 @@ internal sealed class FakeUi : IUiServices
     }
 
     public bool ShowIpodReview(IpodReviewViewModel viewModel) => OnIpodReview?.Invoke(viewModel) ?? false;
-    public string? PickFolder(string title) => null;
+    public string? PickFolder(string title) => PickFolderAnswer;
     public bool ShowGetInfo(GetInfoViewModel viewModel) => OnGetInfo?.Invoke(viewModel) ?? false;
     public PlaybackSettingsViewModel? LastPlaybackSettings { get; private set; }
     public void ShowPlaybackSettings(PlaybackSettingsViewModel viewModel) => LastPlaybackSettings = viewModel;
     public Func<SmartPlaylistEditorViewModel, bool>? OnSmartEditor { get; set; }
     public bool ShowSmartPlaylistEditor(SmartPlaylistEditorViewModel viewModel) => OnSmartEditor?.Invoke(viewModel) ?? false;
     public string? Prompt(string title, string message, string initialText) => PromptAnswer;
+    /// <summary>The Music Folders window last "shown".</summary>
+    public MusicFoldersViewModel? LastMusicFolders { get; private set; }
+    public void ShowMusicFolders(MusicFoldersViewModel viewModel) => LastMusicFolders = viewModel;
+    /// <summary>What PickFolder answers (null = cancelled).</summary>
+    public string? PickFolderAnswer { get; set; }
     /// <summary>What Confirm answers.</summary>
     public bool ConfirmAnswer { get; set; } = true;
     /// <summary>Every Confirm question asked: title and message.</summary>

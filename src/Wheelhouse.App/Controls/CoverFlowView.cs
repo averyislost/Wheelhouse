@@ -182,6 +182,18 @@ public sealed class CoverFlowView : FrameworkElement
         if (PlayCommand?.CanExecute(album) == true) PlayCommand.Execute(album);
     }
 
+    /// <summary>
+    /// The album a right-click was on (<paramref name="originalSource"/> from the event), or the center album when it
+    /// wasn't on a cover (e.g. the menu key). Null when there are no albums.
+    /// </summary>
+    public object? ItemAt(object? originalSource)
+    {
+        var items = ItemsSource;
+        if (items is null || items.Count == 0) return null;
+        var i = originalSource is Visual v && FindCover(v) is { } cover ? cover.Index : (int)Math.Round(_target);
+        return i >= 0 && i < items.Count ? items[i] : null;
+    }
+
     private static CoverVisual? FindCover(DependencyObject d)
     {
         while (d is not null)
