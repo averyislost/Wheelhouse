@@ -19,4 +19,10 @@
   <ItemGroup>
     <Resource Include="Assets\Wheelhouse.png" />
   </ItemGroup>
+  <!-- Debug builds only: the practice iPod (WHEELHOUSE_DEBUG_OPEN=ipod) is made from these synthetic test fixtures. -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <EmbeddedResource Include="..\..\tests\Wheelhouse.SelfTest\Fixtures\iTunesDB\mm-style.itdb" LogicalName="FakeIpod.iTunesDB" />
+    <EmbeddedResource Include="..\..\tests\Wheelhouse.SelfTest\Fixtures\iTunesDB\play-counts.bin" LogicalName="FakeIpod.PlayCounts" />
+    <EmbeddedResource Include="..\..\tests\Wheelhouse.SelfTest\Fixtures\ArtworkDB\mm-style.ArtworkDB" LogicalName="FakeIpod.ArtworkDB" />
+  </ItemGroup>
 </Project>

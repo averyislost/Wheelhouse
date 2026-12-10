@@ -206,12 +206,12 @@ public static class SoundCheckTests
             t.True("playlist kept", library.Playlists.Any(p => p.Name == "Mine" && p.TrackIds.Contains(5)));
             t.True("no longer needs a reread", !library.NeedsFullReread);
             library.SaveNow();
-            t.Equal("library saved as version 2", 2, store.Load().Version);
+            t.Equal("library saved as the current version", LibraryData.CurrentVersion, store.Load().Version);
             scanner.ScanFoldersAsync(library.WatchFolders).GetAwaiter().GetResult();
             t.Equal("second scan skips the unchanged file", 1, reads);
         }
         using (var again = new MusicLibrary(store, TimeSpan.FromMilliseconds(20)))
-            t.True("a version-2 library needs no reread", !again.NeedsFullReread);
+            t.True("a current-version library needs no reread", !again.NeedsFullReread);
     }
 
     private static (LibraryStore store, string folder, string file) V1Library(string work, string name, Func<string, Track> track, int frames = 100)
@@ -247,7 +247,7 @@ public static class SoundCheckTests
             t.True("a scan of only some watch folders doesn't clear the reread", library.NeedsFullReread && a.store.Load().Version == 1);
             scanner.ScanFoldersAsync(library.WatchFolders).GetAwaiter().GetResult();
             library.SaveNow();
-            t.True("a scan of every watch folder clears it and saves as version 2", !library.NeedsFullReread && a.store.Load().Version == 2);
+            t.True("a scan of every watch folder clears it and saves as the current version", !library.NeedsFullReread && a.store.Load().Version == LibraryData.CurrentVersion);
         }
         var b = V1Library(work, "unreachable", Known);
         using (var library = new MusicLibrary(b.store, TimeSpan.FromMilliseconds(20)))
@@ -412,6 +412,40 @@ public static class SoundCheckTests
         var mp3 = TagReader.Read(mp3Path);
         t.True("mp3: ReplayGain -6.5 dB read", mp3.SoundCheckDb == -6.5, mp3.SoundCheckDb?.ToString());
         t.Equal("mp3: lyrics fingerprint", FileTagExtras.LyricsHash("line one\nline two"), mp3.LyricsHash);
+
+        // Several names in one field are all kept: "; " between them (as MediaMonkey and the iPod show), except in
+        // older ID3v2.3 tags, where "AC/DC" must come back as "AC/DC" (TagLib# splits those at "/").
+        foreach (var version in new byte[] { 4, 3 })
+        {
+            var multiPath = Path.Combine(dir, $"multi-v{version}.mp3");
+            File.Copy(mp3Path, multiPath);
+            using (var f = TagLib.File.Create(multiPath))
+            {
+                var id3 = (TagLib.Id3v2.Tag)f.GetTag(TagLib.TagTypes.Id3v2, true);
+                id3.Version = version;
+                TagLib.Id3v2.TextInformationFrame.Get(id3, "TPE1", true).Text = version == 4 ? ["Drake", "Future"] : ["AC/DC"];
+                TagLib.Id3v2.TextInformationFrame.Get(id3, "TCOM", true).Text = ["Danny Carey", "Adam Jones"];
+                TagLib.Id3v2.TextInformationFrame.Get(id3, "TSO2", true).Text = ["﻿​"];   // "empty" sort album artist
+                f.Save();
+            }
+            var multi = TagReader.Read(multiPath);
+            t.Equal($"mp3 v2.{version}: a tag of only invisible characters reads as blank", "", multi.SortAlbumArtist);
+            if (version == 4)
+            {
+                t.Equal("mp3 v2.4: both artists kept", "Drake; Future", multi.Artist);
+                t.Equal("mp3 v2.4: both composers kept", "Danny Carey; Adam Jones", multi.Composer);
+            }
+            else
+            {
+                t.Equal("mp3 v2.3: \"AC/DC\" stays one artist", "AC/DC", multi.Artist);
+                t.True("mp3 v2.3: both composers kept", multi.Composer.Contains("Danny Carey") && multi.Composer.Contains("Adam Jones"), multi.Composer);
+            }
+            // Writing the song back (as Get Info does) keeps every name.
+            TagWriter.Write(multi);
+            var again = TagReader.Read(multiPath);
+            t.True($"mp3 v2.{version}: names survive a tag edit", again.Artist == multi.Artist && again.Composer == multi.Composer,
+                $"{again.Artist} | {again.Composer}");
+        }
 
         var m4aPath = Path.Combine(dir, "plain.m4a");
         using (var f = TagLib.File.Create(m4aPath))

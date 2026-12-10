@@ -1,0 +1,178 @@
+using Wheelhouse.IPod.Device;
+using Wheelhouse.Presentation.Sync;
+
+namespace Wheelhouse.SelfTest;
+
+/// <summary>A watcher the test drives by hand.</summary>
+internal sealed class FakeIpodWatcher : IIpodWatcher
+{
+    private IReadOnlyList<IpodDriveSeen> _current = [];
+
+    public IReadOnlyList<IpodDriveSeen> Current => _current;
+    public bool Started { get; private set; }
+    public bool Disposed { get; private set; }
+    public event EventHandler? Changed;
+
+    /// <summary>Replaces <see cref="Current"/> and raises <see cref="Changed"/>.</summary>
+    public void Set(params string[] roots)
+    {
+        _current = roots.Select(r => new IpodDriveSeen(r, null)).ToList();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>As <see cref="Set"/>, with volume labels.</summary>
+    public void SetSeen(params IpodDriveSeen[] drives)
+    {
+        _current = drives;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Start() => Started = true;
+
+    public void Dispose() => Disposed = true;
+}
+
+/// <summary>A runner that returns queued results and records each call (the plan, the input, startFresh, whether ct was cancelled).</summary>
+internal sealed class ScriptedRunner : IIpodSyncRunner
+{
+    public Queue<Func<IpodSyncInput, IProgress<IpodSyncProgress>?, CancellationToken, IpodSyncResult>> Next { get; } = new();
+    public List<(IpodSyncInput Input, bool StartFresh)> Calls { get; } = [];
+    public List<IpodSyncPlan> Plans { get; } = [];
+    /// <summary>For each call: was the token already cancelled when the call finished waiting?</summary>
+    public List<bool> Cancelled { get; } = [];
+    /// <summary>When set, Run waits on it (lets tests press Stop mid-sync).</summary>
+    public ManualResetEventSlim? Gate { get; set; }
+
+    public IpodSyncResult Run(string ipodRoot, IpodSyncPlan plan, IpodSyncInput input,
+        IProgress<IpodSyncProgress>? progress = null, CancellationToken ct = default, bool startFresh = false)
+    {
+        lock (Calls)
+        {
+            Calls.Add((input, startFresh));
+            Plans.Add(plan);
+        }
+        try { Gate?.Wait(ct); }
+        catch (OperationCanceledException) { }
+        Func<IpodSyncInput, IProgress<IpodSyncProgress>?, CancellationToken, IpodSyncResult>? next = null;
+        lock (Calls)
+        {
+            Cancelled.Add(ct.IsCancellationRequested);
+            if (Next.Count > 0) next = Next.Dequeue();
+        }
+        if (next is not null) return next(input, progress, ct);
+        return ct.IsCancellationRequested
+            ? new IpodSyncResult(false, "The sync was cancelled. Nothing was changed.", 0, 0, 0, [], null, null)
+            : new IpodSyncResult(true, "Synced: 0 added, 0 updated, 0 removed.", 0, 0, 0, [], null, null);
+    }
+}
+
+/// <summary>Wraps an access so a test can change what Look reports and count the choice saves.</summary>
+internal sealed class WrappedAccess(IIpodAccess inner) : IIpodAccess
+{
+    public Func<IpodLook, IpodLook>? ChangeLook { get; set; }
+    public int SaveChoicesCalls;
+    /// <summary>How many more LoadRecord calls answer "busy" (an IOException, as the store does when the file is locked).</summary>
+    public int BusyLoads { get; set; }
+    /// <summary>When set, SaveChoices waits on it before saving.</summary>
+    public ManualResetEventSlim? SaveGate { get; set; }
+    /// <summary>Set once a SaveChoices call has started (before it waits on the gate).</summary>
+    public ManualResetEventSlim SaveStarted { get; } = new(false);
+
+    public IpodLook Look(string root) => ChangeLook is { } change ? change(inner.Look(root)) : inner.Look(root);
+    public IpodDeviceRecord? LoadRecord(string identity)
+    {
+        if (BusyLoads > 0)
+        {
+            BusyLoads--;
+            throw new IOException("Wheelhouse couldn't read its saved notes about this iPod right now. Nothing was changed. Please try again.");
+        }
+        return inner.LoadRecord(identity);
+    }
+    public void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone)
+    {
+        Interlocked.Increment(ref SaveChoicesCalls);
+        SaveStarted.Set();
+        SaveGate?.Wait(TimeSpan.FromSeconds(30));
+        inner.SaveChoices(identity, mode, selection, ejectWhenDone);
+    }
+    public IpodSyncResult Sync(string root, IpodSyncPlan plan, IpodSyncInput input,
+        IProgress<IpodSyncProgress>? progress, CancellationToken ct, bool startFresh) => inner.Sync(root, plan, input, progress, ct, startFresh);
+    public string? Eject(string root) => inner.Eject(root);
+    public string? CoverHash(Wheelhouse.Core.Models.Track track) => inner.CoverHash(track);
+    public bool IsPresent(string root) => inner.IsPresent(root);
+
+    /// <summary>The same snapshot with a different amount of free space.</summary>
+    public static IpodLook WithFree(IpodLook look, long free) => look with
+    {
+        Snapshot = new IpodSnapshot
+        {
+            Root = look.Snapshot.Root, Database = look.Snapshot.Database, Fingerprint = look.Snapshot.Fingerprint,
+            NeedsRecovery = look.Snapshot.NeedsRecovery, HasPendingPlayCounts = look.Snapshot.HasPendingPlayCounts,
+            HeaderTimeZoneOffset = look.Snapshot.HeaderTimeZoneOffset, FreeBytes = free,
+            CapacityBytes = look.Snapshot.CapacityBytes, Blocker = look.Snapshot.Blocker,
+        },
+    };
+}
+
+/// <summary>The page's planner, watched: records every input and plan, and can hold one call on a gate.</summary>
+internal sealed class PlanSpy
+{
+    private readonly List<IpodSyncInput> _inputs = [];
+    private readonly Dictionary<int, IpodSyncPlan> _plans = [];
+
+    /// <summary>The call number (1-based) that waits on <see cref="Gate"/>; 0 = none.</summary>
+    public int HoldCall { get; set; }
+    public ManualResetEventSlim Gate { get; } = new(false);
+    /// <summary>The call number (1-based) that throws instead of planning; 0 = none.</summary>
+    public int ThrowOnCall { get; set; }
+
+    public int Calls { get { lock (_inputs) return _inputs.Count; } }
+    public IpodSyncInput LastInput { get { lock (_inputs) return _inputs[^1]; } }
+    /// <summary>How many plans have been finished.</summary>
+    public int Finished { get { lock (_inputs) return _plans.Count; } }
+    /// <summary>The plan made by call <paramref name="call"/> (1-based).</summary>
+    public IpodSyncPlan PlanOf(int call) { lock (_inputs) return _plans[call]; }
+
+    public IpodSyncPlan Plan(IpodSyncInput input)
+    {
+        int n;
+        lock (_inputs)
+        {
+            _inputs.Add(input);
+            n = _inputs.Count;
+        }
+        if (n == HoldCall) Gate.Wait(TimeSpan.FromSeconds(30));
+        if (n == ThrowOnCall) throw new InvalidOperationException("a made-up planner failure");
+        var plan = IpodSyncPlanner.Plan(input);
+        lock (_inputs) _plans[n] = plan;
+        return plan;
+    }
+}
+
+internal static class TestPage
+{
+    /// <summary>A page over a rig with no waits, its planner watched by <paramref name="spy"/>, active unless told otherwise.</summary>
+    public static Wheelhouse.Presentation.ViewModels.IpodPageViewModel For(IpodSyncRunnerTests.Rig rig, IIpodAccess access, PlanSpy spy,
+        bool active = true, TimeSpan? debounce = null, Action<string>? beforeFilter = null, FakeUi? ui = null) =>
+        new(rig.Root, rig.Library, access, ui ?? new FakeUi(), new Wheelhouse.Presentation.ViewModels.IpodPageOptions
+        {
+            Plan = spy.Plan, Debounce = debounce ?? TimeSpan.Zero, SaveDelay = TimeSpan.Zero, BeforeFilter = beforeFilter,
+        })
+        { IsActive = active };
+
+    /// <summary>Loads the page and waits for everything it started.</summary>
+    public static async Task LoadAsync(Wheelhouse.Presentation.ViewModels.IpodPageViewModel page)
+    {
+        await page.LoadAsync();
+        await page.WhenIdleAsync();
+    }
+}
+
+internal static class TestAccess
+{
+    /// <summary>A real IpodAccess over a rig's fake iPod and record store, with the given runner and a fake eject
+    /// that records calls in <paramref name="ejects"/> and returns <paramref name="ejectAnswer"/>.</summary>
+    public static IpodAccess For(IpodSyncRunnerTests.Rig rig, IIpodSyncRunner runner, List<string> ejects, string? ejectAnswer = null) =>
+        new(rig.Records, runner, _ => new IpodGuid(IpodSyncRunnerTests.GuidHex, "test", GuidCheck.Unchecked),
+            root => { ejects.Add(root); return ejectAnswer; });
+}

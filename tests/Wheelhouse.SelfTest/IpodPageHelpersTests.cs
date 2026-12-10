@@ -1,0 +1,231 @@
+using System.Globalization;
+using Wheelhouse.Core.Models;
+using Wheelhouse.IPod.ITunesDb;
+using Wheelhouse.Presentation.Sync;
+
+namespace Wheelhouse.SelfTest;
+
+/// <summary>The iPod page's pure helpers: capacity numbers, preview sections and every message. No files, no iPod.</summary>
+public static class IpodPageHelpersTests
+{
+    private const long MB = 1024 * 1024;
+
+    public static void Run(Check t, string dir)
+    {
+        Console.WriteLine("iPod page helpers (capacity, preview, messages):");
+        var saved = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("en-US");
+        try
+        {
+            Capacity(t, dir);
+            Sections(t, dir);
+            Texts(t);
+            Layout(t);
+        }
+        finally { CultureInfo.CurrentCulture = saved; }
+    }
+
+    /// <summary>The page at the window's minimum size (~400 px) and maximised (~800 px and up).</summary>
+    private static void Layout(Check t)
+    {
+        t.Equal("layout: a wide page shows the four picker lists side by side", 4, Wheelhouse.Presentation.ViewModels.IpodPageLayout.PickerColumns(808));
+        t.Equal("layout: a medium page shows them two by two", 2, Wheelhouse.Presentation.ViewModels.IpodPageLayout.PickerColumns(600));
+        t.Equal("layout: the narrowest page shows two, each at least the minimum width", 2, Wheelhouse.Presentation.ViewModels.IpodPageLayout.PickerColumns(392));
+        t.Equal("layout: narrower still shows one list per row", 1, Wheelhouse.Presentation.ViewModels.IpodPageLayout.PickerColumns(300));
+        t.Equal("layout: before the page is measured, the wide layout", 4, Wheelhouse.Presentation.ViewModels.IpodPageLayout.PickerColumns(double.NaN));
+        t.True("layout: header buttons go below the name only on a narrow page",
+            Wheelhouse.Presentation.ViewModels.IpodPageLayout.HeaderButtonsBelow(392) && !Wheelhouse.Presentation.ViewModels.IpodPageLayout.HeaderButtonsBelow(808)
+            && !Wheelhouse.Presentation.ViewModels.IpodPageLayout.HeaderButtonsBelow(0));
+    }
+
+    private static void Capacity(Check t, string dir)
+    {
+        const long gb = 1_000_000_000;
+        var c = IpodCapacity.From(160 * gb, 30 * gb, 120 * gb, new IpodSyncPlan { FreeAfter = 28 * gb });
+        t.True("capacity: Other is what is left after Free and Music", c.Other == 10 * gb && c.Music == 120 * gb);
+        t.True("capacity: This sync is free now minus free after, and it fits", c.ThisSync == 2 * gb && c.Fits && c.NeedsMore == 0 && c.NeedsMoreLabel is null);
+
+        var tight = IpodCapacity.From(160 * gb, 30 * gb, 120 * gb, new IpodSyncPlan { FreeAfter = 50 * MB });
+        t.True("capacity: a plan that leaves under the reserve doesn't fit and needs the difference",
+            !tight.Fits && tight.NeedsMore == 50 * MB && tight.NeedsMoreLabel == "Needs 50 MB more", tight.NeedsMoreLabel);
+
+        var frees = IpodCapacity.From(160 * gb, 30 * gb, 120 * gb, new IpodSyncPlan { FreeAfter = 31 * gb });
+        t.True("capacity: a sync that frees space says so", frees.ThisSync < 0 && frees.ThisSyncLabel.StartsWith("This sync frees "), frees.ThisSyncLabel);
+        var none = IpodCapacity.From(160 * gb, 30 * gb, 120 * gb, null);
+        t.True("capacity: no plan means no change and it fits", none.ThisSync == 0 && none.Fits && none.FreeAfter == 30 * gb
+            && none.ThisSyncLabel == "This sync: no change");
+        t.True("capacity: labels use the app's size format", c.MusicLabel == "Music " + Wheelhouse.Core.Util.TimeFormat.Size(120 * gb)
+            && c.FreeLabel == "Free " + Wheelhouse.Core.Util.TimeFormat.Size(28 * gb) && c.OtherLabel.StartsWith("Other "));
+        t.True("capacity: Other is never negative", IpodCapacity.From(100, 80, 50, null).Other == 0);
+
+        var shareCases = new[] { c, tight, frees, none, IpodCapacity.From(160 * gb, 1 * gb, 120 * gb, new IpodSyncPlan { FreeAfter = -5 * gb }),
+            IpodCapacity.From(0, 0, 0, null), IpodCapacity.From(100, 0, 150, null) };
+        var okShares = shareCases.All(x =>
+        {
+            var (m, o, s, f) = x.Shares();
+            return new[] { m, o, s, f }.All(v => v is >= 0 and <= 1) && m + o + s + f <= 1.0000001;
+        });
+        t.True("capacity: every share is 0..1 and they never add up to more than 1, even when the plan doesn't fit", okShares);
+        t.True("capacity: a selection that fits beside Other and the reserve", c.SelectionFits(10 * gb) && !c.SelectionFits(150 * gb));
+
+        var db = ITunesDbReader.Read(File.ReadAllBytes(Path.Combine(dir, "mm-style.itdb")));
+        var doubled = new ITunesDatabase { Header = db.Header, DatasetTypes = db.DatasetTypes, Tracks = db.Tracks.Concat(db.Tracks.Take(1)).ToList(),
+            Playlists = db.Playlists, Albums = db.Albums };
+        var once = db.Tracks.GroupBy(x => x.DbTrackId).Sum(g => (long)g.First().Size);
+        t.True("MusicBytes counts each persistent id once", IpodCapacity.MusicBytes(db) == once && IpodCapacity.MusicBytes(doubled) == once && once > 0);
+    }
+
+    private static IpodTrack Ipod(ulong pid, string title, uint size = 0) =>
+        new() { DbTrackId = pid, TrackId = (uint)pid, Size = size, Strings = new Dictionary<int, string> { [MhodType.Title] = title } };
+
+    private static Track Song(long id, string title = "Song", long size = 4 * MB) => new() { Id = id, Title = title, Artist = "A", Album = "B", FileSize = size };
+
+    private static void Sections(Check t, string dir)
+    {
+        var empty = new IpodSyncPlan();
+        t.True("preview: an empty plan has no sections and IsEmpty", IpodPreview.IsEmpty(empty) && IpodPreview.Sections(empty).Count == 0);
+
+        // Titles for many, one, and some unticked.
+        IpodSyncPlan Adds(int n, params int[] unticked) => new()
+        {
+            Add = Enumerable.Range(1, n).Select(i => (new IpodPlanItem($"add:{i}", $"Song {i}", 4 * MB, unticked.Contains(i)), Song(i))).ToList(),
+        };
+        string AddTitle(IpodSyncPlan p) => IpodPreview.Sections(p).Single().Title;
+        t.Equal("preview: add title for many songs", "Add 12 songs (48 MB)", AddTitle(Adds(12)));
+        t.Equal("preview: add title for one song", "Add 1 song (4 MB)", AddTitle(Adds(1)));
+        t.Equal("preview: add title with some unticked counts only the ticked ones", "Add 10 of 12 songs (40 MB)", AddTitle(Adds(12, 3, 4)));
+        var addSection = IpodPreview.Sections(Adds(3, 2)).Single();
+        t.True("preview: add lines are ticked exactly when the item isn't unticked",
+            addSection is { Kind: IpodPreviewKind.Add, CanUntick: true, Count: 3 }
+            && addSection.Lines.Select(l => l.Ticked).SequenceEqual([true, false, true])
+            && addSection.Lines.All(l => l.Key is not null && l.Bytes == 4 * MB));
+
+        // Update (tags, cover, replaced audio), Remove, Review, Skipped, Plays, Playlists.
+        var changed = Song(1, "New title"); var sameTags = Song(2, "Same"); var coverOnly = Song(3, "Cover"); var replaced = Song(4, "Replaced");
+        var onIpodChanged = new IpodTrack { DbTrackId = 0x11, Strings = new Dictionary<int, string> { [MhodType.Title] = "Old title", [MhodType.Artist] = "A", [MhodType.Album] = "B" } }; var onIpodSame = new IpodTrack { DbTrackId = 0x12, Strings = new Dictionary<int, string> { [MhodType.Title] = "Same", [MhodType.Artist] = "A", [MhodType.Album] = "B" } };
+        var onIpodCover = new IpodTrack { DbTrackId = 0x13, Strings = new Dictionary<int, string> { [MhodType.Title] = "Cover", [MhodType.Artist] = "A", [MhodType.Album] = "B" } };
+        var plan = new IpodSyncPlan
+        {
+            Update =
+            [
+                (new IpodPlanItem("update:1", "One", 0), changed, onIpodChanged),
+                (new IpodPlanItem("update:2", "Two", 0, true), sameTags, onIpodSame),
+                (new IpodPlanItem("update:3", "Three", 0), coverOnly, onIpodCover),
+            ],
+            ReplaceAudio = [(new IpodPlanItem("replace:4", "Four", 4 * MB), replaced, Ipod(0x14, "Replaced"))],
+            NewCoverHashes = new Dictionary<long, string?> { [3] = "h" },
+            Remove = [(new IpodPlanItem("remove:a", "Gone A", 3 * MB), Ipod(0x21, "A", (uint)(3 * MB))), (new IpodPlanItem("remove:b", "Gone B", 6 * MB, true), Ipod(0x22, "B", (uint)(6 * MB)))],
+            Review = [new IpodReviewItem(Ipod(0x31, "Mystery"), [])],
+            Skipped = [(Song(5, "Flac"), new Wheelhouse.Core.Formats.IpodPlan(), "needs conversion")],
+        };
+        var sections = IpodPreview.Sections(plan);
+        t.True("preview: sections come in the fixed order", sections.Select(s => s.Kind).SequenceEqual(
+            [IpodPreviewKind.Update, IpodPreviewKind.Remove, IpodPreviewKind.Review, IpodPreviewKind.Skipped]));
+        var update = sections[0];
+        t.Equal("preview: update title counts unticked ones out", "Update 3 of 4 songs", update.Title);
+        t.True("preview: update lines say what changed", update.Lines[0].Detail == "title" && update.Lines[1].Detail == "tags"
+            && update.Lines[2].Detail == "cover" && update.Lines[3].Detail == "new audio file", string.Join(" | ", update.Lines.Select(l => l.Detail)));
+        t.True("preview: update lines tick with their items", update.Lines.Select(l => l.Ticked).SequenceEqual([true, false, true, true]) && update.CanUntick);
+        t.Equal("preview: remove title with bytes of the ticked ones", "Remove 1 of 2 songs (3 MB)", sections[1].Title);
+        t.True("preview: remove lines carry the iPod song's size", sections[1].Lines.Select(l => l.Bytes).SequenceEqual([3 * MB, 6 * MB]) && sections[1].CanUntick);
+        t.Equal("preview: review title (one)", "1 iPod song not in your library — Review…", sections[2].Title);
+        t.True("preview: review line says it isn't in the library, has no key and can't be unticked",
+            sections[2].Lines[0] is { Key: null, Detail: "not in your library" } && !sections[2].CanUntick);
+        t.Equal("preview: skipped title", "1 skipped: need conversion (coming soon)", sections[3].Title);
+        t.True("preview: skipped line keeps its reason", sections[3].Lines[0] is { Key: null, Detail: "needs conversion" });
+        t.True("preview: a plan with changes isn't empty", !IpodPreview.IsEmpty(plan));
+
+        var two = new IpodSyncPlan { Review = [new IpodReviewItem(Ipod(0x31, "A"), [Song(1), Song(2)]), new IpodReviewItem(Ipod(0x32, "B"), [])] };
+        var review = IpodPreview.Sections(two).Single();
+        t.True("preview: review title (many) and the possible matches", review.Title == "2 iPod songs not in your library — Review…"
+            && review.Lines[0].Detail == "2 possible matches");
+
+        var playsPlan = new IpodSyncPlan
+        {
+            PlaysAndRatings =
+            [
+                new IpodPlaysChange(Song(1, "P1"), Ipod(1, "P1"),
+                    new PlaysOutcome(new SideValues(80, 3, 0), new SideValues(80, 3, 0), true), new SideValues(80, 3, 0), new SideValues(0, 0, 0)),
+                new IpodPlaysChange(Song(2, "P2"), Ipod(2, "P2"),
+                    new PlaysOutcome(new SideValues(80, 0, 0), new SideValues(80, 0, 0), false), new SideValues(0, 0, 0), new SideValues(80, 0, 0)),
+            ],
+            Playlists =
+            [
+                new IpodPlaylistPlan(IpodPlaylistAction.Create, new Playlist { Id = 1, Name = "Road trip" }, null, "Road trip", Enumerable.Range(1, 24).Select(i => (long)i).ToList()),
+                new IpodPlaylistPlan(IpodPlaylistAction.Create, new Playlist { Id = 2, Name = "Two" }, null, "Two", [1L]),
+                new IpodPlaylistPlan(IpodPlaylistAction.Update, new Playlist { Id = 3, Name = "Gym" }, 9, "Gym", Enumerable.Range(1, 31).Select(i => (long)i).ToList()),
+                new IpodPlaylistPlan(IpodPlaylistAction.Delete, null, 10, "Old mix", []),
+            ],
+        };
+        var both = IpodPreview.Sections(playsPlan);
+        t.True("preview: plays then playlists", both.Select(s => s.Kind).SequenceEqual([IpodPreviewKind.Plays, IpodPreviewKind.Playlists]));
+        t.Equal("preview: plays title", "Plays and ratings from 2 songs", both[0].Title);
+        t.True("preview: plays lines say plays and where the rating came from", both[0].Lines[0].Detail == "+3 plays, rating from iPod"
+            && both[0].Lines[1].Detail == "rating from library" && both[0].Lines.All(l => l.Key is null), string.Join(" | ", both[0].Lines.Select(l => l.Detail)));
+        t.Equal("preview: playlists title leaves out nothing it needs and counts each kind",
+            "Playlists: 2 to add, 1 to update, 1 to remove (other playlists on the iPod are left alone)", both[1].Title);
+        t.True("preview: playlist lines", both[1].Lines.Select(l => l.Label).SequenceEqual(
+            ["Add “Road trip” (24 songs)", "Add “Two” (1 song)", "Update “Gym” (31 songs)", "Remove “Old mix”"]) && both[1].Lines.All(l => l.Key is null));
+        var onlyRemove = IpodPreview.Sections(new IpodSyncPlan { Playlists = [playsPlan.Playlists[3]] }).Single();
+        t.True("preview: playlist title leaves out the zero parts",
+            onlyRemove.Title == "Playlists: 1 to remove (other playlists on the iPod are left alone)");
+
+        // A full plan from the planner scenario has every kind of line in the documented order.
+        var db = ITunesDbReader.Read(File.ReadAllBytes(Path.Combine(dir, "mm-style.itdb")));
+        var work = Path.Combine(Path.GetTempPath(), "wheelhouse-helpers-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(work);
+        try
+        {
+            var s = new IpodSyncScenario { Folder = work, Database = db };
+            var full = IpodSyncPlanner.Plan(s.FullInput(IpodSyncScenario.Snapshot(db, 50_000_000_000)));
+            var kinds = IpodPreview.Sections(full).Select(x => (int)x.Kind).ToList();
+            t.True("preview: a real plan's sections are in order with no repeats", kinds.SequenceEqual(kinds.Order().Distinct()) && kinds.Count >= 5,
+                string.Join(",", kinds));
+            var adds = IpodPreview.Sections(full).First(x => x.Kind == IpodPreviewKind.Add);
+            t.True("preview: a real plan's unticked add shows as unticked", adds.Lines.Single(l => l.Key == "add:202").Ticked == false
+                && adds.Lines.Single(l => l.Key == "add:200").Ticked && adds.Title.StartsWith("Add 1 of 2 songs"), adds.Title);
+        }
+        finally { try { Directory.Delete(work, true); } catch (IOException) { } }
+    }
+
+    private static void Texts(Check t)
+    {
+        var us = new CultureInfo("en-US");
+        t.Equal("text: not synced yet", "Not synced with Wheelhouse yet", IpodPageText.SyncedTag(null, TimeZoneInfo.Utc, us));
+        var newYork = TimeZoneInfo.CreateCustomTimeZone("test-eastern", TimeSpan.FromHours(-5), "test", "test");
+        t.Equal("text: synced tag in the iPod owner's time", "Synced Wednesday, December 9, 2026 at 4:12 PM",
+            IpodPageText.SyncedTag(new DateTime(2026, 12, 9, 21, 12, 0, DateTimeKind.Utc), newYork, us));
+
+        var ok = new IpodSyncResult(true, "Synced: 12 added, 3 updated, 0 removed.", 12, 3, 0, [], null, null);
+        t.Equal("text: result line", "Added 12, updated 3, removed 0. Synced 4:12 PM.", IpodPageText.ResultLine(ok, new DateTime(2026, 12, 9, 16, 12, 0), us));
+        var refused = new IpodSyncResult(false, "Something went wrong. Nothing was changed.", 0, 0, 0, [], null, null);
+        t.Equal("text: a failed result shows its own message", refused.Message, IpodPageText.ResultLine(refused, DateTime.Now, us));
+        t.Equal("text: iPod gone after a failed sync", IpodPageText.Unplugged, IpodPageText.FailureMessage(refused, ipodStillThere: false));
+        t.Equal("text: iPod still there keeps the runner's message", refused.Message, IpodPageText.FailureMessage(refused, ipodStillThere: true));
+        var halfDone = new IpodSyncResult(false, "The sync stopped: disk error. Wheelhouse first finished an earlier sync.", 0, 0, 0, [], null, null);
+        var after = IpodPageText.FailureMessage(halfDone, ipodStillThere: false);
+        t.True("text: iPod gone after the runner changed things doesn't promise nothing changed",
+            after == IpodPageText.UnpluggedAfterChange && !after.Contains("Nothing was changed"));
+        t.True("text: iPod gone with the sentence in the runner's message uses the full unplugged text",
+            IpodPageText.FailureMessage(refused, ipodStillThere: false) == IpodPageText.Unplugged);
+        t.Equal("text: a synced result keeps its message even if the iPod is gone", ok.Message, IpodPageText.FailureMessage(ok, ipodStillThere: false));
+
+        t.Equal("text: big removal question", "This sync will remove 3,790 songs from your iPod. Remove them?", IpodPageText.BigRemovalQuestion(3790));
+        t.Equal("text: not enough space", "Not enough space: this sync needs 50 MB more. Unselect some playlists or artists.", IpodPageText.NotEnoughSpace(50 * MB));
+        t.Equal("text: detail line", "149 GB · FAT32", IpodPageText.DetailLine(160_000_000_000, "FAT32"));
+        t.Equal("text: detail line without a format", "149 GB", IpodPageText.DetailLine(160_000_000_000, ""));
+        t.Equal("text: picker total (fits)", "1,204 songs · 5.1 GB · fits", IpodPageText.PickerTotal(1204, (long)(5.1 * 1024 * 1024 * 1024), true));
+        t.Equal("text: picker total (one song, doesn't fit)", "1 song · 4 MB · doesn't fit", IpodPageText.PickerTotal(1, 4 * MB, false));
+        t.Equal("text: row count (many)", "12 songs · 48 MB", IpodPageText.RowCount(12, 48 * MB));
+        t.Equal("text: row count (one)", "1 song · 4 MB", IpodPageText.RowCount(1, 4 * MB));
+        t.Equal("text: read failure", "Wheelhouse couldn't read this iPod (the disk is gone). Unplug it, plug it back in, and try again.",
+            IpodPageText.ReadFailed("the disk is gone"));
+        t.Equal("text: eject failure", "Wheelhouse couldn't eject the iPod. Close any program using it and try again.",
+            IpodPageText.EjectFailed("Close any program using it and try again."));
+
+        var refusals = new[] { IpodPageText.Unplugged, IpodPageText.RemovalDeclined };
+        t.True("text: refusals that change nothing say so", refusals.All(r => r.Contains("Nothing was changed.")));
+        t.True("text: no message shows the iPod's ID", new[] { IpodPageText.LoadedFromBackup, IpodPageText.NeedsRecovery, IpodPageText.StartFreshQuestion,
+            IpodPageText.Unplugged, IpodPageText.Ejected, IpodPageText.Disconnected }.All(m => !m.Contains(IpodSyncRunnerTests.GuidHex)));
+    }
+}

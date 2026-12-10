@@ -34,6 +34,30 @@ public partial class MessageWindow : Window
     public static bool Ask(Window? owner, string title, string message, string okLabel = "OK", string cancelLabel = "Cancel") =>
         Create(owner, title, message, okLabel, cancelLabel).ShowDialog() == true;
 
+    /// <summary>Asks a yes/no question with a list one click away ("Show the songs (3,790)"); true if the person chose
+    /// <paramref name="okLabel"/>. The list is virtualised, so thousands of lines are fine.</summary>
+    public static bool AskWithList(Window? owner, string title, string message, string okLabel, IReadOnlyList<string> items)
+    {
+        var w = Create(owner, title, message, okLabel, "Cancel");
+        var list = new ListBox
+        {
+            ItemsSource = items, MaxHeight = 260, Margin = new Thickness(0, 6, 0, 0), BorderThickness = new Thickness(1),
+            Background = Brushes.Transparent,
+        };
+        list.SetResourceReference(Control.BorderBrushProperty, "BorderBrush");
+        list.SetResourceReference(Control.ForegroundProperty, "TextMuted");
+        VirtualizingPanel.SetIsVirtualizing(list, true);
+        VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
+        ScrollViewer.SetCanContentScroll(list, true);
+        var expander = new Expander
+        {
+            Header = $"Show the songs ({items.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)})",
+            Content = list, Margin = new Thickness(0, 0, 0, 4),
+        };
+        w.Body.Children.Add(expander);
+        return w.ShowDialog() == true;
+    }
+
     private static MessageWindow Create(Window? owner, string title, string message, string ok, string? cancel)
     {
         var w = new MessageWindow(title, message, ok, cancel);

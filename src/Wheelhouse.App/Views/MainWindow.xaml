@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:c="clr-namespace:Wheelhouse.App.Controls"
         xmlns:conv="clr-namespace:Wheelhouse.App.Converters"
+        xmlns:v="clr-namespace:Wheelhouse.App.Views"
         Title="Wheelhouse" Width="1360" Height="840" MinWidth="980" MinHeight="600"
         Background="{DynamicResource WindowBackground}"
         Foreground="{DynamicResource TextBrush}"
@@ -177,9 +178,21 @@
                         </Button>
 
                         <TextBlock Text="DEVICES" Style="{StaticResource SectionHeader}" />
-                        <StackPanel Orientation="Horizontal" Margin="12,2,8,0" Opacity="0.85">
+                        <ListBox Style="{StaticResource SidebarList}" ItemsSource="{Binding DeviceSources}" SelectedItem="{Binding SelectedSource, Converter={StaticResource SourceForList}, ConverterParameter=Devices}"
+                                 Visibility="{Binding HasDevices, Converter={StaticResource BoolToVis}}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconDevice}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" />
+                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <StackPanel Orientation="Horizontal" Margin="12,2,8,0" Opacity="0.85"
+                                    Visibility="{Binding HasDevices, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
                             <Path Data="{StaticResource IconDevice}" Stroke="{DynamicResource TextSubtle}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,1,10,0" VerticalAlignment="Top" />
-                            <TextBlock Text="iPod syncing arrives in the next build." TextWrapping="Wrap" Width="160" FontSize="12" Foreground="{DynamicResource TextSubtle}" />
+                            <TextBlock Text="Plug in an iPod to sync it." TextWrapping="Wrap" Width="160" FontSize="12" Foreground="{DynamicResource TextSubtle}" />
                         </StackPanel>
 
                         <TextBlock Text="PLAYLISTS" Style="{StaticResource SectionHeader}" />
@@ -282,8 +295,8 @@
                     <TextBlock Text="{Binding SourceTitle}" FontSize="22" FontWeight="Bold" />
                 </Border>
 
-                <!-- Songs -->
-                <Grid Grid.Row="1">
+                <!-- Songs (an iPod's page replaces them while the iPod is selected) -->
+                <Grid Grid.Row="1" Visibility="{Binding ShowSongList, Converter={StaticResource BoolToVis}}">
                     <DataGrid x:Name="SongGrid" Style="{StaticResource SongGrid}" ItemsSource="{Binding Tracks}"
                               SelectionChanged="OnSongSelectionChanged" MouseDoubleClick="OnSongDoubleClick"
                               Sorting="OnSongGridSorting" PreviewKeyDown="OnSongGridKeyDown" ContextMenuOpening="OnSongContextMenuOpening">
@@ -349,6 +362,10 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+
+                <!-- The selected iPod's page -->
+                <v:IpodPage Grid.RowSpan="2" DataContext="{Binding CurrentIpodPage}"
+                            Visibility="{Binding DataContext.IsIpodSource, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
             </Grid>
 
             <!-- Up Next -->

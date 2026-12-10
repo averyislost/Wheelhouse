@@ -1,0 +1,382 @@
+using Wheelhouse.Core.Formats;
+using Wheelhouse.Core.Library;
+using Wheelhouse.Core.Models;
+using Wheelhouse.IPod.ITunesDb;
+
+namespace Wheelhouse.Presentation.Sync;
+
+/// <summary>
+/// Works out what a sync would change (spec "Planner"). Pure: no clock, no randomness, and the only questions it asks
+/// about files go through <see cref="IpodSyncInput.CoverHash"/> and <see cref="IpodSyncInput.WhyNotCopyable"/>, so the
+/// same input always gives the same plan and it can rerun for the preview.
+/// </summary>
+public static partial class IpodSyncPlanner
+{
+    public static IpodSyncPlan Plan(IpodSyncInput input)
+    {
+        var w = new Work(input);
+        w.LinkFromRecord();
+        w.MatchTheRest();
+        w.ApplyReview();
+        w.PlanLinkedSongs();
+        w.PlanNewSongs();
+        w.PlanPlays();
+        return w.Finish(PlanPlaylists(w));
+    }
+
+    /// <summary>
+    /// The playlists to sync and their songs in library order: every playlist in "Entire library" mode, the ticked ones in
+    /// "Selected" mode. Smart playlists are evaluated now with a seed from their id (decision 4).
+    /// </summary>
+    public static (IReadOnlyList<Playlist> Playlists, IReadOnlyDictionary<long, IReadOnlyList<long>> Members) PlaylistsToSync(
+        MusicLibrary library, IpodSyncMode mode, IpodSelection selection)
+    {
+        var ticked = selection.PlaylistIds.ToHashSet();
+        var playlists = library.Playlists.Where(p => mode == IpodSyncMode.EntireLibrary || ticked.Contains(p.Id)).ToList();
+        var members = playlists.ToDictionary(p => p.Id,
+            p => (IReadOnlyList<long>)library.GetPlaylistTracks(p.Id, new Random((int)p.Id)).Select(t => t.Id).ToList());
+        return (playlists, members);
+    }
+
+    /// <summary>More than this many songs gone from the library (and over half of the synced ones) counts as "most are gone".</summary>
+    private const int MassGoneMinimum = 20;
+
+    internal static string Label(Track t) => string.IsNullOrWhiteSpace(t.Artist) ? t.DisplayTitle : $"{t.DisplayTitle} - {t.Artist}";
+
+    internal static string Label(IpodTrack p) =>
+        (string.IsNullOrWhiteSpace(p.Title) ? "(untitled)" : p.Title) + (string.IsNullOrWhiteSpace(p.Artist) ? "" : $" - {p.Artist}");
+
+    /// <summary>The key of an iPod song's removal line.</summary>
+    public static string RemoveKey(ulong persistentId) => $"remove:0x{persistentId:x16}";
+
+    /// <summary>Whether the tags Wheelhouse would send differ from what the iPod has now (used for links with no history).</summary>
+    internal static bool DiffersOnIpod(Track t, IpodTrack p) => DifferencesOnIpod(t, p).Count > 0;
+
+    /// <summary>
+    /// Which tags differ between the library song and the iPod's copy, as (field name, library value, iPod value).
+    /// Used by the planner (any difference = update) and by the preview command to explain the updates.
+    /// </summary>
+    public static IReadOnlyList<(string Field, string Library, string Ipod)> DifferencesOnIpod(Track t, IpodTrack p)
+    {
+        var diffs = new List<(string, string, string)>();
+        static uint U(int v) => (uint)Math.Max(0, v);
+        string? S(int type) => p.Strings.TryGetValue(type, out var s) ? s : null;
+        void Text(string field, string? a, string? b)
+        {
+            if (!string.Equals(a ?? "", b ?? "", StringComparison.Ordinal)) diffs.Add((field, a ?? "", b ?? ""));
+        }
+        // Album artist and sort tags: a blank library tag leaves the iPod's value alone, so it isn't a difference.
+        void KeptText(string field, string? a, string? b)
+        {
+            if (IpodSongFacts.KeepIpodIfBlank(a) is not null) Text(field, a, b);
+        }
+        void Number(string field, uint a, uint b)
+        {
+            if (a != b) diffs.Add((field, a.ToString(), b.ToString()));
+        }
+        Text("title", t.DisplayTitle, p.Title);
+        Text("artist", t.Artist, p.Artist);
+        Text("album", t.Album, p.Album);
+        KeptText("album artist", t.AlbumArtist, p.AlbumArtist);
+        Text("genre", IpodSongFacts.IpodGenre(t.Genre), p.Genre);
+        Text("composer", t.Composer, p.Composer);
+        KeptText("sort title", t.SortTitle, S(MhodType.SortTitle));
+        KeptText("sort artist", t.SortArtist, S(MhodType.SortArtist));
+        KeptText("sort album", t.SortAlbum, S(MhodType.SortAlbum));
+        KeptText("sort album artist", t.SortAlbumArtist, S(MhodType.SortAlbumArtist));
+        Number("year", U(t.Year), p.Year);
+        Number("track number", U(t.TrackNumber), p.TrackNumber);
+        Number("track count", U(t.TrackCount), p.TotalTracks);
+        Number("disc number", U(t.DiscNumber), p.DiscNumber);
+        Number("disc count", U(t.DiscCount), p.TotalDiscs);
+        if (t.Compilation != p.Compilation) diffs.Add(("compilation", t.Compilation.ToString(), p.Compilation.ToString()));
+        return diffs;
+    }
+
+    /// <summary>The planner's working state; each step fills one part of the plan.</summary>
+    private sealed partial class Work(IpodSyncInput input)
+    {
+        public readonly IpodSyncInput In = input;
+        public readonly Dictionary<long, Track> ById = input.Library.GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First());
+        /// <summary>iPod songs in database order, one per persistent id.</summary>
+        public readonly List<IpodTrack> IpodSongs = input.Ipod.Database.Tracks.GroupBy(p => p.DbTrackId).Select(g => g.First()).ToList();
+        /// <summary>iPod persistent id → (library id, last-sync values or null for a link made now).</summary>
+        public readonly Dictionary<ulong, (long LibraryId, IpodSongLink? Last)> Links = [];
+        public readonly HashSet<long> LinkedLibrary = [];
+        /// <summary>Links made by hand ("Pair with") in this plan: confirmed, so kept even when not chosen.</summary>
+        public readonly HashSet<ulong> Paired = [];
+        /// <summary>iPod songs already decided (removed) that must not be matched again.</summary>
+        public readonly HashSet<ulong> Handled = [];
+        public List<(IpodTrack Ipod, IReadOnlyList<Track> Candidates)> Unplaced = [];
+
+        public readonly List<(IpodPlanItem, Track)> Add = [];
+        public readonly List<(IpodPlanItem, Track, IpodTrack)> Update = [];
+        public readonly List<(IpodPlanItem, Track, IpodTrack)> Replace = [];
+        public readonly List<(IpodPlanItem, IpodTrack)> Remove = [];
+        public readonly List<IpodReviewItem> Review = [];
+        public readonly List<(Track, IpodPlan, string)> Skipped = [];
+        public readonly List<IpodPlaysChange> Plays = [];
+        /// <summary>Plays outcome of every linked song (by persistent id), changed or not.</summary>
+        public readonly Dictionary<ulong, PlaysOutcome> Outcomes = [];
+        public readonly Dictionary<long, string?> NewCovers = [];
+        /// <summary>Cover hashes read this plan (songs whose file changed), by library id.</summary>
+        public readonly Dictionary<long, string?> CoverNow = [];
+        /// <summary>Linked songs whose file changed but have nothing to send: the record just takes the new file facts.</summary>
+        public readonly HashSet<long> FileOnly = [];
+        /// <summary>Library songs held back from adding because they may already be on the iPod (Review or kept songs).</summary>
+        public readonly HashSet<long> HeldForReview = [];
+
+        /// <summary>Held back because an iPod song in Review may be this one (as opposed to a song the user chose to keep).</summary>
+        public readonly HashSet<long> HeldInReview = [];
+        /// <summary>Most of the record's songs are gone from the library: their removals are left unticked.</summary>
+        public bool MassGone;
+        public bool AnyForcedUnticked;
+
+        public IpodPlanItem Item(string key, string label, long bytes, bool forceUnticked = false) =>
+            new(key, label, bytes, In.Unticked.Contains(key) || (forceUnticked && !In.Ticked.Contains(key)));
+
+        public static bool IsTicked(IpodPlanItem item) => !item.Unticked;
+
+        public void RemoveSong(IpodTrack p, bool forceUnticked = false)
+        {
+            Handled.Add(p.DbTrackId);
+            // A key in both Ticked and Unticked stays held (untick wins), and the warning still clears for it.
+            var key = RemoveKey(p.DbTrackId);
+            AnyForcedUnticked |= forceUnticked && !In.Ticked.Contains(key);
+            Remove.Add((Item(key, Label(p), p.Size, forceUnticked), p));
+        }
+
+        /// <summary>Persistent ids of the iPod songs whose removal is ticked.</summary>
+        public HashSet<ulong> RemovedTicked() => Remove.Where(r => IsTicked(r.Item1)).Select(r => r.Item2.DbTrackId).ToHashSet();
+
+        private void Link(ulong persistentId, long libraryId, IpodSongLink? last)
+        {
+            Links[persistentId] = (libraryId, last);
+            LinkedLibrary.Add(libraryId);
+        }
+
+        /// <summary>
+        /// Links from the record. A link whose iPod song is gone is dropped (its library song is matched again). A link
+        /// whose library song is gone: removed from the iPod in "Entire library" mode, otherwise matched again (Review).
+        /// </summary>
+        public void LinkFromRecord()
+        {
+            if (In.Record is not { } record) return;
+            var onIpod = IpodSongs.ToDictionary(p => p.DbTrackId);
+            // A library that is empty, or that has lost most of what was synced (a wrong folder, a failed drive), must not
+            // turn into a list of ticked removals: those removals are left unticked and the plan carries a warning.
+            var onIpodLinks = record.Songs.Where(l => onIpod.ContainsKey(l.IpodPersistentId)).ToList();
+            var gone = onIpodLinks.Count(l => !ById.ContainsKey(l.LibraryTrackId));
+            MassGone = In.Mode == IpodSyncMode.EntireLibrary && gone > 0
+                && (ById.Count == 0 || (gone > MassGoneMinimum && gone * 2 > onIpodLinks.Count));
+            foreach (var link in record.Songs)
+            {
+                if (!onIpod.TryGetValue(link.IpodPersistentId, out var song)) continue;
+                if (Links.ContainsKey(link.IpodPersistentId) || LinkedLibrary.Contains(link.LibraryTrackId) || Handled.Contains(song.DbTrackId)) continue;
+                if (!ById.ContainsKey(link.LibraryTrackId))
+                {
+                    if (In.Mode == IpodSyncMode.EntireLibrary) RemoveSong(song, forceUnticked: MassGone);
+                    continue;
+                }
+                Link(link.IpodPersistentId, link.LibraryTrackId, link);
+                if (link.HandPaired) Paired.Add(link.IpodPersistentId);
+            }
+        }
+
+        /// <summary>
+        /// The matcher pairs unlinked iPod songs with unlinked library songs. A match to a song that isn't chosen is not
+        /// linked (it would be removed on an unconfirmed match): it goes to Review with that song as its only candidate.
+        /// </summary>
+        public void MatchTheRest()
+        {
+            var library = In.Library.Where(t => !LinkedLibrary.Contains(t.Id)).ToList();
+            var ipod = IpodSongs.Where(p => !Links.ContainsKey(p.DbTrackId) && !Handled.Contains(p.DbTrackId)).ToList();
+            var result = IpodMatcher.Match(library, ipod);
+            var unchosen = new List<(IpodTrack, IReadOnlyList<Track>)>();
+            foreach (var (song, track) in result.Linked)
+            {
+                if (In.Chosen.Contains(track.Id)) Link(song.DbTrackId, track.Id, null);
+                else unchosen.Add((song, [track]));
+            }
+            var order = ipod.Select((p, i) => (p.DbTrackId, i)).ToDictionary(x => x.DbTrackId, x => x.i);
+            Unplaced = result.NotInLibrary.Select(p => (p, (IReadOnlyList<Track>)[]))
+                .Concat(result.Ambiguous).Concat(unchosen)
+                .OrderBy(u => order[u.Item1.DbTrackId]).ToList();
+        }
+
+        /// <summary>
+        /// Review choices: "Pair with" links the song unless that library song is already linked (then the song stays in
+        /// Review without it); "Remove" removes it; songs kept earlier aren't listed. Linked songs are never candidates.
+        /// Candidates stay held back from adding unless their iPod song is really being removed (ticked).
+        /// </summary>
+        public void ApplyReview()
+        {
+            var kept = In.Record?.KeptUnmatched.ToHashSet() ?? [];
+            var waiting = new List<(IpodTrack Ipod, IReadOnlyList<Track> Candidates, bool Kept)>();
+            foreach (var (song, candidates) in Unplaced)
+            {
+                var isKept = kept.Contains(song.DbTrackId);
+                var list = candidates;
+                if (!isKept && Choice(song) == ReviewChoice.PairWith && In.ReviewPairs.TryGetValue(song.DbTrackId, out var target))
+                {
+                    if (ById.ContainsKey(target) && !LinkedLibrary.Contains(target))
+                    {
+                        Link(song.DbTrackId, target, null);
+                        Paired.Add(song.DbTrackId);
+                        continue;
+                    }
+                    list = candidates.Where(c => c.Id != target).ToList();
+                }
+                waiting.Add((song, list, isKept));
+            }
+            foreach (var (song, candidates, isKept) in waiting)
+            {
+                var free = candidates.Where(c => !LinkedLibrary.Contains(c.Id)).ToList();
+                var released = false;
+                if (!isKept)
+                {
+                    Review.Add(new IpodReviewItem(song, free));
+                    if (Choice(song) == ReviewChoice.Remove)
+                    {
+                        RemoveSong(song);
+                        released = IsTicked(Remove[^1].Item1);
+                    }
+                }
+                if (!released)
+                    foreach (var c in free)
+                    {
+                        HeldForReview.Add(c.Id);
+                        if (!isKept) HeldInReview.Add(c.Id);
+                    }
+            }
+        }
+
+        private ReviewChoice Choice(IpodTrack song) => In.ReviewChoices.GetValueOrDefault(song.DbTrackId, ReviewChoice.Keep);
+
+        /// <summary>
+        /// Linked songs: removed when no longer chosen (a hand-paired link is kept), else replaced, updated or left
+        /// alone (decision 2).
+        /// </summary>
+        public void PlanLinkedSongs()
+        {
+            foreach (var song in IpodSongs)
+            {
+                if (!Links.TryGetValue(song.DbTrackId, out var link)) continue;
+                var t = ById[link.LibraryId];
+                if (!In.Chosen.Contains(t.Id))
+                {
+                    if (!Paired.Contains(song.DbTrackId)) RemoveSong(song);
+                }
+                else if (link.Last is null)
+                {
+                    if (DiffersOnIpod(t, song)) Update.Add((Item($"update:{t.Id}", Label(t), 0), t, song));
+                }
+                else PlanChanges(t, song, link.Last);
+            }
+        }
+
+        private void PlanChanges(Track t, IpodTrack song, IpodSongLink last)
+        {
+            var fileChanged = last.FileSize != t.FileSize || last.FileModifiedUtc != t.FileModifiedUtc;
+            var coverChanged = false;
+            if (fileChanged)
+            {
+                var cover = CoverNow[t.Id] = In.CoverHash(t);
+                coverChanged = cover != last.CoverHash;
+                if (coverChanged) NewCovers[t.Id] = cover;
+            }
+            var audioChanged = last.AudioKey != IpodSongFacts.AudioKey(t) || last.LyricsHash != t.LyricsHash;
+            if (audioChanged)
+            {
+                if (In.WhyNotCopyable(t) is { } reason)
+                {
+                    NewCovers.Remove(t.Id);
+                    Skipped.Add((t, FormatInfo.PlanForIpod(t), reason));
+                }
+                else Replace.Add((Item($"replace:{t.Id}", Label(t), t.FileSize), t, song));
+            }
+            else if (coverChanged || last.TagHash != IpodSongFacts.TagHash(t))
+                Update.Add((Item($"update:{t.Id}", Label(t), 0), t, song));
+            else if (fileChanged)
+                FileOnly.Add(t.Id);
+        }
+
+        /// <summary>Chosen songs not on the iPod: added if copyable, otherwise listed with the reason.</summary>
+        public void PlanNewSongs()
+        {
+            foreach (var t in In.Library)
+            {
+                if (!In.Chosen.Contains(t.Id) || LinkedLibrary.Contains(t.Id)) continue;
+                if (HeldForReview.Contains(t.Id))
+                    Skipped.Add((t, FormatInfo.PlanForIpod(t), HeldInReview.Contains(t.Id)
+                        ? "it may already be on the iPod; choose in Review first"
+                        : "it may be the iPod song you chose to keep, so it isn't added again"));
+                else if (In.WhyNotCopyable(t) is { } reason)
+                    Skipped.Add((t, FormatInfo.PlanForIpod(t), reason));
+                else
+                    Add.Add((Item($"add:{t.Id}", Label(t), t.FileSize), t));
+            }
+        }
+
+        /// <summary>Plays, last played and ratings for every linked song (task 11).</summary>
+        public void PlanPlays()
+        {
+            var stale = In.Record?.LoadedFromBackup == true;
+            foreach (var song in IpodSongs)
+            {
+                if (!Links.TryGetValue(song.DbTrackId, out var link)) continue;
+                var t = ById[link.LibraryId];
+                var library = new SideValues(t.Rating, t.PlayCount, IpodTrackMapper.UnixSeconds(t.LastPlayedUtc));
+                var ipod = new SideValues(song.Rating, (int)Math.Min(song.PlayCount, int.MaxValue),
+                    MacTime.ToUnix(song.LastPlayedRaw, In.DeviceZone, In.Ipod.HeaderTimeZoneOffset));
+                // A record read from a backup may be older than the last sync: treating the library's count as the
+                // last-sync count makes the result max(library, iPod), so no plays are lost or counted twice.
+                var last = link.Last is not { } l ? null
+                    : new SideValues(l.Rating, stale ? t.PlayCount : l.PlayCount, l.LastPlayedUnix);
+                var outcome = Outcomes[song.DbTrackId] = PlaysAndRatings.Resolve(library, ipod, last);
+                if (outcome.Library != library || outcome.Ipod != ipod) Plays.Add(new IpodPlaysChange(t, song, outcome, ipod, library));
+            }
+        }
+
+        /// <summary>Library ids of the songs on the iPod after this sync (ticked removals gone, ticked adds in).</summary>
+        public HashSet<long> OnIpodAfter()
+        {
+            var removed = RemovedTicked();
+            var after = Links.Where(l => !removed.Contains(l.Key)).Select(l => l.Value.LibraryId).ToHashSet();
+            foreach (var (item, t) in Add) if (IsTicked(item)) after.Add(t.Id);
+            return after;
+        }
+
+        public IpodSyncPlan Finish(IReadOnlyList<IpodPlaylistPlan> playlists)
+        {
+            var (add, remove, free, big) = Space();
+            var byPid = IpodSongs.ToDictionary(p => p.DbTrackId);
+            var newLinks = NewLinks();
+            return new IpodSyncPlan
+            {
+                Add = Add, Update = Update, ReplaceAudio = Replace, Remove = Remove, Review = Review, Skipped = Skipped,
+                PlaysAndRatings = Plays, Playlists = playlists, NewLinks = newLinks, LinksAfter = LinksAfter(newLinks),
+                NewCoverHashes = NewCovers, OnIpod = Links.ToDictionary(l => l.Value.LibraryId, l => byPid[l.Key]),
+                BytesToAdd = add, BytesToRemove = remove, FreeAfter = free, IsBigRemoval = big,
+                SnapshotFingerprint = In.Ipod.Fingerprint,
+                Warning = AnyForcedUnticked
+                    ? "Most of the songs Wheelhouse put on this iPod aren't in your library any more. Nothing will be removed unless you select it."
+                    : null,
+            };
+        }
+
+        /// <summary>Free after = free + removed + old size of replaced − added − new size of replaced (ticked items only).</summary>
+        private (long Add, long Remove, long FreeAfter, bool Big) Space()
+        {
+            var add = Add.Where(a => IsTicked(a.Item1)).Sum(a => a.Item2.FileSize);
+            var removing = Remove.Where(r => IsTicked(r.Item1)).ToList();
+            var remove = removing.Sum(r => (long)r.Item2.Size);
+            var replaced = Replace.Where(r => IsTicked(r.Item1)).ToList();
+            var oldBytes = replaced.Sum(r => (long)r.Item3.Size);
+            var newBytes = replaced.Sum(r => r.Item2.FileSize);
+            var free = In.Ipod.FreeBytes + remove + oldBytes - add - newBytes;
+            var big = removing.Count > 25 || (long)removing.Count * 20 > IpodSongs.Count;
+            return (add, remove, free, big);
+        }
+    }
+}

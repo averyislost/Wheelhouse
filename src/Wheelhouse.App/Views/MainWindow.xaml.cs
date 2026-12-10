@@ -30,7 +30,16 @@ public partial class MainWindow : Window
         SeekSlider.AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(OnSeekEnd), handledEventsToo: true);
         RestorePlacement();
 #if DEBUG
-        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback|smart opens that dialog at startup, for screenshots and checks.
+        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback|smart opens that dialog at startup, for screenshots and checks;
+        // ipod, ipod-review, ipod-sync and ipod-selected open the practice iPod's page (see App.AttachPracticeIpod).
+        if (App.PracticeOpen is { } mode)   // matched once, in App (Practice.FakeIpod.ModeFor)
+        {
+            ContentRendered += async (_, _) =>
+            {
+                try { await OpenPracticeIpodAsync(mode); }
+                catch (Exception ex) { Services.Log.Error("Debug open " + mode, ex); }
+            };
+        }
         switch (Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_OPEN"))
         {
             case "playback":
@@ -59,6 +68,36 @@ public partial class MainWindow : Window
         Closing += OnClosing;
     }
 
+#if DEBUG
+    /// <summary>Debug hook: selects the practice iPod, then (by mode) opens Review, starts the scripted sync, or picks
+    /// a playlist and an artist in Selected mode.</summary>
+    private async Task OpenPracticeIpodAsync(string mode)
+    {
+        for (var i = 0; i < 100 && _vm.DeviceSources.Count == 0; i++) await Task.Delay(100);
+        if (_vm.DeviceSources.Count == 0) return;
+        _vm.SelectedSource = _vm.DeviceSources[0];
+        if (_vm.CurrentIpodPage is not { } page) return;
+        switch (mode)
+        {
+            case "ipod-review":
+                await page.WhenIdleAsync();
+                if (page.ReviewCommand.CanExecute(null)) page.ReviewCommand.Execute(null);
+                break;
+            case "ipod-sync":
+                await page.WhenIdleAsync();
+                if (page.Sections.FirstOrDefault(s => s.Kind == Presentation.Sync.IpodPreviewKind.Add) is { } add) add.IsExpanded = true;
+                if (page.SyncCommand.CanExecute(null)) page.SyncCommand.Execute(null);
+                break;
+            case "ipod-selected":
+                page.IsSelectedMode = true;
+                await page.WhenIdleAsync();
+                if (page.Playlists.FirstOrDefault() is { } playlist) playlist.IsTicked = true;
+                if (page.Artists.FirstOrDefault() is { } artist) artist.IsTicked = true;
+                break;
+        }
+    }
+#endif
+
     // ---------- Window placement ----------
 
     private void RestorePlacement()
@@ -84,8 +123,36 @@ public partial class MainWindow : Window
         if (s.WindowMaximized) WindowState = WindowState.Maximized;
     }
 
+    private bool _closeConfirmed;
+
+    /// <summary>Closing during an iPod sync asks first (the view model decides); on yes the sync stops, then the window closes.</summary>
+    private async void StopSyncsThenClose()
+    {
+        _closePending = true;
+        bool mayClose;
+        try { mayClose = await _vm.StopSyncsForCloseAsync(); }
+        finally { _closePending = false; }
+        if (!mayClose) return;
+        _closeConfirmed = true;
+        Close();
+    }
+
+    /// <summary>A close is already waiting for the question or for the sync to stop: more close requests are ignored.</summary>
+    private bool _closePending;
+
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        if (_closePending)
+        {
+            e.Cancel = true;
+            return;
+        }
+        if (!_closeConfirmed && _vm.IsSyncingAnyIpod)
+        {
+            e.Cancel = true;
+            StopSyncsThenClose();
+            return;
+        }
         var s = _vm.Settings;
         var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         s.WindowLeft = bounds.Left;
@@ -95,7 +162,7 @@ public partial class MainWindow : Window
         s.WindowMaximized = WindowState == WindowState.Maximized;
         _tick.Stop();
         _mediaKeys?.Dispose();
-        _vm.SaveSettings();
+        _vm.SaveSettings();   // a Debug practice/theme run saves to its temp folder instead (see App.OnStartup)
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)

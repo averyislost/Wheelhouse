@@ -15,6 +15,9 @@ using Wheelhouse.SelfTest;
 // and playback-settings checks.
 // `-- --ipod`: iPod database checks only (no media needed). `-- --ipod-db <iTunesDB or iPod root> [GUID]`: print a summary
 // (and, with a FireWire GUID, whether the stored HASH58 signature verifies).
+// The check runs (`--ipod`, or a media folder) get their own temp folder, so two runs at once don't share the iPod
+// writer lock. Commands that work on a real iPod keep the usual temp folder (and so the real lock).
+if (args.Length >= 1 && (args[0] == "--ipod" || !args[0].StartsWith("--", StringComparison.Ordinal))) TestTemp.Isolate();
 if (args.Length == 1 && args[0] == "--ipod")
 {
     var ipod = new Check();
@@ -100,6 +103,11 @@ if (args.Length == 2 && args[0] == "--ipod-make-test-album")
     Console.WriteLine($"Wrote 3 silent songs (about 10 seconds each) and cover.png to {args[1]}");
     return 0;
 }
+// `-- --ipod-sync-plan <iPod root> [--library <library.json>] [entire | selected playlist:<name> artist:<name> genre:<name> album:<artist>/<album> ...]`:
+// shows what a sync would do. Read-only: nothing is written to the iPod, the library or the saved notes about the iPod.
+if (args.Length >= 2 && args[0] == "--ipod-sync-plan") return IpodSyncCommands.PlanCommand(args[1..]);
+// `-- --ipod-sync-fake <backup folder> <media folder>`: the whole sync flow on a fake iPod made from a backup copy, in a temp folder.
+if (args.Length == 3 && args[0] == "--ipod-sync-fake") return IpodSyncCommands.FakeCommand(args[1], args[2]);
 // `-- --ipod-backup <iPod root, e.g. E:\>`: copy its database folders to %LOCALAPPDATA%\Wheelhouse\iPod Backups (read-only on the iPod).
 if (args.Length == 2 && args[0] == "--ipod-backup")
 {

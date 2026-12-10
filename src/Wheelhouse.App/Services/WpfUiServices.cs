@@ -65,6 +65,15 @@ public sealed class WpfUiServices : IUiServices
 
     public void ShowError(string title, string message) => MessageWindow.Inform(Owner, title, message);
 
+    public bool ConfirmIpodRemoval(string message, IReadOnlyList<string> songs) =>
+        MessageWindow.AskWithList(Owner, "Remove songs from your iPod", message, "Remove", songs);
+
+    public bool ShowIpodReview(IpodReviewViewModel viewModel)
+    {
+        var window = new IpodReviewWindow { DataContext = viewModel, Owner = Owner };
+        return window.ShowDialog() == true;
+    }
+
     public void RevealInExplorer(string path)
     {
         try

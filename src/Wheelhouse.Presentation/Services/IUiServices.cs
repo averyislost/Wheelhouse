@@ -26,5 +26,11 @@ public interface IUiServices
 
     void ShowError(string title, string message);
 
+    /// <summary>Asks before a sync removes many songs; the list of songs is one click away. True = remove them.</summary>
+    bool ConfirmIpodRemoval(string message, IReadOnlyList<string> songs);
+
+    /// <summary>Shows the iPod Review dialog (modal). True if the person clicked Done.</summary>
+    bool ShowIpodReview(IpodReviewViewModel viewModel);
+
     void RevealInExplorer(string path);
 }

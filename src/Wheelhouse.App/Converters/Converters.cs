@@ -40,6 +40,33 @@ public sealed class StarGlyphConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+/// <summary>A share (0-1, from the view model) → a star-sized GridLength, for the iPod capacity bar's columns.</summary>
+public sealed class ShareToStarConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        new GridLength(value is double v && !double.IsNaN(v) ? Math.Max(0, v) : 0, GridUnitType.Star);
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>The iPod page's width → how many picker lists side by side (IpodPageLayout.PickerColumns).</summary>
+public sealed class PickerColumnsConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        Wheelhouse.Presentation.ViewModels.IpodPageLayout.PickerColumns(value is double w ? w : double.NaN);
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>The iPod page's width → whether the header's buttons go under the name (IpodPageLayout.HeaderButtonsBelow).</summary>
+public sealed class HeaderButtonsBelowConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        Wheelhouse.Presentation.ViewModels.IpodPageLayout.HeaderButtonsBelow(value is double w ? w : double.NaN);
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>A width in pixels from a 0-1 fraction and a total (MultiBinding: fraction, total).</summary>
 public sealed class FractionConverter : IMultiValueConverter
 {
@@ -78,19 +105,14 @@ public sealed class ScrollViewportConverter : IMultiValueConverter
 }
 
 /// <summary>
-/// The sidebar has two lists (Library, Playlists) bound to one SelectedSource. Each list only shows the selection
-/// when it belongs to that list, so the other list is cleared and clicking its item again registers as a change.
-/// Parameter: "Library" (Music source) or "Playlists" (everything else).
+/// The sidebar has three lists (Library, Devices, Playlists) bound to one SelectedSource. Each list only shows the
+/// selection when it belongs to that list (<c>SourceItem.Group</c>), so the other lists are cleared and clicking an
+/// item again registers as a change. Parameter: "Library", "Devices" or "Playlists".
 /// </summary>
 public sealed class SourceForListConverter : IValueConverter
 {
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        if (value is not Wheelhouse.Presentation.ViewModels.SourceItem s) return null;
-        var isLibrary = s.Kind == Wheelhouse.Presentation.ViewModels.SourceKind.Music;
-        var wantLibrary = parameter as string == "Library";
-        return isLibrary == wantLibrary ? s : null;
-    }
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is Wheelhouse.Presentation.ViewModels.SourceItem s && s.Group == (string?)parameter ? s : null;
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         value ?? Binding.DoNothing;

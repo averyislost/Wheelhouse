@@ -1,0 +1,177 @@
+using System.Text.Json;
+using Wheelhouse.Core.Library;
+using Wheelhouse.IPod.Device;
+
+namespace Wheelhouse.Presentation.Sync;
+
+/// <summary>Which songs go on the iPod: the whole library, or only what is ticked.</summary>
+public enum IpodSyncMode { EntireLibrary, Selected }
+
+/// <summary>What Wheelhouse remembers about one iPod (spec "Device record"). Stored as JSON, named by IpodIdentity.FileKey.</summary>
+public sealed class IpodDeviceRecord
+{
+    public int Version { get; set; } = 1;
+    public DateTime? LastSyncedUtc { get; set; }
+    /// <summary>IpodSnapshot.Fingerprint right after the last sync (Play Counts consumed).</summary>
+    public string? Fingerprint { get; set; }
+    public IpodSyncMode Mode { get; set; } = IpodSyncMode.EntireLibrary;
+    public IpodSelection Selection { get; set; } = new();
+    public bool EjectWhenDone { get; set; }
+    public List<IpodSongLink> Songs { get; set; } = [];
+    public List<IpodPlaylistLink> Playlists { get; set; } = [];
+    /// <summary>iPod songs the user chose to keep in Review (persistent ids); not asked about again.</summary>
+    public List<ulong> KeptUnmatched { get; set; } = [];
+
+    /// <summary>
+    /// Set by the store when this came from a backup. It is an older copy: per-song last-sync plays may be stale,
+    /// so the planner must not add plays from the difference.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool LoadedFromBackup { get; set; }
+}
+
+/// <summary>What is ticked in "Selected" mode.</summary>
+public sealed class IpodSelection
+{
+    public List<long> PlaylistIds { get; set; } = [];
+    /// <summary>Track.EffectiveAlbumArtist or Track.Artist, compared case-insensitively.</summary>
+    public List<string> Artists { get; set; } = [];
+    public List<string> Genres { get; set; } = [];
+    /// <summary>Track.AlbumKey.</summary>
+    public List<string> AlbumKeys { get; set; } = [];
+
+    /// <summary>A deep copy (the page hands copies to background work and never changes a shared one).</summary>
+    public IpodSelection Clone() => new()
+    {
+        PlaylistIds = [.. PlaylistIds], Artists = [.. Artists], Genres = [.. Genres], AlbumKeys = [.. AlbumKeys],
+    };
+}
+
+/// <summary>One linked song and the values both sides had at the last sync.</summary>
+public sealed class IpodSongLink
+{
+    public ulong IpodPersistentId { get; set; }
+    public long LibraryTrackId { get; set; }
+    public long FileSize { get; set; }
+    public DateTime FileModifiedUtc { get; set; }
+    /// <summary>format|sampleRate|bitrate|durationSeconds (decision 2).</summary>
+    public string AudioKey { get; set; } = "";
+    public string? LyricsHash { get; set; }
+    /// <summary>IpodSongFacts.TagHash of what was sent.</summary>
+    public string TagHash { get; set; } = "";
+    public string? CoverHash { get; set; }
+    /// <summary>0-100, both sides equal after the sync.</summary>
+    public int Rating { get; set; }
+    public int PlayCount { get; set; }
+    /// <summary>0 = never.</summary>
+    public long LastPlayedUnix { get; set; }
+    /// <summary>Made by the user's "Pair with" in Review: kept on the iPod even when the library song isn't chosen. Older records have false.</summary>
+    public bool HandPaired { get; set; }
+}
+
+/// <summary>A library playlist and the iPod playlist it was sent as.</summary>
+public sealed class IpodPlaylistLink
+{
+    public ulong IpodPlaylistId { get; set; }
+    public long LibraryPlaylistId { get; set; }
+}
+
+/// <summary>
+/// Saves and loads device records safely: temp file, then swap, with 3 rotating backups. File names come from
+/// <see cref="IpodIdentity.FileKey"/>, so the iPod's identity never appears on disk.
+/// </summary>
+public class IpodDeviceRecordStore
+{
+    public const int BackupCount = 3;
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+    };
+
+    private readonly string _folder;
+    private readonly object _ioLock = new();
+
+    /// <summary>The usual place: %LOCALAPPDATA%\Wheelhouse\Devices.</summary>
+    public static string DefaultFolder => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Wheelhouse", "Devices");
+
+    public IpodDeviceRecordStore(string folder)
+    {
+        _folder = folder;
+        Directory.CreateDirectory(folder);
+    }
+
+    /// <summary>The record file for an iPod.</summary>
+    public string PathFor(string identity) => Path.Combine(_folder, IpodIdentity.FileKey(identity) + ".json");
+
+    private string BackupPath(string identity, int n) => Path.Combine(_folder, $"{IpodIdentity.FileKey(identity)}.bak{n}.json");
+
+    /// <summary>
+    /// Null = no record yet. A main file with bad or empty contents falls back to the newest good backup
+    /// (<see cref="IpodDeviceRecord.LoadedFromBackup"/> is then set). A file that can't be opened right now (locked,
+    /// no access) is not treated as damaged: an IOException is thrown so the caller can ask the user to try again.
+    /// If every copy is damaged, an InvalidDataException is thrown; the sync runner/page then offers "start fresh".
+    /// </summary>
+    public IpodDeviceRecord? Load(string identity)
+    {
+        lock (_ioLock)
+        {
+            var main = PathFor(identity);
+            var backups = Enumerable.Range(1, BackupCount).Select(n => BackupPath(identity, n)).Where(File.Exists).ToList();
+            if (!File.Exists(main) && backups.Count == 0) return null;
+            if (File.Exists(main) && ReadMain(main) is { } record) return record;
+            foreach (var backup in backups)
+                if (TryRead(backup) is { } older)
+                {
+                    older.LoadedFromBackup = true;
+                    return older;
+                }
+            throw new InvalidDataException(
+                "Wheelhouse's saved notes about this iPod are damaged and its backup copies couldn't be read either. You can start fresh; the next sync will re-match the songs.");
+        }
+    }
+
+    private static IpodDeviceRecord? ReadMain(string file)
+    {
+        try
+        {
+            using var stream = File.OpenRead(file);
+            return JsonSerializer.Deserialize<IpodDeviceRecord>(stream, Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException("Wheelhouse couldn't read its saved notes about this iPod right now. Nothing was changed. Please try again.", ex);
+        }
+    }
+
+    public virtual void Save(string identity, IpodDeviceRecord record)
+    {
+        lock (_ioLock)
+        {
+            var path = PathFor(identity);
+            var temp = path + ".tmp";
+            AtomicFile.WriteTemp(temp, stream => JsonSerializer.Serialize(stream, record, Json));
+            // Only a readable file is worth keeping as a backup; a damaged one must not push good backups out.
+            if (File.Exists(path) && TryRead(path) is not null) AtomicFile.RotateBackups(path, n => BackupPath(identity, n), BackupCount);
+            AtomicFile.Swap(temp, path);
+        }
+    }
+
+    private static IpodDeviceRecord? TryRead(string file)
+    {
+        try
+        {
+            using var stream = File.OpenRead(file);
+            return JsonSerializer.Deserialize<IpodDeviceRecord>(stream, Json);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return null;   // damaged or locked: try the next backup
+        }
+    }
+}

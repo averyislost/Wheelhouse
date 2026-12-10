@@ -23,19 +23,20 @@ public static class TagReader
             using var file = TagLib.File.Create(path, TagLib.ReadStyle.Average | TagLib.ReadStyle.PictureLazy);
             var tag = file.Tag;
             track.Title = Clean(tag.Title);
-            track.Artist = Clean(FirstNonEmpty(tag.Performers));
-            track.AlbumArtist = Clean(FirstNonEmpty(tag.AlbumArtists));
+            var separator = MultiValueSeparator(file);
+            track.Artist = Clean(JoinAll(tag.Performers, separator));
+            track.AlbumArtist = Clean(JoinAll(tag.AlbumArtists, separator));
             track.Album = Clean(tag.Album);
-            track.Genre = Clean(FirstNonEmpty(tag.Genres));
-            track.Composer = Clean(FirstNonEmpty(tag.Composers));
+            track.Genre = Clean(JoinAll(tag.Genres, separator));
+            track.Composer = Clean(JoinAll(tag.Composers, separator));
             track.Year = (int)Math.Min(tag.Year, 9999);
             track.TrackNumber = (int)Math.Min(tag.Track, 999);
             track.TrackCount = (int)Math.Min(tag.TrackCount, 999);
             track.DiscNumber = (int)Math.Min(tag.Disc, 99);
             track.DiscCount = (int)Math.Min(tag.DiscCount, 99);
             track.SortTitle = Clean(tag.TitleSort);
-            track.SortArtist = Clean(FirstNonEmpty(tag.PerformersSort));
-            track.SortAlbumArtist = Clean(FirstNonEmpty(tag.AlbumArtistsSort));
+            track.SortArtist = Clean(JoinAll(tag.PerformersSort, separator));
+            track.SortAlbumArtist = Clean(JoinAll(tag.AlbumArtistsSort, separator));
             track.SortAlbum = Clean(tag.AlbumSort);
             track.HasEmbeddedArtwork = tag.Pictures is { Length: > 0 };
             track.Compilation = CompilationFlag.Read(file);
@@ -103,8 +104,26 @@ public static class TagReader
         return byExtension;
     }
 
-    private static string FirstNonEmpty(string[]? values) =>
-        values?.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? "";
+    /// <summary>
+    /// How to join a field that holds several names (two artists, several composers). Normally "; ", as MediaMonkey
+    /// and the iPod show them. Older MP3 tags (ID3v2.3) are the exception: TagLib# splits their text at every "/",
+    /// so "AC/DC" comes back as "AC" and "DC"; joining with "/" gives the original text back unchanged.
+    /// </summary>
+    private static string MultiValueSeparator(TagLib.File file) =>
+        file.GetTag(TagLib.TagTypes.Id3v2, false) is TagLib.Id3v2.Tag { Version: < 4 } ? "/" : "; ";
 
-    private static string Clean(string? s) => (s ?? "").Replace('\0', ' ').Trim();
+    /// <summary>Every non-empty value, in order (not just the first one, which lost "Drake; Future"'s second artist).</summary>
+    private static string JoinAll(string[]? values, string separator) =>
+        values is null ? "" : string.Join(separator, values.Select(v => v?.Trim() ?? "").Where(v => v.Length > 0));
+
+    /// <summary>
+    /// Trims the value; a tag made only of invisible characters (control codes, byte-order marks, zero-width spaces —
+    /// some taggers leave these in "empty" sort tags) counts as blank.
+    /// </summary>
+    private static string Clean(string? s)
+    {
+        var text = (s ?? "").Replace('\0', ' ').Trim();
+        return text.All(c => char.IsWhiteSpace(c) || char.IsControl(c)
+            || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format) ? "" : text;
+    }
 }

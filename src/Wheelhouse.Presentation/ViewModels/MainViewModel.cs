@@ -62,6 +62,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         LibrarySources = new ObservableCollection<SourceItem> { MusicSource };
         Playlists = new ObservableCollection<SourceItem>();
         UpNext = new ObservableCollection<QueueItemViewModel>();
+        InitDevices();
 
         CreateCommands();
         RebuildPlaylists();
@@ -95,7 +96,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(ShowCoverFlow));
             OnPropertyChanged(nameof(ShowBrowser));
             OnPropertyChanged(nameof(SourceTitle));
-            Refresh();
+            OnSelectedSourceChangedForDevices(value);
+            // An iPod's page does its own work; the song list isn't shown for it.
+            if (!value.IsIpod) Refresh();
         }
     }
 
@@ -324,6 +327,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private async Task RefreshCore(int version)
     {
         var source = _selectedSource ?? MusicSource;
+        if (source.IsIpod) return;
         var search = _searchText;
         var mode = _settings.ViewMode;
         var sortColumn = _settings.SortColumn;
@@ -476,6 +480,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        DisposeDevices();
         SaveSettings();
         _searchTimer.Dispose();
         _libraryRefreshTimer.Dispose();

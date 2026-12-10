@@ -102,13 +102,18 @@ public sealed class TagEditor
     public Task<TagEditResult> ApplyAsync(IReadOnlyList<long> trackIds, TagEdit edit, CancellationToken ct = default) =>
         Task.Run(() => Apply(trackIds, edit, ct), ct);
 
-    public TagEditResult Apply(IReadOnlyList<long> trackIds, TagEdit edit, CancellationToken ct = default)
+    public TagEditResult Apply(IReadOnlyList<long> trackIds, TagEdit edit, CancellationToken ct = default) =>
+        Apply(trackIds, edit, recordUndo: true, ct);
+
+    /// <summary>Like <see cref="Apply(IReadOnlyList{long}, TagEdit, CancellationToken)"/>, but with <paramref name="recordUndo"/> false the
+    /// edit is not added to the undo history (for changes the app makes itself, such as ratings coming from an iPod sync).</summary>
+    public TagEditResult Apply(IReadOnlyList<long> trackIds, TagEdit edit, bool recordUndo, CancellationToken ct = default)
     {
         if (edit.IsEmpty || trackIds.Count == 0) return new TagEditResult();
         _gate.Wait(ct);
         try
         {
-            return ApplyCore(trackIds, edit, ct);
+            return ApplyCore(trackIds, edit, ct, recordUndo);
         }
         finally
         {
@@ -116,7 +121,7 @@ public sealed class TagEditor
         }
     }
 
-    private TagEditResult ApplyCore(IReadOnlyList<long> trackIds, TagEdit edit, CancellationToken ct)
+    private TagEditResult ApplyCore(IReadOnlyList<long> trackIds, TagEdit edit, CancellationToken ct, bool recordUndo = true)
     {
         RetryPendingCore();
         var before = trackIds.Select(_library.Get).OfType<Track>().Select(t => t.Clone()).ToList();
@@ -124,6 +129,7 @@ public sealed class TagEditor
 
         var result = WriteFiles(trackIds, edit.ChangesTags ? _writeFile : _writeRating, ct, ratingOnly: !edit.ChangesTags);
 
+        if (!recordUndo) return result;
         lock (_lock)
         {
             _undo.Push(new UndoStep(before, edit.ChangesTags, edit.ChangesTags ? (trackIds.Count == 1 ? "Edit Song Info" : $"Edit Info for {trackIds.Count} Songs") : "Rating"));

@@ -117,6 +117,22 @@ public static class IpodTests
         IpodReadExtrasTests.Run(t, dir);
         IpodSnapshotTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
         SoundCheckTests.RunPure(t, dir);
+        IpodDeviceRecordTests.Run(t);
+        IpodMatcherTests.Run(t);
+        IpodSyncSelectionTests.Run(t);
+        PlaysAndRatingsTests.Run(t);
+        IpodSyncPlannerTests.Run(t, dir);
+        IpodChangeSetBuilderTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
+        IpodSyncRunnerTests.Run(t, dir);
+        IpodPageHelpersTests.Run(t, dir);
+        IpodAccessTests.Run(t, dir);
+        IpodPageLoadTests.RunAsync(t, dir).GetAwaiter().GetResult();
+        IpodPagePickerTests.RunAsync(t, dir).GetAwaiter().GetResult();
+        IpodPagePreviewTests.RunAsync(t, dir).GetAwaiter().GetResult();
+        IpodPageSyncTests.RunAsync(t, dir).GetAwaiter().GetResult();
+        IpodReviewTests.RunAsync(t, dir).GetAwaiter().GetResult();
+        MainViewModelDeviceTests.RunAsync(t, dir).GetAwaiter().GetResult();
+        IpodWatcherTests.RunAsync(t).GetAwaiter().GetResult();
     }
 
     /// <summary>

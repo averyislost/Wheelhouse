@@ -31,22 +31,16 @@ public static class IpodTrackMapper
     public static IpodSongToAdd ToIpodSong(Track t, DateTimeOffset addedUtc, bool withCover = true)
     {
         if (WhyNotCopyable(t) is { } reason) throw new ArgumentException($"\"{t.DisplayTitle}\" can't go on the iPod: {reason}.");
-        var encoding = t.Format switch
-        {
-            AudioFormat.Mp3 => IpodAudioEncoding.Mp3,
-            AudioFormat.Aac => IpodAudioEncoding.Aac,
-            AudioFormat.Alac => IpodAudioEncoding.Alac,
-            _ => throw new ArgumentException($"\"{t.DisplayTitle}\": {t.Format} can't be copied as-is."),
-        };
+        var encoding = EncodingOf(t);
         static uint U(int v) => (uint)Math.Max(0, v);
-        var modified = t.FileModifiedUtc == default ? 0 : new DateTimeOffset(DateTime.SpecifyKind(t.FileModifiedUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
+        var modified = UnixSeconds(t.FileModifiedUtc);
         return new IpodSongToAdd(t.Path, new NewIpodTrack
         {
             Title = t.DisplayTitle,
             Artist = t.Artist,
             Album = t.Album,
             AlbumArtist = t.AlbumArtist,
-            Genre = t.Genre,
+            Genre = IpodSongFacts.IpodGenre(t.Genre),
             Composer = t.Composer,
             SortTitle = t.SortTitle,
             SortArtist = t.SortArtist,
@@ -67,6 +61,24 @@ public static class IpodTrackMapper
             Rating = (byte)Math.Clamp(t.Rating, 0, 100),
             DateAdded = addedUtc.ToUnixTimeSeconds(),
             LastModified = modified,
+            // Decision 3: a new song starts in step with the library (plays, last played, rating above).
+            PlayCount = U(t.PlayCount),
+            LastPlayed = UnixSeconds(t.LastPlayedUtc),
+            NormalizationGainDb = t.SoundCheckDb,
+            HasLyrics = t.HasLyrics,
         }, Cover: withCover ? Wheelhouse.Core.Tags.ArtworkExtractor.TryGetImageBytes(t.Path) : null);
     }
+
+    /// <summary>The iPod encoding of a song that can be copied as-is (MP3, AAC, ALAC).</summary>
+    public static IpodAudioEncoding EncodingOf(Track t) => t.Format switch
+    {
+        AudioFormat.Mp3 => IpodAudioEncoding.Mp3,
+        AudioFormat.Aac => IpodAudioEncoding.Aac,
+        AudioFormat.Alac => IpodAudioEncoding.Alac,
+        _ => throw new ArgumentException($"\"{t.DisplayTitle}\": {t.Format} can't be copied as-is."),
+    };
+
+    /// <summary>Unix seconds of a UTC time; null or unset = 0 ("never").</summary>
+    public static long UnixSeconds(DateTime? utc) =>
+        utc is not { } v || v == default ? 0 : new DateTimeOffset(DateTime.SpecifyKind(v, DateTimeKind.Utc)).ToUnixTimeSeconds();
 }

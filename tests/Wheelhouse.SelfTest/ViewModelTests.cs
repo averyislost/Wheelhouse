@@ -75,8 +75,57 @@ internal sealed class FakeUi : IUiServices
     public Func<GetInfoViewModel, bool>? OnGetInfo { get; set; }
     public string? PromptAnswer { get; set; }
     public List<string> Errors { get; } = new();
+    private int _posts;
+    /// <summary>How many times Post was called.</summary>
+    public int Posts => Volatile.Read(ref _posts);
+    /// <summary>What ConfirmIpodRemoval answers.</summary>
+    public bool ConfirmIpodRemovalAnswer { get; set; } = true;
+    /// <summary>Every big-removal question asked: the message and the songs listed.</summary>
+    public List<(string Message, IReadOnlyList<string> Songs)> RemovalPrompts { get; } = new();
+    /// <summary>Runs when the Review dialog would show; its answer is "Done" (true) or "Cancel" (false).</summary>
+    public Func<IpodReviewViewModel, bool>? OnIpodReview { get; set; }
 
-    public void Post(Action action) => action();
+    /// <summary>While true, Post queues the action instead of running it (run them with <see cref="RunQueuedPosts"/>).</summary>
+    public bool QueuePosts { get; set; }
+    private readonly Queue<Action> _queued = new();
+    /// <summary>Runs while the big-removal question is "open" (before it answers).</summary>
+    public Action? OnConfirmIpodRemoval { get; set; }
+
+    public void Post(Action action)
+    {
+        Interlocked.Increment(ref _posts);
+        lock (_queued)
+        {
+            if (QueuePosts)
+            {
+                _queued.Enqueue(action);
+                return;
+            }
+        }
+        action();
+    }
+
+    /// <summary>Stops queueing and runs everything queued, in order.</summary>
+    public void RunQueuedPosts()
+    {
+        List<Action> actions;
+        lock (_queued)
+        {
+            QueuePosts = false;
+            actions = [.. _queued];
+            _queued.Clear();
+        }
+        foreach (var action in actions) action();
+    }
+
+    public bool ConfirmIpodRemoval(string message, IReadOnlyList<string> songs)
+    {
+        lock (RemovalPrompts) RemovalPrompts.Add((message, songs));
+        OnConfirmIpodRemoval?.Invoke();
+        return ConfirmIpodRemovalAnswer;
+    }
+
+    public bool ShowIpodReview(IpodReviewViewModel viewModel) => OnIpodReview?.Invoke(viewModel) ?? false;
     public string? PickFolder(string title) => null;
     public bool ShowGetInfo(GetInfoViewModel viewModel) => OnGetInfo?.Invoke(viewModel) ?? false;
     public PlaybackSettingsViewModel? LastPlaybackSettings { get; private set; }
@@ -84,7 +133,15 @@ internal sealed class FakeUi : IUiServices
     public Func<SmartPlaylistEditorViewModel, bool>? OnSmartEditor { get; set; }
     public bool ShowSmartPlaylistEditor(SmartPlaylistEditorViewModel viewModel) => OnSmartEditor?.Invoke(viewModel) ?? false;
     public string? Prompt(string title, string message, string initialText) => PromptAnswer;
-    public bool Confirm(string title, string message) => true;
+    /// <summary>What Confirm answers.</summary>
+    public bool ConfirmAnswer { get; set; } = true;
+    /// <summary>Every Confirm question asked: title and message.</summary>
+    public List<(string Title, string Message)> Confirms { get; } = new();
+    public bool Confirm(string title, string message)
+    {
+        lock (Confirms) Confirms.Add((title, message));
+        return ConfirmAnswer;
+    }
     public void ShowError(string title, string message) => Errors.Add(title + ": " + message);
     public void RevealInExplorer(string path) { }
 }

@@ -41,6 +41,24 @@
     <SolidColorBrush x:Key="MenuBackground" Color="#24282E" />
     <SolidColorBrush x:Key="NowPlayingBrush" Color="#7AAAF5" />
     <SolidColorBrush x:Key="WarningText" Color="#E7B36A" />
+    <!-- iPod page: capacity bar, notices, result, tags and the iPod drawing -->
+    <SolidColorBrush x:Key="CapacityMusic" Color="#4A86E8" />
+    <SolidColorBrush x:Key="CapacityOther" Color="#E0A243" />
+    <SolidColorBrush x:Key="CapacitySync" Color="#3DBA70" />
+    <SolidColorBrush x:Key="CapacityFree" Color="#2B3139" />
+    <SolidColorBrush x:Key="CapacityFull" Color="#EF5350" />
+    <SolidColorBrush x:Key="ErrorText" Color="#F97066" />
+    <SolidColorBrush x:Key="NoticeBackground" Color="#3A2F1C" />
+    <SolidColorBrush x:Key="NoticeText" Color="#F5C77E" />
+    <SolidColorBrush x:Key="SyncedTagBackground" Color="#1E3A29" />
+    <SolidColorBrush x:Key="SyncedTagText" Color="#9BE3B4" />
+    <SolidColorBrush x:Key="NotSyncedTagBackground" Color="#2B3139" />
+    <SolidColorBrush x:Key="NotSyncedTagText" Color="#C9D1DB" />
+    <SolidColorBrush x:Key="IpodBody" Color="#2A2E33" />
+    <SolidColorBrush x:Key="IpodBodyEdge" Color="#4A525C" />
+    <SolidColorBrush x:Key="IpodScreen" Color="#1C2A3D" />
+    <SolidColorBrush x:Key="IpodWheel" Color="#3A4048" />
+    <SolidColorBrush x:Key="IpodWheelCenter" Color="#2A2E33" />
     <LinearGradientBrush x:Key="RaisedButtonBackground" StartPoint="0,0" EndPoint="0,1">
         <GradientStop Offset="0" Color="#41464F" />
         <GradientStop Offset="1" Color="#2D3138" />

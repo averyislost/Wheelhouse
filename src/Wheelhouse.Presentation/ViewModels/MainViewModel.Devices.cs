@@ -1,0 +1,232 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using Wheelhouse.Presentation.Sync;
+
+namespace Wheelhouse.Presentation.ViewModels;
+
+/// <summary>
+/// The DEVICES list of the sidebar: one item and one <see cref="IpodPageViewModel"/> per plugged-in iPod. Everything
+/// here runs on the UI thread (the watcher's notices are posted through <c>IUiServices</c>).
+/// </summary>
+public sealed partial class MainViewModel
+{
+    /// <summary>One plugged-in iPod: its sidebar item, its page and the handlers hooked to the page.</summary>
+    private sealed class Device
+    {
+        public required string Root { get; init; }
+        /// <summary>The volume label seen when it arrived. A new label on the same drive may be a different iPod.</summary>
+        public required string? Label { get; init; }
+        public required SourceItem Item { get; init; }
+        public required IpodPageViewModel Page { get; init; }
+        /// <summary>The person ejected it; the "ejected" message stays on the status line when it disappears.</summary>
+        public bool Ejected { get; set; }
+        public PropertyChangedEventHandler? OnPageChanged { get; set; }
+        public EventHandler<string>? OnEjected { get; set; }
+        public EventHandler? OnFinished { get; set; }
+    }
+
+    private readonly List<Device> _devices = [];
+    private IIpodWatcher? _ipodWatcher;
+    private Func<string, IpodPageViewModel>? _createIpodPage;
+    private EventHandler? _onWatcherChanged;
+    private IpodPageViewModel? _currentIpodPage;
+    private bool _devicesDisposed;
+
+    /// <summary>The iPods plugged in now (the DEVICES list).</summary>
+    public ObservableCollection<SourceItem> DeviceSources { get; private set; } = new();
+
+    public bool HasDevices => DeviceSources.Count > 0;
+
+    /// <summary>The page for the selected iPod, else null.</summary>
+    public IpodPageViewModel? CurrentIpodPage => _currentIpodPage;
+
+    public bool IsIpodSource => _selectedSource?.IsIpod == true;
+
+    /// <summary>The song grid, Cover Flow and the browser are showing (an iPod's page replaces them).</summary>
+    public bool ShowSongList => !IsIpodSource;
+
+    /// <summary>Some iPod is being synced right now.</summary>
+    public bool IsSyncingAnyIpod => _devices.Any(d => d.Page.IsSyncing);
+
+    /// <summary>Called by the constructor.</summary>
+    private void InitDevices() =>
+        DeviceSources.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasDevices));
+
+    /// <summary>Hooks up iPod detection. Call once after construction (the App passes the real watcher; tests a fake).
+    /// The caller starts the watcher.</summary>
+    public void AttachIpods(IIpodWatcher watcher, Func<string, IpodPageViewModel> createPage)
+    {
+        if (_ipodWatcher is not null) throw new InvalidOperationException("iPod detection is already attached.");
+        _ipodWatcher = watcher;
+        _createIpodPage = createPage;
+        _onWatcherChanged = (_, _) => _ui.Post(SyncDevices);
+        watcher.Changed += _onWatcherChanged;
+        _ui.Post(SyncDevices);
+    }
+
+    private static bool SameRoot(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private static bool SameLabel(string? a, string? b) => string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.Ordinal);
+
+    /// <summary>Makes the list match what the watcher sees. A drive whose volume label changed may hold a different
+    /// iPod, so its page is made again (but never while it syncs: that happens once the sync has ended).</summary>
+    private void SyncDevices()
+    {
+        if (_devicesDisposed || _ipodWatcher is null || _createIpodPage is null) return;
+        var seen = _ipodWatcher.Current;
+        var reselect = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var device in _devices.ToList())
+        {
+            var match = seen.FirstOrDefault(s => SameRoot(s.Root, device.Root));
+            if (match is not null && (SameLabel(match.VolumeLabel, device.Label) || device.Page.IsSyncing)) continue;
+            if (device.Page.IsSyncing)
+            {
+                // Stays until the sync has ended, so its result isn't lost; the page raises Finished.
+                device.Page.MarkUnplugged();
+                continue;
+            }
+            var wasSelected = ReferenceEquals(_selectedSource, device.Item);
+            RemoveDevice(device);
+            if (match is not null)
+            {
+                // Another iPod (or a renamed one) on the same drive: it is added again below.
+                if (wasSelected) reselect.Add(device.Root);
+                continue;
+            }
+            if (wasSelected && !device.Ejected) Activity = IpodPageText.Disconnected;
+        }
+
+        foreach (var drive in seen)
+        {
+            if (_devices.Any(d => SameRoot(d.Root, drive.Root))) continue;
+            var added = AddDevice(drive);
+            if (reselect.Contains(drive.Root)) SelectedSource = added.Item;
+        }
+    }
+
+    private Device AddDevice(IpodDriveSeen drive)
+    {
+        var page = _createIpodPage!(drive.Root);
+        var label = string.IsNullOrWhiteSpace(drive.VolumeLabel) ? "iPod" : drive.VolumeLabel.Trim();
+        var device = new Device
+        {
+            Root = drive.Root,
+            Label = drive.VolumeLabel,
+            Item = new SourceItem(SourceKind.Ipod, label, deviceRoot: drive.Root),
+            Page = page,
+        };
+        device.OnPageChanged = (_, e) =>
+        {
+            if (e.PropertyName == nameof(IpodPageViewModel.Name)) device.Item.Name = page.Name;
+            else if (e.PropertyName == nameof(IpodPageViewModel.IsSyncing))
+            {
+                OnPropertyChanged(nameof(IsSyncingAnyIpod));
+                // A label change seen during the sync is dealt with now (an unplugged page goes through Finished instead).
+                if (!page.IsSyncing && !page.IsUnplugged) _ui.Post(SyncDevices);
+            }
+        };
+        device.OnEjected = (_, message) =>
+        {
+            device.Ejected = true;
+            Activity = message;
+        };
+        device.OnFinished = (_, _) => OnPageFinished(device);
+        page.PropertyChanged += device.OnPageChanged;
+        page.Ejected += device.OnEjected;
+        page.Finished += device.OnFinished;
+
+        _devices.Add(device);
+        DeviceSources.Add(device.Item);
+        _ = page.LoadAsync();
+        return device;
+    }
+
+    /// <summary>Takes an iPod out of the list and disposes its page. If it was selected, Music is selected instead.</summary>
+    private void RemoveDevice(Device device)
+    {
+        if (ReferenceEquals(_selectedSource, device.Item)) SelectedSource = MusicSource;
+        device.Page.PropertyChanged -= device.OnPageChanged;
+        device.Page.Ejected -= device.OnEjected;
+        device.Page.Finished -= device.OnFinished;
+        _devices.Remove(device);
+        DeviceSources.Remove(device.Item);
+        device.Page.Dispose();
+        OnPropertyChanged(nameof(IsSyncingAnyIpod));
+    }
+
+    /// <summary>A sync that ended after its iPod was unplugged: the page can go now, and its result stays on the status line.</summary>
+    private void OnPageFinished(Device device)
+    {
+        if (!_devices.Contains(device)) return;
+        var text = device.Page.ResultText ?? IpodPageText.Disconnected;
+        RemoveDevice(device);
+        Activity = text;
+        // The iPod may have been plugged back in while the sync was ending.
+        SyncDevices();
+    }
+
+    /// <summary>Selecting an iPod shows its page (and lets it plan its preview); selecting anything else hides it.</summary>
+    private void OnSelectedSourceChangedForDevices(SourceItem value)
+    {
+        var page = value.IsIpod ? _devices.FirstOrDefault(d => ReferenceEquals(d.Item, value))?.Page : null;
+        foreach (var device in _devices)
+            if (!ReferenceEquals(device.Page, page)) device.Page.IsActive = false;
+        if (page is not null) page.IsActive = true;
+        _currentIpodPage = page;
+        OnPropertyChanged(nameof(CurrentIpodPage));
+        OnPropertyChanged(nameof(IsIpodSource));
+        OnPropertyChanged(nameof(ShowSongList));
+        OnPropertyChanged(nameof(ShowCoverFlow));
+        OnPropertyChanged(nameof(ShowBrowser));
+    }
+
+    /// <summary>Asks every syncing page to stop at its next safe point and waits until they have.</summary>
+    public Task StopAllSyncsAsync()
+    {
+        var syncing = _devices.Where(d => d.Page.IsSyncing).Select(d => d.Page).ToList();
+        foreach (var page in syncing) page.StopCommand.Execute(null);
+        return Task.WhenAll(syncing.Select(WhenSyncEndedAsync));
+    }
+
+    /// <summary>Closing Wheelhouse: with no sync running, true. During a sync it asks "Stop the sync?"; on yes it stops
+    /// every sync at its next safe point and gives true once they have, on no it gives false (the window stays open).</summary>
+    public async Task<bool> StopSyncsForCloseAsync()
+    {
+        if (!IsSyncingAnyIpod) return true;
+        if (!_ui.Confirm("Stop the sync?", "Wheelhouse is syncing your iPod. Stop at the next safe point and close Wheelhouse? Nothing half-written is left on the iPod."))
+            return false;
+        await StopAllSyncsAsync().ConfigureAwait(true);
+        return true;
+    }
+
+    private static async Task WhenSyncEndedAsync(IpodPageViewModel page)
+    {
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        PropertyChangedEventHandler handler = (_, e) =>
+        {
+            if (e.PropertyName == nameof(IpodPageViewModel.IsSyncing) && !page.IsSyncing) ended.TrySetResult();
+        };
+        page.PropertyChanged += handler;
+        try
+        {
+            if (!page.IsSyncing) ended.TrySetResult();
+            await ended.Task.ConfigureAwait(true);
+        }
+        finally { page.PropertyChanged -= handler; }
+    }
+
+    /// <summary>Stops listening and disposes the watcher and every page. Safe to call twice.</summary>
+    private void DisposeDevices()
+    {
+        if (_devicesDisposed) return;
+        _devicesDisposed = true;
+        if (_ipodWatcher is { } watcher)
+        {
+            if (_onWatcherChanged is not null) watcher.Changed -= _onWatcherChanged;
+            watcher.Dispose();
+        }
+        foreach (var device in _devices.ToList()) device.Page.Dispose();
+        _devices.Clear();
+    }
+}

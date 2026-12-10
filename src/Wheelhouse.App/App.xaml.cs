@@ -6,8 +6,10 @@ using Wheelhouse.App.Services;
 using Wheelhouse.App.Views;
 using Wheelhouse.Core.Library;
 using Wheelhouse.Core.Tags;
+using Wheelhouse.IPod.Device;
 using Wheelhouse.Playback;
 using Wheelhouse.Presentation.Services;
+using Wheelhouse.Presentation.Sync;
 using Wheelhouse.Presentation.ViewModels;
 
 namespace Wheelhouse.App;
@@ -18,6 +20,7 @@ public partial class App : Application
     private FolderWatcher? _watcher;
     private NAudioPlayer? _player;
     private MainViewModel? _viewModel;
+    private IpodWatcher? _ipodWatcher;
 
     public static bool IsDark { get; private set; }
 
@@ -45,22 +48,50 @@ public partial class App : Application
 
         var settingsStore = new SettingsStore(DataFolder);
         var settings = settingsStore.Load();
+        // Where the library and the cover cache live (a temp copy in the practice-iPod mode below).
+        var libraryFolder = DataFolder;
+        var artworkFolder = Path.Combine(DataFolder, "ArtworkCache");
+#if DEBUG
+        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=ipod|ipod-review|ipod-sync|ipod-selected shows a practice iPod instead
+        // of real ones (screenshots), and WHEELHOUSE_DEBUG_THEME=Dark|Light picks the theme for this run. Either way the
+        // settings are read from the usual place but saved only to a temp folder (removed on exit), so settings.json is
+        // never touched.
+        PracticeOpen = Practice.FakeIpod.ModeFor(Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_OPEN"));
+        var themeOverride = Enum.TryParse<AppTheme>(Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_THEME"), ignoreCase: true, out var debugTheme)
+                            && Enum.IsDefined(debugTheme);
+        if (IsPracticeMode || themeOverride)
+        {
+            _debugFolder = Path.Combine(Path.GetTempPath(),
+                (IsPracticeMode ? "wheelhouse-practice-ipod-" : "wheelhouse-debug-") + Guid.NewGuid().ToString("N")[..8]);
+            settingsStore = new SettingsStore(_debugFolder);
+            if (themeOverride) settings.Theme = debugTheme;   // the theme menu ticks the theme shown
+        }
+        if (IsPracticeMode)
+        {
+            // The practice iPod works on a copy of the library and its own cover cache, so playing or editing in a
+            // practice run never saves to the real library.json or ArtworkCache. Both go with the temp folder on exit.
+            libraryFolder = Directory.CreateDirectory(Path.Combine(_debugFolder!, "library")).FullName;
+            foreach (var f in Directory.GetFiles(DataFolder, "library*.json"))
+                File.Copy(f, Path.Combine(libraryFolder, Path.GetFileName(f)));
+            artworkFolder = Path.Combine(_debugFolder!, "ArtworkCache");
+        }
+#endif
         ApplyTheme(settings.Theme);
-        ArtworkCache.Initialize(Path.Combine(DataFolder, "ArtworkCache"));
+        ArtworkCache.Initialize(artworkFolder);
 
         try
         {
-            _library = new MusicLibrary(new LibraryStore(DataFolder));
+            _library = new MusicLibrary(new LibraryStore(libraryFolder));
         }
         catch (InvalidDataException ex)
         {
             Log.Error("Library unreadable", ex);
-            var keep = Path.Combine(DataFolder, "damaged-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            var keep = Path.Combine(libraryFolder, "damaged-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             Directory.CreateDirectory(keep);
-            foreach (var f in Directory.GetFiles(DataFolder, "library*.json")) File.Move(f, Path.Combine(keep, Path.GetFileName(f)));
+            foreach (var f in Directory.GetFiles(libraryFolder, "library*.json")) File.Move(f, Path.Combine(keep, Path.GetFileName(f)));
             MessageBox.Show("Your library file couldn't be read, and neither could its backups. Wheelhouse will start with an empty library; " +
                             "the damaged files were moved to:\n\n" + keep, "Wheelhouse", MessageBoxButton.OK, MessageBoxImage.Warning);
-            _library = new MusicLibrary(new LibraryStore(DataFolder));
+            _library = new MusicLibrary(new LibraryStore(libraryFolder));
         }
 
         var scanner = new LibraryScanner(_library);
@@ -70,9 +101,30 @@ public partial class App : Application
         _viewModel = new MainViewModel(_library, scanner, editor, _player, ui, settings, settingsStore);
         _viewModel.ThemeChanged += (_, theme) => ApplyTheme(theme);
 
-        _watcher = new FolderWatcher(_library, scanner);
-        _watcher.Applied += (_, result) => ui.Post(() => _viewModel.OnWatcherApplied(result));
-        _watcher.Start();
+        // iPods: the sidebar's DEVICES list and the sync page. Nothing here touches an iPod until one is plugged in,
+        // and the app starts the same without one.
+        var library = _library;
+        if (IsPracticeMode) AttachPracticeIpod(library, ui);
+        else
+        {
+            var records = new IpodDeviceRecordStore(IpodDeviceRecordStore.DefaultFolder);   // %LOCALAPPDATA%\Wheelhouse\Devices
+            Func<string, IpodGuid?> guid = root => IpodDevice.TryOpen(root)?.ResolveFirewireGuid();
+            var runner = new IpodSyncRunner(_library, records, editor, guid);              // backups: the usual %LOCALAPPDATA% place
+            var access = new IpodAccess(records, runner, guid, DriveEject.Eject);
+            DriveEject.ProtectedPaths = () => [DataFolder, .. library.WatchFolders];
+            var watcher = new IpodWatcher();
+            _ipodWatcher = watcher;
+            _viewModel.AttachIpods(watcher, root => new IpodPageViewModel(root, library, access, ui));
+            watcher.Start();
+        }
+
+        // The practice iPod only reads the library: no folder watching or catch-up scan that could change it.
+        if (!IsPracticeMode)
+        {
+            _watcher = new FolderWatcher(_library, scanner);
+            _watcher.Applied += (_, result) => ui.Post(() => _viewModel.OnWatcherApplied(result));
+            _watcher.Start();
+        }
 
         var window = new MainWindow(_viewModel);
         MainWindow = window;
@@ -86,8 +138,34 @@ public partial class App : Application
         }
 
         // Catch up on anything that changed in the music folders while Wheelhouse was closed.
-        if (_library.WatchFolders.Count > 0)
+        if (_library.WatchFolders.Count > 0 && !IsPracticeMode)
             _ = _viewModel.ScanAsync(_library.WatchFolders, "Checking your music folders");
+    }
+
+    /// <summary>Debug builds: the WHEELHOUSE_DEBUG_OPEN practice-iPod mode ("ipod", "ipod-review", "ipod-sync",
+    /// "ipod-selected"), else null. Always null in Release.</summary>
+    public static string? PracticeOpen { get; private set; }
+
+    /// <summary>Debug builds with WHEELHOUSE_DEBUG_OPEN=ipod…: the page shows a practice iPod made in %TEMP%.</summary>
+    public static bool IsPracticeMode => PracticeOpen is not null;
+
+#if DEBUG
+    /// <summary>Debug builds: the temp folder for this run's settings (and the practice iPod), removed on exit.</summary>
+    private string? _debugFolder;
+#endif
+
+    /// <summary>Debug builds only: hooks the DEVICES list to the practice iPod. No real drive, record store or runner
+    /// is made, so %LOCALAPPDATA%\Wheelhouse\Devices is never created or used. Does nothing in Release.</summary>
+    private void AttachPracticeIpod(MusicLibrary library, IUiServices ui)
+    {
+#if DEBUG
+        var root = Practice.FakeIpod.Create(_debugFolder!);
+        Log.Info("Practice iPod for screenshots (nothing is written to any iPod)");
+        var access = new Practice.PracticeIpodAccess(Practice.FakeIpod.DevicesFolder);
+        var watcher = new Practice.FakeIpodWatcher(root);
+        _viewModel!.AttachIpods(watcher, r => new IpodPageViewModel(r, library, access, ui));
+        watcher.Start();
+#endif
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -95,6 +173,7 @@ public partial class App : Application
         Log.Info("Exiting");
         try
         {
+            _ipodWatcher?.Dispose();   // before the view model, which disposes it too (harmless twice)
             _viewModel?.Dispose();
             _watcher?.Dispose();
             _player?.Dispose();
@@ -104,6 +183,9 @@ public partial class App : Application
         {
             Log.Error("Shutdown", ex);
         }
+#if DEBUG
+        Practice.FakeIpod.Delete(_debugFolder);
+#endif
         base.OnExit(e);
     }
 

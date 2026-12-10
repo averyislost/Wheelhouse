@@ -70,17 +70,10 @@ public sealed class LibraryStore
         lock (_ioLock)
         {
             var temp = LibraryPath + ".tmp";
-            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
-            {
-                JsonSerializer.Serialize(stream, data, LibraryJsonContext.Default.LibraryData);
-                stream.Flush(flushToDisk: true);
-            }
-
+            AtomicFile.WriteTemp(temp, stream => JsonSerializer.Serialize(stream, data, LibraryJsonContext.Default.LibraryData));
             RotateBackupsIfDue();
-            // Swap the new file in and keep the last good one as library.prev.json. File.Replace does both
-            // in one step on Windows, so there's never a moment without a library file.
-            if (File.Exists(LibraryPath)) File.Replace(temp, LibraryPath, PreviousPath, ignoreMetadataErrors: true);
-            else File.Move(temp, LibraryPath);
+            // Swap the new file in and keep the last good one as library.prev.json.
+            AtomicFile.Swap(temp, LibraryPath, PreviousPath);
         }
     }
 
@@ -90,15 +83,7 @@ public sealed class LibraryStore
         var newest = BackupPath(1);
         if (File.Exists(newest) && DateTime.UtcNow - File.GetLastWriteTimeUtc(newest) < BackupInterval) return;
 
-        var oldest = BackupPath(BackupCount);
-        if (File.Exists(oldest)) File.Delete(oldest);
-        for (var n = BackupCount - 1; n >= 1; n--)
-        {
-            var from = BackupPath(n);
-            if (File.Exists(from)) File.Move(from, BackupPath(n + 1));
-        }
-        File.Copy(LibraryPath, newest);
-        File.SetLastWriteTimeUtc(newest, DateTime.UtcNow);
+        AtomicFile.RotateBackups(LibraryPath, BackupPath, BackupCount);
     }
 
     private static void Normalize(LibraryData data)

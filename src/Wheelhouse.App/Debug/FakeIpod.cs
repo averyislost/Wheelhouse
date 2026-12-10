@@ -1,0 +1,158 @@
+#if DEBUG
+using System.IO;
+using Wheelhouse.App.Services;
+using Wheelhouse.Core.Models;
+using Wheelhouse.IPod.Device;
+using Wheelhouse.IPod.ITunesDb;
+using Wheelhouse.Presentation.Sync;
+
+// Not "Wheelhouse.App.Debug": that would hide System.Diagnostics.Debug in the rest of the App.
+namespace Wheelhouse.App.Practice;
+
+/// <summary>
+/// Debug builds only (WHEELHOUSE_DEBUG_OPEN=ipod…): a practice iPod for screenshots and layout checks. It is a folder in
+/// %TEMP% made from the self-test's synthetic fixtures (made-up songs, made-up GUID 0123456789abcdef). The page reads
+/// the real library only to show the preview; Sync is scripted and writes nothing anywhere, Eject does nothing, and no
+/// real drive is ever looked at.
+/// </summary>
+public static class FakeIpod
+{
+    public const string Guid = "0123456789abcdef";
+    public const string Label = "Practice iPod";
+
+    /// <summary>The WHEELHOUSE_DEBUG_OPEN values that open the practice iPod (App and MainWindow both match through
+    /// <see cref="ModeFor"/>).</summary>
+    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected"];
+
+    /// <summary>The practice mode named by a WHEELHOUSE_DEBUG_OPEN value (exact, ignoring case and spaces), else null.</summary>
+    public static string? ModeFor(string? value) =>
+        Modes.FirstOrDefault(m => string.Equals(m, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The temp folder holding the practice iPod (<see cref="Root"/>) and its record store (<see cref="DevicesFolder"/>).</summary>
+    public static string? Folder { get; private set; }
+    public static string Root => Path.Combine(Folder ?? throw new InvalidOperationException("Call Create first."), "ipod") + Path.DirectorySeparatorChar;
+    public static string DevicesFolder => Path.Combine(Folder ?? throw new InvalidOperationException("Call Create first."), "devices");
+
+    /// <summary>Fills <paramref name="folder"/> (%TEMP%\wheelhouse-practice-ipod-&lt;8 hex&gt;\, made by the App) with an
+    /// iPod layout in "ipod\" and an empty "devices\".</summary>
+    public static string Create(string folder)
+    {
+        Folder = folder;
+        var control = Path.Combine(Root, "iPod_Control");
+        var itunes = Directory.CreateDirectory(Path.Combine(control, "iTunes")).FullName;
+        var artwork = Directory.CreateDirectory(Path.Combine(control, "Artwork")).FullName;
+        var device = Directory.CreateDirectory(Path.Combine(control, "Device")).FullName;
+        for (var i = 0; i < 50; i++) Directory.CreateDirectory(Path.Combine(control, "Music", $"F{i:00}"));
+        Copy("FakeIpod.iTunesDB", Path.Combine(itunes, "iTunesDB"));
+        Copy("FakeIpod.PlayCounts", Path.Combine(itunes, PlayCountsFile.FileName));
+        Copy("FakeIpod.ArtworkDB", Path.Combine(artwork, "ArtworkDB"));
+        File.WriteAllText(Path.Combine(device, "SysInfo"), "FirewireGuid: 0x" + Guid + "\n");
+        Directory.CreateDirectory(DevicesFolder);
+        return Root;
+    }
+
+    private static void Copy(string resource, string to)
+    {
+        using var from = typeof(FakeIpod).Assembly.GetManifestResourceStream(resource)
+                         ?? throw new InvalidOperationException("The practice iPod's " + resource + " is missing from this build.");
+        using var file = File.Create(to);
+        from.CopyTo(file);
+    }
+
+    /// <summary>Removes this run's debug temp folder (best effort; called on exit). Only ever a folder the App made in %TEMP%.</summary>
+    public static void Delete(string? folder)
+    {
+        if (folder is null || !Path.GetFileName(folder).StartsWith("wheelhouse-", StringComparison.Ordinal)
+            || !folder.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase)) return;
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Error("Removing the debug temp folder", e); }
+    }
+}
+
+/// <summary>Reports only the practice iPod (never the real drives, so a plugged-in iPod doesn't show up).</summary>
+public sealed class FakeIpodWatcher : IIpodWatcher
+{
+    public FakeIpodWatcher(string root) => Current = [new IpodDriveSeen(root, FakeIpod.Label)];
+
+    public IReadOnlyList<IpodDriveSeen> Current { get; }
+    public event EventHandler? Changed { add { } remove { } }
+    public void Start() { }
+    public void Dispose() { }
+}
+
+/// <summary>
+/// The practice iPod's access: reading and the device record go through a real <see cref="IpodAccess"/> over a store in
+/// the temp folder (made-up GUID, no USB lookups). Sync is scripted and Eject only explains.
+/// </summary>
+public sealed class PracticeIpodAccess : IIpodAccess
+{
+    private const long Capacity = 160_041_885_696;
+    private const long OtherBytes = 1_500_000_000;
+
+    private readonly IpodAccess _inner;
+
+    public PracticeIpodAccess(string devicesFolder)
+    {
+        var records = new IpodDeviceRecordStore(devicesFolder);
+        _inner = new IpodAccess(records, new NoRunner(),
+            _ => new IpodGuid(FakeIpod.Guid, "practice", GuidCheck.Unchecked),
+            _ => Ejected);
+    }
+
+    public const string Ejected = "This is a practice iPod for screenshots, so there's nothing to eject.";
+    public const string Written = "Practice iPod: nothing was written.";
+
+    /// <summary>The real look, made to report a 160 GB FAT32 iPod (the temp folder's drive says otherwise).</summary>
+    public IpodLook Look(string root)
+    {
+        var look = _inner.Look(root);
+        var s = look.Snapshot;
+        return look with
+        {
+            Format = "FAT32",
+            Snapshot = new IpodSnapshot
+            {
+                Root = s.Root, Database = s.Database, Fingerprint = s.Fingerprint, NeedsRecovery = s.NeedsRecovery,
+                HasPendingPlayCounts = s.HasPendingPlayCounts, HeaderTimeZoneOffset = s.HeaderTimeZoneOffset,
+                CapacityBytes = Capacity, FreeBytes = Capacity - look.MusicBytes - OtherBytes, Blocker = s.Blocker,
+            },
+        };
+    }
+
+    public IpodDeviceRecord? LoadRecord(string identity) => _inner.LoadRecord(identity);
+
+    public void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone) =>
+        _inner.SaveChoices(identity, mode, selection, ejectWhenDone);
+
+    /// <summary>Scripted: a backup step, then 20 made-up copies 400 ms apart. Never calls the runner, never writes.</summary>
+    public IpodSyncResult Sync(string root, IpodSyncPlan plan, IpodSyncInput input,
+        IProgress<IpodSyncProgress>? progress, CancellationToken ct, bool startFresh)
+    {
+        const string cancelled = "The sync was cancelled. Nothing was changed.";
+        progress?.Report(new IpodSyncProgress("Backing up your iPod's song list", 0, 0, null));
+        if (ct.WaitHandle.WaitOne(400)) return Result(cancelled);
+        for (var i = 1; i <= 20; i++)
+        {
+            progress?.Report(new IpodSyncProgress("Copying to your iPod", i, 20, $"Practice song {i:00}.m4a"));
+            if (ct.WaitHandle.WaitOne(400)) return Result(cancelled);
+        }
+        return Result(Written);
+    }
+
+    private static IpodSyncResult Result(string message) => new(false, message, 0, 0, 0, [], null, null);
+
+    public string? Eject(string root) => Ejected;
+
+    public string? CoverHash(Track track) => _inner.CoverHash(track);
+
+    public bool IsPresent(string root) => _inner.IsPresent(root);
+
+    /// <summary>The practice access never syncs for real.</summary>
+    private sealed class NoRunner : IIpodSyncRunner
+    {
+        public IpodSyncResult Run(string ipodRoot, IpodSyncPlan plan, IpodSyncInput input,
+            IProgress<IpodSyncProgress>? progress = null, CancellationToken ct = default, bool startFresh = false) =>
+            throw new InvalidOperationException("The practice iPod never syncs for real.");
+    }
+}
+#endif
