@@ -38,9 +38,12 @@ public static class IpodPageText
         return "Synced " + local.ToString("D", culture) + " at " + local.ToString("t", culture);
     }
 
-    /// <summary>A synced result: "Added 12, updated 3, removed 0. Synced 4:12 PM."; otherwise the result's message.</summary>
+    /// <summary>
+    /// A synced result: "Added 12, updated 3, removed 0. Synced 4:12 PM."; otherwise (or when it stopped part way:
+    /// "Stopped: 120 of 3,069 songs added. Sync again to add the rest.") the result's message.
+    /// </summary>
     public static string ResultLine(IpodSyncResult result, DateTime localNow, CultureInfo culture) =>
-        result.Synced
+        result.Synced && !result.Incomplete
             ? $"Added {result.Added.ToString("N0", culture)}, updated {result.Updated.ToString("N0", culture)}, removed {result.Removed.ToString("N0", culture)}. Synced {localNow.ToString("t", culture)}."
             : result.Message;
 

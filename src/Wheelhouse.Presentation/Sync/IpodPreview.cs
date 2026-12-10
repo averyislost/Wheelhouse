@@ -1,4 +1,5 @@
 using System.Globalization;
+using Wheelhouse.Core.Formats;
 using Wheelhouse.Core.Models;
 using Wheelhouse.Core.Util;
 using Wheelhouse.IPod.ITunesDb;
@@ -36,19 +37,38 @@ public static class IpodPreview
     private static string OfSongs(int ticked, int total) =>
         ticked == total ? Songs(total) : $"{ticked.ToString("N0", CultureInfo.CurrentCulture)} of {Songs(total)}";
 
+    /// <summary>The song's plan when it needs converting, else null.</summary>
+    private static IpodPlan? Conversion(IpodSyncPlan plan, Track song) =>
+        plan.Formats.TryGetValue(song.Id, out var p) && FormatInfo.NeedsConversion(p) ? p : null;
+
+    /// <summary>What a conversion turns into, for the Add title: "ALAC", "AAC 256", "MP3 192".</summary>
+    private static string TargetName(IpodPlan p) =>
+        p.TargetBitrate > 0 && p.TargetFormat is AudioFormat.Aac or AudioFormat.Mp3 && p.Action != IpodAction.Rewrap
+            ? $"{FormatInfo.ShortName(p.TargetFormat)} {p.TargetBitrate}"
+            : FormatInfo.ShortName(p.TargetFormat);
+
+    /// <summary>"Add 12 songs (48 MB)", plus " — 3 converted to ALAC" (or "to other formats" when they differ).</summary>
     private static IpodPreviewSection? AddSection(IpodSyncPlan plan)
     {
         if (plan.Add.Count == 0) return null;
-        var lines = plan.Add.Select(a => new IpodPreviewLine(a.Item.Key, a.Item.Label, null, a.Song.FileSize, !a.Item.Unticked)).ToList();
+        var lines = plan.Add.Select(a => new IpodPreviewLine(a.Item.Key, a.Item.Label,
+            Conversion(plan, a.Song) is { } c ? "→ " + c.Label : null, a.Item.Bytes, !a.Item.Unticked)).ToList();
         var ticked = lines.Where(l => l.Ticked).ToList();
-        return new IpodPreviewSection(IpodPreviewKind.Add,
-            $"Add {OfSongs(ticked.Count, lines.Count)} ({TimeFormat.Size(ticked.Sum(l => l.Bytes))})", lines.Count, true, lines);
+        var title = $"Add {OfSongs(ticked.Count, lines.Count)} ({TimeFormat.Size(ticked.Sum(l => l.Bytes))})";
+        var converted = plan.Add.Where(a => !a.Item.Unticked).Select(a => Conversion(plan, a.Song)).OfType<IpodPlan>().ToList();
+        if (converted.Count > 0)
+        {
+            var targets = converted.Select(TargetName).Distinct().ToList();
+            title += $" — {converted.Count.ToString("N0", CultureInfo.CurrentCulture)} converted to {(targets.Count == 1 ? targets[0] : "other formats")}";
+        }
+        return new IpodPreviewSection(IpodPreviewKind.Add, title, lines.Count, true, lines);
     }
 
     private static IpodPreviewSection? UpdateSection(IpodSyncPlan plan)
     {
         var lines = plan.Update.Select(u => new IpodPreviewLine(u.Item.Key, u.Item.Label, UpdateDetail(plan, u.Song, u.OnIpod), 0, !u.Item.Unticked))
-            .Concat(plan.ReplaceAudio.Select(r => new IpodPreviewLine(r.Item.Key, r.Item.Label, "new audio file", r.Song.FileSize, !r.Item.Unticked)))
+            .Concat(plan.ReplaceAudio.Select(r => new IpodPreviewLine(r.Item.Key, r.Item.Label,
+                Conversion(plan, r.Song) is { } c ? "new audio file → " + c.Label : "new audio file", r.Item.Bytes, !r.Item.Unticked)))
             .ToList();
         if (lines.Count == 0) return null;
         return new IpodPreviewSection(IpodPreviewKind.Update, $"Update {OfSongs(lines.Count(l => l.Ticked), lines.Count)}", lines.Count, true, lines);
@@ -83,7 +103,7 @@ public static class IpodPreview
     {
         if (plan.Skipped.Count == 0) return null;
         var lines = plan.Skipped.Select(s => new IpodPreviewLine(null, IpodSyncPlanner.Label(s.Song), s.Reason, 0, true)).ToList();
-        return new IpodPreviewSection(IpodPreviewKind.Skipped, $"{lines.Count.ToString("N0", CultureInfo.CurrentCulture)} skipped: need conversion (coming soon)",
+        return new IpodPreviewSection(IpodPreviewKind.Skipped, $"{lines.Count.ToString("N0", CultureInfo.CurrentCulture)} skipped",
             lines.Count, false, lines);
     }
 

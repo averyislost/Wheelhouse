@@ -117,7 +117,11 @@ public partial class App : Application
             Func<string, IpodGuid?> guid = root => IpodDevice.TryOpen(root)?.ResolveFirewireGuid();
             // Which iPod model it is (read-only): only the models Wheelhouse supports are synced.
             Func<string, IpodModelResult> model = root => IpodDevice.TryOpen(root)?.IdentifyModel() ?? IpodModelResult.Unknown;
-            var runner = new IpodSyncRunner(_library, records, editor, guid, model);       // backups: the usual %LOCALAPPDATA% place
+            // The converter: the ffmpeg.exe shipped beside the app (or WHEELHOUSE_FFMPEG); without it, songs that need
+            // converting are skipped with a reason.
+            var ffmpeg = Wheelhouse.Core.Conversion.FfmpegLocator.Find();
+            var converter = ffmpeg is null ? null : new Wheelhouse.Core.Conversion.FfmpegConverter(ffmpeg);
+            var runner = new IpodSyncRunner(_library, records, editor, guid, model, converter: converter);   // backups: the usual %LOCALAPPDATA% place
             var access = new IpodAccess(records, runner, guid, model, DriveEject.Eject);
             _viewModel.IpodLinkedSongs = records.LinkedLibraryIds;   // read-only: warns before songs leave the library
             _recycler = new ShellFileRecycler();   // Recycle Bin only; not offered in the practice mode
@@ -125,7 +129,8 @@ public partial class App : Application
             DriveEject.ProtectedPaths = () => [DataFolder, .. library.WatchFolders];
             var watcher = new IpodWatcher();
             _ipodWatcher = watcher;
-            _viewModel.AttachIpods(watcher, root => new IpodPageViewModel(root, library, access, ui));
+            var pageOptions = new IpodPageOptions { CanConvert = converter is not null };
+            _viewModel.AttachIpods(watcher, root => new IpodPageViewModel(root, library, access, ui, pageOptions));
             watcher.Start();
         }
 

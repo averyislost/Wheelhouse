@@ -6,9 +6,12 @@ using Wheelhouse.IPod.ITunesDb;
 namespace Wheelhouse.Presentation.Sync;
 
 /// <summary>
-/// Works out what a sync would change (spec "Planner"). Pure: no clock, no randomness, and the only questions it asks
-/// about files go through <see cref="IpodSyncInput.CoverHash"/> and <see cref="IpodSyncInput.WhyNotCopyable"/>, so the
-/// same input always gives the same plan and it can rerun for the preview.
+/// Works out what a sync would change (spec "Planner"). Nearly pure: no clock, no randomness, nothing written, and the
+/// only questions it asks about files go through <see cref="IpodSyncInput.CoverHash"/>, <see cref="IpodSyncInput.WhyNotCopyable"/>
+/// (or <see cref="IpodTrackMapper.WhyNotSyncable"/>: does the file exist) and the header of each ALAC song
+/// (<see cref="IpodTrackMapper.WithFileAlacFacts"/>: read-only, cached per path + size + time in a process-wide cache), so
+/// the same input and files give the same plan and it can rerun for the preview. Songs that need converting are added or replaced like any other (the runner converts them);
+/// each one's plan is in <see cref="IpodSyncPlan.Formats"/> and its size is the estimate.
 /// In "Selected" mode, an iPod song that isn't linked yet and matches a library song that isn't chosen is left alone
 /// (not linked, removed or reviewed). Songs already linked by an earlier sync are still removed when their library
 /// song isn't chosen any more (unless hand-paired); a large removal asks first (<see cref="IpodSyncPlan.IsBigRemoval"/>).
@@ -152,6 +155,37 @@ public static partial class IpodSyncPlanner
         /// <summary>Most of the record's songs are gone from the library: their removals are left unticked.</summary>
         public bool MassGone;
         public bool AnyForcedUnticked;
+
+        /// <summary>Each song's plan, worked out once (library id → plan).</summary>
+        private readonly Dictionary<long, IpodPlan> Plans = [];
+        /// <summary>The plans of the songs in Add and Replace.</summary>
+        public readonly Dictionary<long, IpodPlan> Formats = [];
+
+        /// <summary>What the song becomes on the iPod (ALAC songs with the bits/rate their file really has).</summary>
+        public IpodPlan PlanOf(Track t)
+        {
+            if (!Plans.TryGetValue(t.Id, out var plan)) Plans[t.Id] = plan = In.FormatFor(IpodTrackMapper.WithFileAlacFacts(t));
+            return plan;
+        }
+
+        /// <summary>Why the song can't go on the iPod, or null.</summary>
+        public string? WhyNot(Track t) =>
+            In.WhyNotCopyable is { } fake ? fake(t) : IpodTrackMapper.WhyNotSyncable(t, PlanOf(t), In.CanConvert);
+
+        /// <summary>About how many bytes the song takes on the iPod (its file size when copied).</summary>
+        public long IpodBytes(Track t) => FormatInfo.EstimateIpodBytes(IpodTrackMapper.WithFileAlacFacts(t), PlanOf(t));
+
+        public void AddSong(Track t)
+        {
+            Formats[t.Id] = PlanOf(t);
+            Add.Add((Item($"add:{t.Id}", Label(t), IpodBytes(t)), t));
+        }
+
+        public void ReplaceSong(Track t, IpodTrack song)
+        {
+            Formats[t.Id] = PlanOf(t);
+            Replace.Add((Item($"replace:{t.Id}", Label(t), IpodBytes(t)), t, song));
+        }
 
         public IpodPlanItem Item(string key, string label, long bytes, bool forceUnticked = false) =>
             new(key, label, bytes, In.Unticked.Contains(key) || (forceUnticked && !In.Ticked.Contains(key)));
@@ -368,8 +402,8 @@ public static partial class IpodSyncPlanner
                     if (RelinkedFrom.TryGetValue(song.DbTrackId, out var old)
                         && (old.AudioKey != IpodSongFacts.AudioKey(t) || old.LyricsHash != t.LyricsHash))
                     {
-                        if (In.WhyNotCopyable(t) is { } reason) Skipped.Add((t, FormatInfo.PlanForIpod(t), reason));
-                        else Replace.Add((Item($"replace:{t.Id}", Label(t), t.FileSize), t, song));
+                        if (WhyNot(t) is { } reason) Skipped.Add((t, PlanOf(t), reason));
+                        else ReplaceSong(t, song);
                     }
                     else if (DiffersOnIpod(t, song)) Update.Add((Item($"update:{t.Id}", Label(t), 0), t, song));
                 }
@@ -390,12 +424,12 @@ public static partial class IpodSyncPlanner
             var audioChanged = last.AudioKey != IpodSongFacts.AudioKey(t) || last.LyricsHash != t.LyricsHash;
             if (audioChanged)
             {
-                if (In.WhyNotCopyable(t) is { } reason)
+                if (WhyNot(t) is { } reason)
                 {
                     NewCovers.Remove(t.Id);
-                    Skipped.Add((t, FormatInfo.PlanForIpod(t), reason));
+                    Skipped.Add((t, PlanOf(t), reason));
                 }
-                else Replace.Add((Item($"replace:{t.Id}", Label(t), t.FileSize), t, song));
+                else ReplaceSong(t, song);
             }
             else if (coverChanged || last.TagHash != IpodSongFacts.TagHash(t))
                 Update.Add((Item($"update:{t.Id}", Label(t), 0), t, song));
@@ -433,15 +467,15 @@ public static partial class IpodSyncPlanner
             {
                 if (!In.Chosen.Contains(t.Id) || LinkedLibrary.Contains(t.Id)) continue;
                 if (HeldForRemoval.Contains(t.Id))
-                    Skipped.Add((t, FormatInfo.PlanForIpod(t), "it may already be on the iPod as a song you chose not to remove"));
+                    Skipped.Add((t, PlanOf(t), "it may already be on the iPod as a song you chose not to remove"));
                 else if (HeldForReview.Contains(t.Id))
-                    Skipped.Add((t, FormatInfo.PlanForIpod(t), HeldInReview.Contains(t.Id)
+                    Skipped.Add((t, PlanOf(t), HeldInReview.Contains(t.Id)
                         ? "it may already be on the iPod; choose in Review first"
                         : "it may be the iPod song you chose to keep, so it isn't added again"));
-                else if (In.WhyNotCopyable(t) is { } reason)
-                    Skipped.Add((t, FormatInfo.PlanForIpod(t), reason));
+                else if (WhyNot(t) is { } reason)
+                    Skipped.Add((t, PlanOf(t), reason));
                 else
-                    Add.Add((Item($"add:{t.Id}", Label(t), t.FileSize), t));
+                    AddSong(t);
             }
         }
 
@@ -483,7 +517,7 @@ public static partial class IpodSyncPlanner
             {
                 Add = Add, Update = Update, ReplaceAudio = Replace, Remove = Remove, Review = Review, Skipped = Skipped,
                 PlaysAndRatings = Plays, Playlists = playlists, NewLinks = newLinks, LinksAfter = LinksAfter(newLinks),
-                NewCoverHashes = NewCovers, OnIpod = Links.ToDictionary(l => l.Value.LibraryId, l => byPid[l.Key]),
+                NewCoverHashes = NewCovers, Formats = Formats, OnIpod = Links.ToDictionary(l => l.Value.LibraryId, l => byPid[l.Key]),
                 BytesToAdd = add, BytesToRemove = remove, FreeAfter = free, IsBigRemoval = big,
                 SnapshotFingerprint = In.Ipod.Fingerprint,
                 Warning = AnyForcedUnticked
@@ -492,15 +526,18 @@ public static partial class IpodSyncPlanner
             };
         }
 
-        /// <summary>Free after = free + removed + old size of replaced − added − new size of replaced (ticked items only).</summary>
+        /// <summary>
+        /// Free after = free + removed + old size of replaced − added − new size of replaced (ticked items only). Added and
+        /// new sizes are the items' bytes: the file size for a copy, the estimate for a conversion.
+        /// </summary>
         private (long Add, long Remove, long FreeAfter, bool Big) Space()
         {
-            var add = Add.Where(a => IsTicked(a.Item1)).Sum(a => a.Item2.FileSize);
+            var add = Add.Where(a => IsTicked(a.Item1)).Sum(a => a.Item1.Bytes);
             var removing = Remove.Where(r => IsTicked(r.Item1)).ToList();
             var remove = removing.Sum(r => (long)r.Item2.Size);
             var replaced = Replace.Where(r => IsTicked(r.Item1)).ToList();
             var oldBytes = replaced.Sum(r => (long)r.Item3.Size);
-            var newBytes = replaced.Sum(r => r.Item2.FileSize);
+            var newBytes = replaced.Sum(r => r.Item1.Bytes);
             var free = In.Ipod.FreeBytes + remove + oldBytes - add - newBytes;
             var big = removing.Count > 25 || (long)removing.Count * 20 > IpodSongs.Count;
             return (add, remove, free, big);

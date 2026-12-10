@@ -143,6 +143,7 @@ public static class IpodTests
         IpodDescriptionTests.Run(t);
         IpodPictureTests.Run(t);
         ConversionRuleTests.Run(t);
+        ConversionQueueTests.Run(t);
         IpodWatcherTests.RunAsync(t).GetAwaiter().GetResult();
     }
 

@@ -126,6 +126,7 @@ public static class IpodSyncPlannerTests
             LinksAfterChecks(t, db, work);
             BigRemoval(t);
             BlankTagsKeepIpodValue(t);
+            Conversion(t, db, work);
         }
         finally
         {
@@ -162,6 +163,67 @@ public static class IpodSyncPlannerTests
         t.True("several genres: only the first goes to the iPod", IpodSongFacts.IpodGenre(multiGenre.Genre) == "Hip hop"
             && IpodSongFacts.ToUpdate(multiGenre, 1).Genre == "Hip hop" && IpodSongFacts.IpodGenre("R&B/Soul") == "R&B/Soul");
         t.True("and the first genre on the iPod already counts as the same", IpodSyncPlanner.DifferencesOnIpod(multiGenre, genreOnIpod).Count == 0);
+    }
+
+    /// <summary>Songs that need converting are added with their plan and estimated size, or skipped without the converter.</summary>
+    private static void Conversion(Check t, ITunesDatabase db, string work)
+    {
+        var s = Scenario(db, work);
+        var flac = s.File(300, ".flac"); flac.Format = AudioFormat.Flac; flac.BitsPerSample = 16;
+        var mp3 = s.File(301);
+        var lib = new List<Track> { flac, mp3 };
+        var all = lib.Select(x => x.Id).ToHashSet();
+        var plan = IpodSyncPlanner.Plan(Simple(s, lib, all, null, IpodSyncMode.EntireLibrary));
+        var add = plan.Add.FirstOrDefault(a => a.Song.Id == 300);
+        t.True("conversion: a FLAC song is added, not skipped", add.Song is not null && plan.Skipped.All(x => x.Song.Id != 300),
+            string.Join(", ", plan.Skipped.Select(x => x.Reason)));
+        t.Equal("conversion: its plan is ALAC", IpodAction.ToAlac, plan.Formats.GetValueOrDefault(300).Action);
+        t.Equal("conversion: its size is the estimate", FormatInfo.EstimateIpodBytes(flac, FormatInfo.PlanForIpod(flac)), add.Item?.Bytes ?? -1);
+        var copy = plan.Add.FirstOrDefault(a => a.Song.Id == 301);
+        t.True("conversion: an MP3 is still a copy at its file size", copy.Song is not null && plan.Formats[301].Action == IpodAction.Copy
+            && copy.Item.Bytes == mp3.FileSize);
+
+        var none = IpodSyncPlanner.Plan(Simple(s, lib, all, null, IpodSyncMode.EntireLibrary) with { CanConvert = false });
+        t.True("conversion: without the converter the FLAC song is skipped with the reason",
+            none.Skipped.Any(x => x.Song.Id == 300 && x.Reason == "the converter (ffmpeg) is missing") && none.Add.All(a => a.Song.Id != 300)
+            && none.Add.Any(a => a.Song.Id == 301));
+
+        var aac = IpodSyncPlanner.Plan(Simple(s, lib, all, null, IpodSyncMode.EntireLibrary)
+            with { FormatFor = x => FormatInfo.PlanForIpod(x, IpodFormatChoice.Aac256) });
+        t.True("conversion: FormatFor decides the format (AAC 256)", aac.Formats[300] is { Action: IpodAction.ToAac, TargetBitrate: 256 });
+        t.Equal("conversion: and the size is that format's estimate", FormatInfo.EstimateIpodBytes(flac, aac.Formats[300]),
+            aac.Add.Single(a => a.Song.Id == 300).Item.Bytes);
+
+        // A hi-res ALAC scanned before its real settings could be read (0 bits, 48 kHz in the library): the planner reads the
+        // file's ALAC settings block (24-bit 96 kHz) and plans a downsample, without changing the library song.
+        var alac = s.File(302, ".m4a"); alac.Format = AudioFormat.Alac; alac.BitsPerSample = 0; alac.SampleRate = 48000;
+        File.WriteAllBytes(alac.Path, SyntheticAlac(24, 96000));
+        alac.FileSize = new FileInfo(alac.Path).Length;
+        var hires = IpodSyncPlanner.Plan(Simple(s, [alac], new HashSet<long> { 302 }, null, IpodSyncMode.EntireLibrary));
+        t.True("conversion: a stale hi-res ALAC is planned from the file's real 24/96 settings",
+            hires.Formats.GetValueOrDefault(302) is { Action: IpodAction.ToAlacDownsampled, Label: "ALAC 16/48" }, hires.Formats.GetValueOrDefault(302).ToString());
+        t.True("conversion: the library song itself is not changed", alac.BitsPerSample == 0 && alac.SampleRate == 48000);
+        var plain = s.File(303, ".m4a"); plain.Format = AudioFormat.Alac; plain.BitsPerSample = 16;
+        var noBlock = IpodSyncPlanner.Plan(Simple(s, [plain], new HashSet<long> { 303 }, null, IpodSyncMode.EntireLibrary));
+        t.Equal("conversion: an ALAC file without a readable settings block keeps the stored values (copied)",
+            IpodAction.Copy, noBlock.Formats.GetValueOrDefault(303).Action);
+    }
+
+    /// <summary>A tiny .m4a holding only an ftyp and a moov whose 'alac' settings block says <paramref name="bits"/>/<paramref name="rate"/>.</summary>
+    public static byte[] SyntheticAlac(int bits, int rate)
+    {
+        static byte[] Box(string type, params byte[][] parts)
+        {
+            var body = parts.SelectMany(p => p).ToArray();
+            var size = BitConverter.GetBytes(8 + body.Length); Array.Reverse(size);
+            return [.. size, .. System.Text.Encoding.ASCII.GetBytes(type), .. body];
+        }
+        var r = BitConverter.GetBytes(rate); Array.Reverse(r);
+        byte[] config = [0, 0, 0, 0, 0, 0, 0x10, 0, 0, (byte)bits, 40, 10, 14, 2, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, .. r];
+        var entryHead = new byte[28]; entryHead[7] = 1; entryHead[17] = 2; entryHead[19] = 16; entryHead[24] = 0xBB; entryHead[25] = 0x80;
+        var stsd = Box("stsd", [0, 0, 0, 0, 0, 0, 0, 1], Box("alac", entryHead, Box("alac", config)));
+        return [.. Box("ftyp", System.Text.Encoding.ASCII.GetBytes("M4A "), new byte[4]),
+            .. Box("moov", Box("trak", Box("mdia", Box("minf", Box("stbl", stsd)))))];
     }
 
     private static IpodSyncScenario Scenario(ITunesDatabase db, string work) =>
@@ -215,12 +277,11 @@ public static class IpodSyncPlannerTests
 
     private static void Categories(Check t, IpodSyncPlan plan, IpodSyncScenario s)
     {
-        t.True("add: chosen copyable songs not on the iPod", plan.Add.Select(a => a.Song.Id).SequenceEqual([200L, 202]));
+        t.True("add: chosen songs not on the iPod, the FLAC one too (converted)", plan.Add.Select(a => a.Song.Id).SequenceEqual([200L, 201, 202]));
         t.True("unticks: an unticked add stays in the plan, marked", plan.Add.Single(a => a.Song.Id == 202).Item.Unticked
             && !plan.Add.Single(a => a.Song.Id == 200).Item.Unticked);
-        var flac = plan.Skipped.SingleOrDefault(x => x.Song.Id == 201);
-        t.True("skipped: a FLAC song is listed with its plan and reason", flac.Song is not null && flac.Plan.Action == IpodAction.ToAlac
-            && flac.Reason.Contains("convert"), flac.Reason);
+        t.True("add: a FLAC song is no longer skipped; its plan is ALAC", plan.Skipped.All(x => x.Song.Id != 201)
+            && plan.Formats.TryGetValue(201, out var flacPlan) && flacPlan.Action == IpodAction.ToAlac);
         t.True("update: retagged and cover-changed songs, and a hand-paired song whose tags differ",
             plan.Update.Select(u => u.Song.Id).SequenceEqual([101L, 102, 112]));
         t.True("unticks: an unticked update stays, marked", plan.Update.Single(u => u.Song.Id == 101).Item.Unticked);
@@ -263,7 +324,7 @@ public static class IpodSyncPlannerTests
     {
         var create = plan.Playlists.SingleOrDefault(p => p.Action == IpodPlaylistAction.Create);
         t.True("playlists: create, members in library order minus skipped, removed and unticked songs",
-            create is not null && create.Library!.Id == 1 && create.MemberTrackIds.SequenceEqual([200L, 101]));
+            create is not null && create.Library!.Id == 1 && create.MemberTrackIds.SequenceEqual([200L, 201, 101]));
         var update = plan.Playlists.SingleOrDefault(p => p.Action == IpodPlaylistAction.Update);
         t.True("playlists: update when members differ", update is not null && update.IpodPlaylistId == 0xBBBB
             && update.MemberTrackIds.SequenceEqual([103L, 107, 101]));
@@ -274,7 +335,8 @@ public static class IpodSyncPlannerTests
 
     private static void SpaceChecks(Check t, IpodSyncPlan plan, IpodSyncScenario s, IpodSyncInput input)
     {
-        t.Equal("space: bytes to add count ticked adds only", s.Songs[200].FileSize, plan.BytesToAdd);
+        var flacBytes = FormatInfo.EstimateIpodBytes(s.Songs[201], FormatInfo.PlanForIpod(s.Songs[201]));
+        t.Equal("space: bytes to add count ticked adds only (the FLAC by its ALAC estimate)", s.Songs[200].FileSize + flacBytes, plan.BytesToAdd);
         t.Equal("space: bytes to remove", 4000005L + 4000006 + 4000009, plan.BytesToRemove);
         var expected = input.Ipod.FreeBytes + plan.BytesToRemove + 4000003 + 4000004 - plan.BytesToAdd - s.Songs[103].FileSize - s.Songs[104].FileSize;
         t.Equal("space: free after counts replaced songs' old and new sizes", expected, plan.FreeAfter);
@@ -364,7 +426,7 @@ public static class IpodSyncPlannerTests
         var removed = plan.Remove.Select(r => r.OnIpod.DbTrackId).ToHashSet();
         t.True("new links leave out songs being removed", plan.NewLinks.All(l => !removed.Contains(l.IpodPersistentId)));
         t.True("links after: removed songs dropped", plan.LinksAfter.All(l => !removed.Contains(l.IpodPersistentId)));
-        t.True("links after: adds listed with persistent id 0", plan.LinksAfter.Where(l => l.IpodPersistentId == 0).Select(l => l.LibraryTrackId).SequenceEqual([200L, 202]));
+        t.True("links after: adds listed with persistent id 0", plan.LinksAfter.Where(l => l.IpodPersistentId == 0).Select(l => l.LibraryTrackId).SequenceEqual([200L, 201, 202]));
         t.True("links after: replaced song has its new audio key", plan.LinksAfter.Single(l => l.LibraryTrackId == 103).AudioKey == IpodSongFacts.AudioKey(s.Songs[103]));
         t.True("links after: new links included", plan.NewLinks.All(n => plan.LinksAfter.Contains(n)));
 

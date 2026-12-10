@@ -1,3 +1,4 @@
+using Wheelhouse.Core.Formats;
 using Wheelhouse.Core.Models;
 
 namespace Wheelhouse.Presentation.Sync;
@@ -34,6 +35,7 @@ public static partial class IpodSyncPlanner
                     after.AudioKey = old.AudioKey;
                     after.LyricsHash = old.LyricsHash;
                 }
+                if (replacedTicked.Contains(t.Id)) after.SentAs = FormatInfo.SentAsKey(Formats[t.Id]);
                 after.HandPaired = Paired.Contains(song.DbTrackId);
                 links.Add(after);
             }
@@ -50,8 +52,8 @@ public static partial class IpodSyncPlanner
         {
             var removed = RemovedTicked();
             var made = newLinks.ToDictionary(l => l.IpodPersistentId);
-            var sent = Update.Where(u => IsTicked(u.Item1)).Select(u => u.Item2.Id)
-                .Concat(Replace.Where(r => IsTicked(r.Item1)).Select(r => r.Item2.Id)).ToHashSet();
+            var replaced = Replace.Where(r => IsTicked(r.Item1)).Select(r => r.Item2.Id).ToHashSet();
+            var sent = Update.Where(u => IsTicked(u.Item1)).Select(u => u.Item2.Id).Concat(replaced).ToHashSet();
             var result = new List<IpodSongLink>();
             foreach (var song in IpodSongs)
             {
@@ -66,12 +68,17 @@ public static partial class IpodSyncPlanner
                 var cover = NewCovers.TryGetValue(t.Id, out var c) ? c : CoverNow.TryGetValue(t.Id, out var now) ? now : last.CoverHash;
                 var kept = refreshed ? Facts(t, song.DbTrackId, cover) : Clone(last);
                 kept.HandPaired = last.HandPaired;
+                kept.SentAs = replaced.Contains(t.Id) ? FormatInfo.SentAsKey(Formats[t.Id]) : last.SentAs;
                 result.Add(WithPlays(kept, Outcomes[song.DbTrackId].Ipod));
             }
             foreach (var (item, t) in Add)
                 if (IsTicked(item))
-                    result.Add(WithPlays(Facts(t, 0, coverHash: null),
-                        new SideValues(t.Rating, t.PlayCount, IpodTrackMapper.UnixSeconds(t.LastPlayedUtc))));
+                {
+                    var added = WithPlays(Facts(t, 0, coverHash: null),
+                        new SideValues(t.Rating, t.PlayCount, IpodTrackMapper.UnixSeconds(t.LastPlayedUtc)));
+                    added.SentAs = FormatInfo.SentAsKey(Formats[t.Id]);
+                    result.Add(added);
+                }
             return result;
         }
 
@@ -93,6 +100,7 @@ public static partial class IpodSyncPlanner
             IpodPersistentId = l.IpodPersistentId, LibraryTrackId = l.LibraryTrackId, LibraryPath = l.LibraryPath, FileSize = l.FileSize,
             FileModifiedUtc = l.FileModifiedUtc, AudioKey = l.AudioKey, LyricsHash = l.LyricsHash, TagHash = l.TagHash,
             CoverHash = l.CoverHash, Rating = l.Rating, PlayCount = l.PlayCount, LastPlayedUnix = l.LastPlayedUnix, HandPaired = l.HandPaired,
+            SentAs = l.SentAs,
         };
 
         private static IpodSongLink WithPlays(IpodSongLink l, SideValues v)

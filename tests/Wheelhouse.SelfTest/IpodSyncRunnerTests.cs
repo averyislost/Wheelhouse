@@ -155,6 +155,7 @@ public static class IpodSyncRunnerTests
         RecoveryFirst(t, dir);
         PlanCommandIsReadOnly(t, dir);
         FakeCommandRehearsal(t, dir);
+        IpodSyncBatchTests.Run(t, dir);
     }
 
     /// <summary>A hand-paired song stays paired in later syncs, even when its library song isn't ticked in Selected mode.</summary>
@@ -424,7 +425,7 @@ public static class IpodSyncRunnerTests
         finally { try { Directory.Delete(work, true); } catch (IOException) { } }
     }
 
-    private static IpodTrack? OnIpod(Rig r, ulong pid) => IpodSnapshot.Read(r.Root).Database.Tracks.FirstOrDefault(x => x.DbTrackId == pid);
+    public static IpodTrack? OnIpod(Rig r, ulong pid) => IpodSnapshot.Read(r.Root).Database.Tracks.FirstOrDefault(x => x.DbTrackId == pid);
 
     private static void FirstAndSecondSync(Check t, string dir)
     {

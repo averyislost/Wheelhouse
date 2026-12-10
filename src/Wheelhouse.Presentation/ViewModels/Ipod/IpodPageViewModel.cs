@@ -17,6 +17,8 @@ public sealed record IpodPageOptions
     public TimeSpan SaveDelay { get; init; } = TimeSpan.FromSeconds(1);
     public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Local;
     public Func<DateTime> Now { get; init; } = () => DateTime.Now;
+    /// <summary>False when ffmpeg is missing: the preview skips songs that need converting (<see cref="Sync.IpodSyncInput.CanConvert"/>).</summary>
+    public bool CanConvert { get; init; } = true;
     /// <summary>Tests only: called in the background with the search text before a picker filter runs (lets a test hold one).</summary>
     internal Action<string>? BeforeFilter { get; init; }
 }

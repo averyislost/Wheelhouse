@@ -28,6 +28,8 @@ public static class IpodChangeSetBuilderTests
                 && unticked.Playlists.OfType<CreateIpodPlaylist>().All(c => c.NewSongKeys.Count == 0));
             t.True("unticked replacement: left out", unticked.Replace.Select(r => r.Update.TrackId).SequenceEqual([4u]));
 
+            Batches(t, plan, now, work);
+
             Exception? error = null;
             try { IpodLibrarySave.Open(root).Save(changes, guid, dryRun: true); }
             catch (Exception ex) { error = ex; }
@@ -37,6 +39,38 @@ public static class IpodChangeSetBuilderTests
         {
             try { Directory.Delete(work, true); } catch (IOException) { }
         }
+    }
+
+    /// <summary>SelectBatch, and Build for one batch: only its songs, converted audio in place of the source, playlists last.</summary>
+    private static void Batches(Check t, IpodSyncPlan plan, DateTimeOffset now, string work)
+    {
+        var none = new HashSet<string>();
+        var ticked = plan.ReplaceAudio.Where(r => !r.Item.Unticked).Select(r => r.Item.Key)
+            .Concat(plan.Add.Where(a => !a.Item.Unticked).Select(a => a.Item.Key)).ToList();
+        var all = IpodChangeSetBuilder.SelectBatch(plan, none);
+        t.True("batch: a small sync is one batch in plan order (replacements first)", all.IsLast && all.Keys.SequenceEqual(ticked),
+            string.Join(",", all.Keys) + " / " + string.Join(",", ticked));
+        var first = IpodChangeSetBuilder.SelectBatch(plan, none, maxSongs: 1);
+        t.True("batch: at most maxSongs, and not the last", !first.IsLast && first.Keys.SequenceEqual(ticked.Take(1)));
+        var tiny = IpodChangeSetBuilder.SelectBatch(plan, none, maxBytes: 1);
+        t.True("batch: a song bigger than the byte limit still goes alone", tiny.Keys.Count == 1);
+
+        var flac = plan.Add.Single(a => a.Item.Key == "add:201").Song;
+        var (without, _) = IpodChangeSetBuilder.Build(plan, none, now);
+        t.True("batch: a song needing conversion is left out until it is converted", without.Add.All(a => a.Track.Title != flac.Title));
+        var file = Path.Combine(work, "201.m4a");
+        File.WriteAllBytes(file, new byte[1234]);
+        var converted = new Dictionary<long, Wheelhouse.Core.Conversion.ConvertedAudio>
+        {
+            [flac.Id] = new(file, Wheelhouse.Core.Models.AudioFormat.Alac, 1234, 900, 44100, 16, 5000, SampleCount: 220500),
+        };
+        var (one, _) = IpodChangeSetBuilder.Build(plan, none, now, converted: converted, batchKeys: new HashSet<string> { "add:201" });
+        t.True("batch: only the batch's song, from the converted file with its facts",
+            one.Add.Count == 1 && one.Add[0] is { SourceFile: var src, Track: { Encoding: IpodAudioEncoding.Alac, SizeBytes: 1234, LengthMs: 5000, SampleCount: 220500 } }
+            && src == file && one.Replace.Count == 0);
+        t.True("batch: playlists wait for the last batch", one.Playlists.Count == 0);
+        var (lastOne, _) = IpodChangeSetBuilder.Build(plan, none, now, converted: converted, batchKeys: ticked.ToHashSet());
+        t.True("batch: the last batch carries the playlists", lastOne.Playlists.Count > 0 && lastOne.Add.Any(a => a.SourceFile == file));
     }
 
     private static string MakeIpod(string work, string dir)

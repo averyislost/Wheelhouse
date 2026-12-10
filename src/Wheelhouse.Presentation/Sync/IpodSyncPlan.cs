@@ -25,8 +25,18 @@ public sealed record IpodSyncInput(
     public IReadOnlyDictionary<long, IReadOnlyList<long>> PlaylistMembers { get; init; } = new Dictionary<long, IReadOnlyList<long>>();
     /// <summary>The iPod's time zone for reading its "last played" times; null = the database header's fixed offset.</summary>
     public TimeZoneInfo? DeviceZone { get; init; }
-    /// <summary>Why a song can't be copied as it is, or null. The planner asks only this (tests pass a fake).</summary>
-    public Func<Track, string?> WhyNotCopyable { get; init; } = IpodTrackMapper.WhyNotCopyable;
+    /// <summary>
+    /// Why a song can't go on the iPod, or null when it can (tests pass a fake). Null (the default) = ask
+    /// <see cref="IpodTrackMapper.WhyNotSyncable"/> with <see cref="FormatFor"/> and <see cref="CanConvert"/>.
+    /// </summary>
+    public Func<Track, string?>? WhyNotCopyable { get; init; }
+    /// <summary>
+    /// What each song becomes on the iPod (format setting + overrides). Default: ALAC rules, no shrink. The planner
+    /// passes ALAC songs with their bits/rate refreshed from the file (<see cref="IpodTrackMapper.WithFileAlacFacts"/>).
+    /// </summary>
+    public Func<Track, IpodPlan> FormatFor { get; init; } = t => FormatInfo.PlanForIpod(t);
+    /// <summary>False when ffmpeg is missing: songs that need converting are skipped with a reason.</summary>
+    public bool CanConvert { get; init; } = true;
     /// <summary>Keys the person ticked that the planner would otherwise leave unticked (removals held back when most
     /// synced songs left the library). A key that is also in <see cref="Unticked"/> stays unticked.</summary>
     public IReadOnlySet<string> Ticked { get; init; } = new HashSet<string>();
@@ -81,6 +91,8 @@ public sealed record IpodSyncPlan
     public IReadOnlyList<IpodSongLink> LinksAfter { get; init; } = [];
     /// <summary>Every link in effect (record + new): library track id → the iPod song.</summary>
     public IReadOnlyDictionary<long, IpodTrack> OnIpod { get; init; } = new Dictionary<long, IpodTrack>();
+    /// <summary>What each song in <see cref="Add"/> and <see cref="ReplaceAudio"/> becomes on the iPod (library track id → plan).</summary>
+    public IReadOnlyDictionary<long, IpodPlan> Formats { get; init; } = new Dictionary<long, IpodPlan>();
     /// <summary>Library track id → new cover hash, for updated or replaced songs whose cover changed (null = cover gone).</summary>
     public IReadOnlyDictionary<long, string?> NewCoverHashes { get; init; } = new Dictionary<long, string?>();
     public long BytesToAdd { get; init; }

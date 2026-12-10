@@ -126,7 +126,7 @@ public sealed partial class IpodPageViewModel
                 var input = new IpodSyncInput(tracks, playlists, chosen, look.Snapshot, record, unticked, reviewChoices, _access.CoverHash)
                 {
                     Mode = mode, PlaylistMembers = members, ReviewPairs = reviewPairs, Ticked = ticked,
-                    Selection = selection, EjectWhenDone = eject,
+                    Selection = selection, EjectWhenDone = eject, CanConvert = Options.CanConvert,
                 };
                 result = MakePlanResult(input, Options.Plan(input), look);
             }

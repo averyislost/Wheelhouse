@@ -74,6 +74,11 @@ public sealed class IpodSongLink
     public long LastPlayedUnix { get; set; }
     /// <summary>Made by the user's "Pair with" in Review: kept on the iPod even when the library song isn't chosen. Older records have false.</summary>
     public bool HandPaired { get; set; }
+    /// <summary>
+    /// How Wheelhouse last sent this song's audio (<see cref="Wheelhouse.Core.Formats.FormatInfo.SentAsKey"/>: "copy",
+    /// "alac", "aac256", …). Null for songs Wheelhouse found already on the iPod and older records: left alone.
+    /// </summary>
+    public string? SentAs { get; set; }
 }
 
 /// <summary>A library playlist and the iPod playlist it was sent as.</summary>
