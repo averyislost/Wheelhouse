@@ -13,6 +13,8 @@ public enum IpodAction
     ToAlacDownsampled,
     /// <summary>Lossy format the iPod can't play (Ogg, Opus, WMA): converted to AAC at the source bitrate.</summary>
     ToAac,
+    /// <summary>Converted to MP3 (LAME) at <see cref="IpodPlan.TargetBitrate"/>, when an MP3 format is chosen.</summary>
+    ToMp3,
     /// <summary>Raw AAC (ADTS .aac) the iPod can't play as it is: the same audio is put into an .m4a container, no quality loss.</summary>
     Rewrap,
     /// <summary>Unknown, unreadable or copy-protected.</summary>
@@ -59,21 +61,32 @@ public static class FormatInfo
     }
 
     /// <summary>
-    /// The conversion rules from the design: lossless → ALAC (downsampled above 16-bit/48 kHz),
-    /// MP3/AAC copied untouched, other lossy formats → AAC at the source bitrate (never higher, capped at 320).
+    /// What a song becomes on the iPod (spec "The rules"). <paramref name="choice"/> is the format chosen for lossless
+    /// songs; <paramref name="shrinkLossy"/> also re-encodes MP3/AAC above the chosen bitrate (+8 kbps tolerance).
+    /// The one-argument form is ALAC without shrinking (the rules before the setting existed): lossless → ALAC
+    /// (downsampled above 16-bit/48 kHz), MP3/AAC copied untouched, other lossy formats → AAC at the source bitrate.
     /// </summary>
-    public static IpodPlan PlanForIpod(Track t)
+    public static IpodPlan PlanForIpod(Track t, IpodFormatChoice choice = IpodFormatChoice.Alac, bool shrinkLossy = false)
     {
+        var lossyChoice = IpodFormatChoices.IsLossy(choice);
+        var n = IpodFormatChoices.Kbps(choice);
+        IpodPlan Encode(int kbps) => IpodFormatChoices.IsMp3(choice)
+            ? new IpodPlan(IpodAction.ToMp3, AudioFormat.Mp3, kbps, $"MP3 {kbps}")
+            : new IpodPlan(IpodAction.ToAac, AudioFormat.Aac, kbps, $"AAC {kbps}");
+        bool Shrink(int sourceKbps) => lossyChoice && shrinkLossy && sourceKbps > n + 8;
+
         switch (t.Format)
         {
             case AudioFormat.Mp3:
-                return new IpodPlan(IpodAction.Copy, AudioFormat.Mp3, t.Bitrate, "MP3");
+                return Shrink(t.Bitrate) ? Encode(n) : new IpodPlan(IpodAction.Copy, AudioFormat.Mp3, t.Bitrate, "MP3");
             case AudioFormat.Aac:
                 var aacExt = Path.GetExtension(t.Path).ToLowerInvariant();
                 if (aacExt == ".m4p") return new IpodPlan(IpodAction.Unsupported, AudioFormat.Unknown, 0, "Copy-protected (DRM)");
+                if (Shrink(t.Bitrate)) return Encode(n);
                 if (aacExt == ".aac") return new IpodPlan(IpodAction.Rewrap, AudioFormat.Aac, t.Bitrate, "AAC (repackaged)");
                 return new IpodPlan(IpodAction.Copy, AudioFormat.Aac, t.Bitrate, "AAC");
             case AudioFormat.Alac or AudioFormat.Flac or AudioFormat.Wav or AudioFormat.Aiff:
+                if (lossyChoice) return Encode(n);
                 var tooBig = t.BitsPerSample > 16 || t.SampleRate > 48000;
                 if (t.Format == AudioFormat.Alac && !tooBig)
                     return Path.GetExtension(t.Path).Equals(".m4a", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(t.Path).Length == 0
@@ -84,11 +97,60 @@ public static class FormatInfo
                     : new IpodPlan(IpodAction.ToAlac, AudioFormat.Alac, 0, "ALAC");
             case AudioFormat.Ogg or AudioFormat.Opus or AudioFormat.Wma:
                 var rate = MatchAacBitrate(t.Bitrate);
-                return new IpodPlan(IpodAction.ToAac, AudioFormat.Aac, rate, $"AAC {rate}");
+                if (lossyChoice) rate = Math.Min(rate, n);
+                return IpodFormatChoices.IsMp3(choice) ? new IpodPlan(IpodAction.ToMp3, AudioFormat.Mp3, rate, $"MP3 {rate}")
+                    : new IpodPlan(IpodAction.ToAac, AudioFormat.Aac, rate, $"AAC {rate}");
             default:
                 return new IpodPlan(IpodAction.Unsupported, AudioFormat.Unknown, 0, "Not supported");
         }
     }
+
+    /// <summary>
+    /// About how many bytes a song takes on the iPod after <paramref name="p"/> (spec "Size estimate"). Copies: the file
+    /// size. ALAC from FLAC/ALAC: the file size scaled to 16-bit and the target rate, +5%. ALAC from WAV/AIFF: PCM size
+    /// (stereo at most) × 0.6. Lossy: duration × bitrate ÷ 8, +1%.
+    /// </summary>
+    public static long EstimateIpodBytes(Track t, IpodPlan p)
+    {
+        var seconds = t.DurationMs / 1000.0;
+        switch (p.Action)
+        {
+            case IpodAction.Copy or IpodAction.Rewrap:
+                return t.FileSize;
+            case IpodAction.ToAlac or IpodAction.ToAlacDownsampled:
+                var bits = t.BitsPerSample > 0 ? t.BitsPerSample : 16;
+                var rate = t.SampleRate > 0 ? t.SampleRate : 44100;
+                var target = DownsampleTarget(rate);
+                if (t.Format is AudioFormat.Flac or AudioFormat.Alac)
+                    return (long)Math.Round(t.FileSize * (16.0 / Math.Max(bits, 16)) * ((double)target / rate) * 1.05);
+                var channels = Math.Clamp(t.Channels, 1, 2);
+                return (long)Math.Round(seconds * target * channels * 2 * 0.6);
+            case IpodAction.ToAac or IpodAction.ToMp3:
+                return (long)Math.Round(seconds * p.TargetBitrate * 1000 / 8 * 1.01);
+            default:
+                return 0;
+        }
+    }
+
+    /// <summary>True when the song's audio has to go through the converter (anything but a straight copy).</summary>
+    public static bool NeedsConversion(IpodPlan p) => p.Action is not (IpodAction.Copy or IpodAction.Unsupported);
+
+    /// <summary>The converted file's extension: .mp3 for MP3, .m4a for everything else.</summary>
+    public static string OutputExtension(IpodPlan p) => p.TargetFormat == AudioFormat.Mp3 ? ".mp3" : ".m4a";
+
+    /// <summary>
+    /// How a song was sent, as stored in the device record (<c>IpodSongLink.SentAs</c>): "copy" (same audio, copied or
+    /// repackaged), "alac", "alac16" (downsampled), "aac256", "mp3192"; "none" for unsupported.
+    /// </summary>
+    public static string SentAsKey(IpodPlan p) => p.Action switch
+    {
+        IpodAction.Copy or IpodAction.Rewrap => "copy",
+        IpodAction.ToAlac => "alac",
+        IpodAction.ToAlacDownsampled => "alac16",
+        IpodAction.ToAac => $"aac{p.TargetBitrate}",
+        IpodAction.ToMp3 => $"mp3{p.TargetBitrate}",
+        _ => "none",
+    };
 
     /// <summary>True for DRM-protected files (.m4p) the iPod can't play from a Wheelhouse-managed library.</summary>
     public static bool IsCopyProtected(Track t) => Path.GetExtension(t.Path).Equals(".m4p", StringComparison.OrdinalIgnoreCase);

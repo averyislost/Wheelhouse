@@ -53,6 +53,14 @@ public static class TagReader
                 track.BitsPerSample = props.BitsPerSample;
                 track.Channels = props.AudioChannels;
                 track.Format = RefineFormat(track.Format, props, path);
+                if (track.Format == AudioFormat.Alac)
+                {
+                    // The ALAC settings block is the truth: the sample entry's rate field is 16-bit (96 kHz doesn't fit).
+                    var (alacBits, alacRate) = AlacConfig.Read(path);
+                    if (alacBits > 0) track.BitsPerSample = alacBits;
+                    else if (track.BitsPerSample <= 0) track.BitsPerSample = Mp4SampleSize(props);
+                    if (alacRate > 0) track.SampleRate = alacRate;
+                }
             }
 
             if (!FormatInfo.IsLossless(track.Format)) track.BitsPerSample = 0;
@@ -83,6 +91,13 @@ public static class TagReader
         ".wma" => AudioFormat.Wma,
         _ => AudioFormat.Unknown,
     };
+
+    /// <summary>
+    /// The sample size in an MP4's audio sample entry: TagLib# 2.3 reports no bits per sample for ALAC in .m4a, so a
+    /// 24-bit ALAC file would otherwise look like 16-bit (and be copied instead of downsampled). 0 when not there.
+    /// </summary>
+    public static int Mp4SampleSize(TagLib.Properties props) =>
+        props.Codecs.OfType<TagLib.Mpeg4.IsoAudioSampleEntry>().FirstOrDefault()?.AudioSampleSize ?? 0;
 
     private static AudioFormat RefineFormat(AudioFormat byExtension, TagLib.Properties props, string path)
     {

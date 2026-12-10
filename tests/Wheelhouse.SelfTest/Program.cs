@@ -474,6 +474,7 @@ IpodTests.Run(t);
 
 // ---------- Sound Check, lyrics, format rules, ratings in files (ffmpeg media) ----------
 SoundCheckTests.RunMedia(t, mediaRoot, work);
+ConversionMediaTests.RunMedia(t, mediaRoot, work);
 
 // ---------- View models (the logic behind the screens) ----------
 var vmMusic = Path.Combine(work, "VmMusic");
