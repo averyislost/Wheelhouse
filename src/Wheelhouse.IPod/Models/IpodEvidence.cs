@@ -14,6 +14,8 @@ namespace Wheelhouse.IPod.Models;
 /// so a second model number or serial from the other file goes in <see cref="OtherModelNumbers"/> /
 /// <see cref="OtherSerials"/> and the identifier weighs them all equally. <see cref="UsbProductId"/> is the live USB
 /// product id Windows reports (it outranks any USB id written in the files, <see cref="MetadataUsbProductIds"/>).
+/// <see cref="LiveModelNumbers"/> / <see cref="LiveSerials"/> come from the iPod's own description (read by
+/// <c>IpodDescriptionReader</c>); they outrank the files (iOpenPod: current hardware outranks device metadata).
 /// The serial number is personal: never show, log or store it (<see cref="ToString"/> leaves it out).
 /// </summary>
 public sealed partial record IpodEvidence(string? ModelNumber, string? Serial, int? UsbProductId)
@@ -27,6 +29,23 @@ public sealed partial record IpodEvidence(string? ModelNumber, string? Serial, i
     public IReadOnlyList<string> OtherSerials { get; init; } = [];
     /// <summary>Apple USB product ids written in SysInfo / SysInfoExtended. Used only when Windows reports none.</summary>
     public IReadOnlyList<int> MetadataUsbProductIds { get; init; } = [];
+
+    /// <summary>Model numbers from the iPod's own description (normalised). Outrank the files.</summary>
+    public IReadOnlyList<string> LiveModelNumbers { get; init; } = [];
+    /// <summary>Serial numbers from the iPod's own description. Outrank the files. Personal.</summary>
+    public IReadOnlyList<string> LiveSerials { get; init; } = [];
+
+    /// <summary>Adds the iPod's own description (SysInfoExtended plist bytes read from the device), if any.</summary>
+    public IpodEvidence WithDescription(byte[]? description)
+    {
+        if (description is null || description.Length == 0) return this;
+        var live = ParseSysInfoExtended(Encoding.UTF8.GetString(description));
+        return this with
+        {
+            LiveModelNumbers = live.Model is null ? [] : [live.Model],
+            LiveSerials = live.Serial is null ? [] : [live.Serial],
+        };
+    }
 
     /// <summary>Every model number given, <see cref="ModelNumber"/> first.</summary>
     public IEnumerable<string> AllModelNumbers => (ModelNumber is null ? Array.Empty<string>() : [ModelNumber]).Concat(OtherModelNumbers);
@@ -223,7 +242,8 @@ public sealed partial record IpodEvidence(string? ModelNumber, string? Serial, i
     {
         builder.Append($"ModelNumber = {ModelNumber}, Serial = {(Serial is null ? "none" : "(hidden)")}, UsbProductId = {UsbProductId}, ");
         builder.Append($"OtherModelNumbers = [{string.Join(", ", OtherModelNumbers)}], OtherSerials = {OtherSerials.Count} hidden, ");
-        builder.Append($"MetadataUsbProductIds = [{string.Join(", ", MetadataUsbProductIds)}]");
+        builder.Append($"MetadataUsbProductIds = [{string.Join(", ", MetadataUsbProductIds)}], ");
+        builder.Append($"LiveModelNumbers = [{string.Join(", ", LiveModelNumbers)}], LiveSerials = {LiveSerials.Count} hidden");
         return true;
     }
 }

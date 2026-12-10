@@ -9,6 +9,13 @@ public static class IpodAccessTests
 {
     private const string Identity = IpodSyncRunnerTests.Identity;
 
+    /// <summary>A description source that never has an answer (like an iPod that doesn't respond).</summary>
+    private sealed class NoDescription : IIpodDescriptionSource
+    {
+        public int Calls { get; private set; }
+        public byte[]? Read(string ipodRoot) { Calls++; return null; }
+    }
+
     public static void Run(Check t, string dir)
     {
         Console.WriteLine("iPod access (fake iPod):");
@@ -77,6 +84,19 @@ public static class IpodAccessTests
         t.True("Look: an error while telling the model leaves it unknown and the iPod still loads",
             oddModel.Model == Wheelhouse.IPod.Models.IpodModelResult.Unknown && oddModel.Identity == Identity
             && IpodSyncEligibility.WhyNot(oddModel.Model) is { } why && why.Contains("doesn't recognise"));
+
+        // The real IdentifyModel with a description source that answers nothing (a fake; no drive is asked): the
+        // files alone decide, as before the iPod could be asked.
+        using var silent = IpodSyncRunnerTests.MakeRig(dir, [1], 0);
+        Directory.CreateDirectory(Path.Combine(silent.Root, "iPod_Control", "Device"));
+        File.WriteAllText(Path.Combine(silent.Root, "iPod_Control", "Device", "SysInfo"), "ModelNumStr: xC297\n");
+        var nothing = new NoDescription();
+        var silentLook = new IpodAccess(silent.Records, silent.Runner, _ => new IpodGuid(IpodSyncRunnerTests.GuidHex, "test", GuidCheck.Unchecked),
+            root => IpodDevice.TryOpen(root)!.IdentifyModel(nothing), _ => null).Look(silent.Root);
+        t.True("Look: when the iPod gives no description, the model comes from its files as before",
+            nothing.Calls == 1 && silentLook.Model.Kind == Wheelhouse.IPod.Models.IpodModelKind.Recognised
+            && silentLook.Model.Model?.ModelNumber == "MC297" && !silentLook.Model.Sources.Contains("from the iPod")
+            && silentLook.Identity == Identity, silentLook.Model.Sources);
 
         using var gone = IpodSyncRunnerTests.MakeRig(dir, [1], 0);
         var goneAccess = TestAccess.For(gone, gone.Runner, []);

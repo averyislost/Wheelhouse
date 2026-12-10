@@ -40,17 +40,22 @@ public sealed partial class IpodDevice
     public ITunesDatabase ReadDatabase() => ITunesDbReader.ReadFile(DatabasePath);
 
     /// <summary>
-    /// Which iPod model this is (read-only: SysInfo, SysInfoExtended and the USB product id Windows reports). The GUID
-    /// picks this iPod's USB device when several are plugged in; it is never shown or stored.
+    /// Which iPod model this is. Read-only: the iPod's own description (asked over SCSI INQUIRY, only for a removable
+    /// drive root, see <see cref="IpodDescriptionReader"/>), SysInfo, SysInfoExtended and the USB product id Windows
+    /// reports. The GUID picks this iPod's USB device when several are plugged in and keys the in-memory cache of the
+    /// description; it is never shown or stored.
     /// </summary>
-    public Models.IpodModelResult IdentifyModel()
+    /// <param name="description">Tests pass a fake; null = <see cref="IpodDescriptionReader.Shared"/>.</param>
+    public Models.IpodModelResult IdentifyModel(IIpodDescriptionSource? description = null)
     {
         var usbIds = PresentUsbIds();
         IpodGuid? guid;
         try { guid = ResolveFirewireGuid(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { guid = null; }
-        var pid = UsbProductId(usbIds, guid?.Check == GuidCheck.Mismatch ? null : guid?.Hex);
-        return Models.IpodIdentifier.Identify(Models.IpodEvidence.Read(Root, pid));
+        var guidHex = guid?.Check == GuidCheck.Mismatch ? null : guid?.Hex;
+        var pid = UsbProductId(usbIds, guidHex);
+        var answer = description is null ? IpodDescriptionReader.Shared.Read(Root, guidHex) : description.Read(Root);
+        return Models.IpodIdentifier.Identify(Models.IpodEvidence.Read(Root, pid).WithDescription(answer));
     }
 
     /// <summary>

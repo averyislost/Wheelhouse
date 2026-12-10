@@ -1,9 +1,10 @@
 // Identification rules ported from iOpenPod (GPL-3.0-or-later, https://github.com/TheRealSavi/iOpenPod)
 // src/device_registry/registry.py (identify, _resolve_exact_claims, _intersect_usb_candidates)
 // at a03fa8d44f1d90c7281723aa54321c08608937fe.
-// Wheelhouse has no live SCSI evidence (it needs admin on Windows), so the exact claims are the model numbers and the
-// serial suffixes from SysInfo / SysInfoExtended, all device metadata (same rank). The live USB product id only
-// narrows down or confirms; USB ids written in those files count only when Windows reports none.
+// Exact claims are model numbers and serial suffixes. Those from the iPod's own description (read over SCSI INQUIRY,
+// IpodDescriptionReader) outrank SysInfo / SysInfoExtended, which rank the same as each other ("current hardware"
+// over "device metadata" in iOpenPod). The live USB product id only narrows down or confirms; USB ids written in the
+// files count only when Windows reports none.
 namespace Wheelhouse.IPod.Models;
 
 public enum IpodModelKind { Recognised, FamilyOnly, Conflicting, RecoveryMode, Unknown }
@@ -37,12 +38,17 @@ public static class IpodIdentifier
 {
     public static IpodModelResult Identify(IpodEvidence e)
     {
-        // Exact claims: every model number and serial suffix that names a model in the list.
-        var claims = new List<(IpodModel Model, string Source)>();
+        // Exact claims: every model number and serial suffix that names a model in the list, ranked
+        // (2 = from the iPod itself, 1 = from its files).
+        var claims = new List<(IpodModel Model, string Source, int Rank)>();
+        foreach (var number in e.LiveModelNumbers)
+            if (IpodModelCatalog.ByModelNumber(number) is { } m) claims.Add((m, "model number from the iPod", 2));
+        foreach (var serial in e.LiveSerials)
+            if (IpodModelCatalog.BySerial(serial) is { } m) claims.Add((m, "serial number from the iPod", 2));
         foreach (var number in e.AllModelNumbers)
-            if (IpodModelCatalog.ByModelNumber(number) is { } m) claims.Add((m, "model number"));
+            if (IpodModelCatalog.ByModelNumber(number) is { } m) claims.Add((m, "model number", 1));
         foreach (var serial in e.AllSerials)
-            if (IpodModelCatalog.BySerial(serial) is { } m) claims.Add((m, "serial number"));
+            if (IpodModelCatalog.BySerial(serial) is { } m) claims.Add((m, "serial number", 1));
 
         // USB: the live id outranks ids written in the device files; ids not in the list are ignored.
         var hasLiveUsb = e.UsbProductId is not null;
@@ -50,10 +56,13 @@ public static class IpodIdentifier
         var usbIds = hasLiveUsb ? liveUsb : e.MetadataUsbProductIds.Where(IpodModelCatalog.IsKnownProduct).Distinct().ToArray();
         var recovery = liveUsb.Any(IpodModelCatalog.IsRecoveryProduct);
 
-        // 1. Exact claims that disagree.
-        if (claims.Select(c => c.Model.ModelNumber).Distinct().Count() > 1)
-            return new IpodModelResult(IpodModelKind.Conflicting, null, [], Sources(claims.Select(c => c.Source)));
-        var exact = claims.FirstOrDefault().Model;
+        // 1. iOpenPod's _resolve_exact_claims: only the highest-ranked claims decide; if they disagree, Conflicting.
+        //    Lower-ranked claims that disagree with the winner are set aside (named in Sources, not an error).
+        var top = claims.Count == 0 ? 0 : claims.Max(c => c.Rank);
+        var strongest = claims.Where(c => c.Rank == top).ToList();
+        if (strongest.Select(c => c.Model.ModelNumber).Distinct().Count() > 1)
+            return new IpodModelResult(IpodModelKind.Conflicting, null, [], Sources(strongest.Select(c => c.Source)));
+        var exact = strongest.FirstOrDefault().Model;
 
         // 2. What the USB ids allow (their common generations). Ids that share none disagree.
         IReadOnlyList<IpodGeneration> usbCandidates = [];
@@ -75,9 +84,10 @@ public static class IpodIdentifier
         if (exact is not null)
         {
             if (liveUsb.Length > 0 && !usbCandidates.Contains(exact.Generation))
-                return new IpodModelResult(IpodModelKind.Conflicting, null, [], Sources(claims.Select(c => c.Source).Append("USB id")));
-            var sources = claims.Select(c => c.Source).ToList();
+                return new IpodModelResult(IpodModelKind.Conflicting, null, [], Sources(strongest.Select(c => c.Source).Append("USB id")));
+            var sources = claims.Where(c => c.Model.ModelNumber == exact.ModelNumber).Select(c => c.Source).ToList();
             if (liveUsb.Length > 0) sources.Add("USB id");
+            if (claims.Any(c => c.Model.ModelNumber != exact.ModelNumber)) sources.Add("the iPod's files disagree (set aside)");
             return new IpodModelResult(IpodModelKind.Recognised, exact, [], Sources(sources));
         }
 

@@ -78,8 +78,8 @@ if (args.Length is 1 or 2 && args[0] == "--ipod-guid")
     }
     return 0;
 }
-// `-- --ipod-model [iPod root]`: which iPod model this is, from SysInfo, SysInfoExtended and the USB id. Read-only;
-// never prints the serial number or GUID.
+// `-- --ipod-model [iPod root]`: which iPod model this is, from the iPod's own description (removable drive roots
+// only), SysInfo, SysInfoExtended and the USB id. Read-only; never prints the serial number or GUID.
 if (args.Length is 1 or 2 && args[0] == "--ipod-model")
 {
     var devices = args.Length == 2

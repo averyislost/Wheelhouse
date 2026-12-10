@@ -20,6 +20,9 @@ The iPod model list and identification (`src/Wheelhouse.IPod/Models`) are ported
 `src/device_registry` (`data/catalog.py`, `registry.py`, `identifiers.py`, `models.py`, `metadata.py`) at commit
 `a03fa8d44f1d90c7281723aa54321c08608937fe`; `IpodModelCatalog.Data.cs` is generated from that `catalog.py` by
 `tests/tools/make_ipod_catalog.py`.
+Reading the iPod's own description (`src/Wheelhouse.IPod/Device/IpodDescription.cs`, `WindowsScsiInquiry.cs`,
+`IpodDescriptionReader.cs`) is ported from iOpenPod's `src/storage/scsi_vpd.py`, `src/storage/platform/windows.py` and
+the SysInfo page plan in `src/iOpenPod/app/services/device_coordinator.py`, at the same commit.
 The iTunesDB test fixtures in `tests/Wheelhouse.SelfTest/Fixtures/iTunesDB` are iOpenPod's
 (`tests/fixtures/iTunesDB`), and the `*.iopenpod.json` files are iOpenPod's own parse of them.
 
