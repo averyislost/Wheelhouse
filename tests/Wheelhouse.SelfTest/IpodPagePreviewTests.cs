@@ -72,15 +72,21 @@ public static class IpodPagePreviewTests
         add!.IsExpanded = true;
         var shareBefore = page.ThisSyncShare;
         var key = add.Lines[0].Key!;
+        var sectionsBefore = page.Sections.ToList();
+        var linesBefore = add.Lines;
+        var titleChanged = false;
+        add.PropertyChanged += (_, e) => titleChanged |= e.PropertyName == nameof(IpodPreviewSectionViewModel.Title);
         add.Lines[0].IsTicked = false;
         await page.WhenIdleAsync();
         var newAdd = Section(page, IpodPreviewKind.Add)!;
         t.True("preview: unticking an add leaves it out of the next plan", page.Plan!.Add.Single(a => a.Item.Key == key).Item.Unticked
             && spy.LastInput.Unticked.SetEquals([key]));
-        t.True("preview: the Add title counts the ticked songs", newAdd.Title.StartsWith("Add 2 of 3 songs ("), newAdd.Title);
+        t.True("preview: the Add title counts the ticked songs", newAdd.Title.StartsWith("Add 2 of 3 songs (") && titleChanged, newAdd.Title);
         t.True("preview: This sync shrinks", page.ThisSyncShare < shareBefore, $"{page.ThisSyncShare} vs {shareBefore}");
-        t.True("preview: an open section stays open after a re-plan", !ReferenceEquals(newAdd, add) && newAdd.IsExpanded
-            && !Section(page, IpodPreviewKind.Review)!.IsExpanded);
+        t.True("preview: an open section stays open after a re-plan", newAdd.IsExpanded && !Section(page, IpodPreviewKind.Review)!.IsExpanded);
+        t.True("preview: a tick updates the sections in place (same sections, same lines, so the list doesn't jump)",
+            ReferenceEquals(newAdd, add) && ReferenceEquals(newAdd.Lines, linesBefore) && page.Sections.SequenceEqual(sectionsBefore)
+            && !newAdd.Lines[0].IsTicked && newAdd.Lines.Skip(1).All(l => l.IsTicked));
 
         var calls = spy.Calls;
         newAdd.UntickAllCommand.Execute(null);
@@ -186,10 +192,16 @@ public static class IpodPagePreviewTests
         using var page = TestPage.For(r, TestAccess.For(r, r.Runner, []), spy, debounce: TimeSpan.FromMilliseconds(50));
         await TestPage.LoadAsync(page);
         var calls = spy.Calls;
+        var add = Section(page, IpodPreviewKind.Add)!;
+        var oldLines = add.Lines;
         var songs = Enumerable.Range(0, 5).Select(i => r.Scenario.File(400 + i)).ToList();
         foreach (var song in songs) r.Library.AddOrUpdateFromScan([song]);
         await page.WhenIdleAsync();
         t.True("preview: a burst of library changes plans once", calls == 1 && spy.Calls == calls + 1 && page.Plan!.Add.Count == 8,
             $"{spy.Calls - calls} plans");
+        var expectedKinds = IpodPreview.Sections(page.Plan!).Select(s => s.Kind).ToList();
+        t.True("preview: new songs give the same Add section a new list, in the planner's order",
+            ReferenceEquals(Section(page, IpodPreviewKind.Add), add) && !ReferenceEquals(add.Lines, oldLines) && add.Lines.Count == 8
+            && page.Sections.Select(s => s.Kind).SequenceEqual(expectedKinds), string.Join(",", page.Sections.Select(s => s.Kind)));
     }
 }

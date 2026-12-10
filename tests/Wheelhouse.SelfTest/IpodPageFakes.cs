@@ -29,6 +29,10 @@ internal sealed class FakeIpodWatcher : IIpodWatcher
 
     public void Start() => Started = true;
 
+    /// <summary>How many times the view model asked to look again.</summary>
+    public int LookAgainCalls { get; private set; }
+    public void LookAgainSoon() => LookAgainCalls++;
+
     public void Dispose() => Disposed = true;
 }
 

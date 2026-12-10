@@ -12,4 +12,7 @@ public interface IIpodWatcher : IDisposable
     /// <summary>Raised on any thread after <see cref="Current"/> changed.</summary>
     event EventHandler? Changed;
     void Start();
+    /// <summary>Looks again shortly (as after a Windows drive notice). Used after Eject: an ejected iPod stays plugged in
+    /// over USB with its disk gone, and Windows doesn't always announce that.</summary>
+    void LookAgainSoon();
 }

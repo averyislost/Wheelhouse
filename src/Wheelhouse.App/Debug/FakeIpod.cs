@@ -77,6 +77,7 @@ public sealed class FakeIpodWatcher : IIpodWatcher
     public IReadOnlyList<IpodDriveSeen> Current { get; }
     public event EventHandler? Changed { add { } remove { } }
     public void Start() { }
+    public void LookAgainSoon() { }
     public void Dispose() { }
 }
 

@@ -53,6 +53,8 @@ public sealed class IpodDriveTracker : IIpodWatcher
         return Track(Task.Run(Rescan));
     }
 
+    public void LookAgainSoon() => _ = VolumeEventAsync();
+
     /// <summary>A volume arrived or left: rescans after each delay. Completes when the last one is done.</summary>
     public Task VolumeEventAsync()
     {

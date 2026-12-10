@@ -37,6 +37,8 @@ public sealed class IpodWatcher : IIpodWatcher
     /// <summary>The first scan (in the background), then listening.</summary>
     public void Start() => _tracker.Start();
 
+    public void LookAgainSoon() => _tracker.LookAgainSoon();
+
     private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == WM_DEVICECHANGE && wParam.ToInt64() is DBT_DEVICEARRIVAL or DBT_DEVICEREMOVECOMPLETE

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Wheelhouse.IPod.Device;
 using Wheelhouse.Presentation.Mvvm;
 using Wheelhouse.Presentation.Sync;
@@ -37,8 +38,10 @@ public sealed partial class IpodPageViewModel
     /// <summary>The latest re-plan failed: the plan on screen is out of date and mustn't be synced.</summary>
     private bool _planFailed;
 
-    private IReadOnlyList<IpodPreviewSectionViewModel> _sections = [];
-    public IReadOnlyList<IpodPreviewSectionViewModel> Sections { get => _sections; private set => Set(ref _sections, value); }
+    private readonly ObservableCollection<IpodPreviewSectionViewModel> _sections = [];
+    /// <summary>The preview's sections. Always the same collection: a re-plan updates the sections in place (see
+    /// <see cref="ShowSections"/>), so ticking a song doesn't rebuild the lists or make them jump.</summary>
+    public IReadOnlyList<IpodPreviewSectionViewModel> Sections => _sections;
 
     private string? _previewSummary;
     /// <summary>"Everything is up to date." when the plan changes nothing.</summary>
@@ -159,14 +162,33 @@ public sealed partial class IpodPageViewModel
         return new IpodPreviewSectionViewModel(section, lines, SetSectionTicked, (kind, open) => _expanded[kind] = open);
     }
 
+    /// <summary>
+    /// Makes <see cref="Sections"/> match a new plan's sections (they come in a fixed order by kind): a section that was
+    /// already showing keeps its view model and takes the new title and ticks; new kinds are put in their place and
+    /// kinds that went away are taken out.
+    /// </summary>
+    private void ShowSections(IReadOnlyList<IpodPreviewSectionViewModel> fresh)
+    {
+        for (var i = _sections.Count - 1; i >= 0; i--)
+            if (!fresh.Any(s => s.Kind == _sections[i].Kind)) _sections.RemoveAt(i);
+        for (var i = 0; i < fresh.Count; i++)
+        {
+            var section = fresh[i];
+            if (i < _sections.Count && _sections[i].Kind == section.Kind) _sections[i].UpdateFrom(section);
+            else
+            {
+                section.ShowExpanded(_expanded.TryGetValue(section.Kind, out var open) && open);
+                _sections.Insert(i, section);
+            }
+        }
+    }
+
     private void ApplyPlan(PlanResult r)
     {
-        foreach (var section in r.Sections)
-            section.ShowExpanded(_expanded.TryGetValue(section.Kind, out var open) && open);
         _planInput = r.Input;
         _planFailed = false;
         Plan = r.Plan;
-        Sections = r.Sections;
+        ShowSections(r.Sections);
         PreviewSummary = r.IsEmpty ? IpodPageText.UpToDate : null;
         ShowCapacity(r.Capacity);
         _planWarning = r.Plan.Warning;
@@ -181,7 +203,7 @@ public sealed partial class IpodPageViewModel
     {
         _planInput = null;
         Plan = null;
-        Sections = [];
+        _sections.Clear();
         PreviewSummary = IpodPageText.PreviewWaitingForRecord;
         _planWarning = null;
         RebuildNotices();

@@ -26,6 +26,8 @@ public sealed partial class MainViewModel
     }
 
     private readonly List<Device> _devices = [];
+    /// <summary>Drives ejected from Wheelhouse that Windows may still report; hidden until they're seen to go.</summary>
+    private readonly HashSet<string> _ejectedRoots = new(StringComparer.OrdinalIgnoreCase);
     private IIpodWatcher? _ipodWatcher;
     private Func<string, IpodPageViewModel>? _createIpodPage;
     private EventHandler? _onWatcherChanged;
@@ -75,6 +77,8 @@ public sealed partial class MainViewModel
         if (_devicesDisposed || _ipodWatcher is null || _createIpodPage is null) return;
         var seen = _ipodWatcher.Current;
         var reselect = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // An ejected drive that Windows no longer reports has gone: the next time it's seen, it was plugged in again.
+        _ejectedRoots.RemoveWhere(root => !seen.Any(s => SameRoot(s.Root, root)));
 
         foreach (var device in _devices.ToList())
         {
@@ -99,7 +103,7 @@ public sealed partial class MainViewModel
 
         foreach (var drive in seen)
         {
-            if (_devices.Any(d => SameRoot(d.Root, drive.Root))) continue;
+            if (_devices.Any(d => SameRoot(d.Root, drive.Root)) || _ejectedRoots.Contains(drive.Root)) continue;
             var added = AddDevice(drive);
             if (reselect.Contains(drive.Root)) SelectedSource = added.Item;
         }
@@ -130,6 +134,14 @@ public sealed partial class MainViewModel
         {
             device.Ejected = true;
             Activity = message;
+            // An ejected iPod stays plugged in over USB with its disk gone, and Windows doesn't always say so: take it
+            // out of the list now (after the page's eject has finished) and keep it out until it's plugged in again.
+            _ejectedRoots.Add(device.Root);
+            _ui.Post(() =>
+            {
+                if (!_devicesDisposed && _devices.Contains(device) && !device.Page.IsSyncing) RemoveDevice(device);
+            });
+            _ipodWatcher?.LookAgainSoon();
         };
         device.OnFinished = (_, _) => OnPageFinished(device);
         page.PropertyChanged += device.OnPageChanged;

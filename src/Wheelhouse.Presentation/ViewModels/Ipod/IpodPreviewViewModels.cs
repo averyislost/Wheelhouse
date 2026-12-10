@@ -55,20 +55,52 @@ public sealed class IpodPreviewSectionViewModel : ObservableObject
         Action<IpodPreviewSectionViewModel, bool> setAll, Action<IpodPreviewKind, bool> expandedChanged)
     {
         Kind = section.Kind;
-        Title = section.Title;
+        _title = section.Title;
         CanUntick = section.CanUntick;
-        Lines = lines;
+        _lines = lines;
         _expandedChanged = expandedChanged;
         UntickAllCommand = new RelayCommand(() => setAll(this, false), () => CanUntick);
         TickAllCommand = new RelayCommand(() => setAll(this, true), () => CanUntick);
     }
 
     public IpodPreviewKind Kind { get; }
-    public string Title { get; }
+
+    private string _title;
+    public string Title { get => _title; private set => Set(ref _title, value); }
+
     public bool CanUntick { get; }
     /// <summary>Shows the "Review…" button.</summary>
     public bool IsReview => Kind == IpodPreviewKind.Review;
-    public IReadOnlyList<IpodPreviewLineViewModel> Lines { get; }
+
+    private IReadOnlyList<IpodPreviewLineViewModel> _lines;
+    public IReadOnlyList<IpodPreviewLineViewModel> Lines { get => _lines; private set => Set(ref _lines, value); }
+
+    /// <summary>
+    /// Takes a re-plan's version of this section without making the view start again: the title always, and the
+    /// lines' ticks when the lines are the same songs in the same order (the usual case after a tick), so the list
+    /// keeps its scroll position. Only a different set of lines replaces the list.
+    /// </summary>
+    internal void UpdateFrom(IpodPreviewSectionViewModel fresh)
+    {
+        Title = fresh.Title;
+        if (SameLines(Lines, fresh.Lines))
+        {
+            for (var i = 0; i < Lines.Count; i++) Lines[i].ShowTicked(fresh.Lines[i].IsTicked);
+        }
+        else Lines = fresh.Lines;
+    }
+
+    private static bool SameLines(IReadOnlyList<IpodPreviewLineViewModel> a, IReadOnlyList<IpodPreviewLineViewModel> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (a[i].Key != b[i].Key || a[i].Label != b[i].Label || a[i].Detail != b[i].Detail || a[i].SizeText != b[i].SizeText
+                || a[i].CanUntick != b[i].CanUntick)
+                return false;
+        }
+        return true;
+    }
     public RelayCommand UntickAllCommand { get; }
     public RelayCommand TickAllCommand { get; }
 

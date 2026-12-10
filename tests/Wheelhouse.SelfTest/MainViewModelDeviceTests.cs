@@ -243,9 +243,17 @@ public static class MainViewModelDeviceTests
         await page.WhenIdleAsync();
         await page.EjectAsync();
         t.Equal("eject: the status line says it was ejected", IpodPageText.Ejected, s.Vm.Activity);
-        s.Watcher.Set();   // Windows then reports the drive gone
-        t.True("eject: the ejected iPod leaves and the status keeps saying so", s.Vm.DeviceSources.Count == 0
-            && s.Vm.Activity == IpodPageText.Ejected && ReferenceEquals(s.Vm.SelectedSource, s.Vm.MusicSource), s.Vm.Activity);
+        t.True("eject: the ejected iPod leaves the list at once (Music is shown) and the watcher is asked to look again",
+            s.Vm.DeviceSources.Count == 0 && ReferenceEquals(s.Vm.SelectedSource, s.Vm.MusicSource) && s.Vm.CurrentIpodPage is null
+            && s.Watcher.LookAgainCalls == 1, $"{s.Vm.DeviceSources.Count} devices, {s.Watcher.LookAgainCalls} looks");
+        s.Watcher.Set(a.Root);   // the iPod stays on USB after Eject, so Windows may still report the drive
+        t.True("eject: a drive still reported after Eject stays hidden and the status keeps saying it was ejected",
+            s.Vm.DeviceSources.Count == 0 && s.Vm.Activity == IpodPageText.Ejected, s.Vm.Activity);
+        s.Watcher.Set();         // unplugged
+        s.Watcher.Set(a.Root);   // and plugged in again
+        t.True("eject: once it has gone, plugging it in again shows it again", s.Vm.DeviceSources.Count == 1
+            && s.Vm.DeviceSources[0].DeviceRoot == a.Root);
+        await s.Pages[a.Root].WhenIdleAsync();
     }
 
     private static async Task DisposeIsSafe(Check t, string dir)
