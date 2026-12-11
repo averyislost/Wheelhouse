@@ -1114,6 +1114,42 @@
         </Setter>
     </Style>
 
+    <!-- The small "AAC 256" tag on an iPod playlist or album row that has its own format (picker and Formats window). -->
+    <Style x:Key="FormatTag" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource FormatTagBackground}" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="5,0,5,1" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style x:Key="FormatTagLabel" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource FormatTagText}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+    </Style>
+
+    <!-- One row of a PlainList: hovers and selects softly. Keyed so a list can base its own row style on it. -->
+    <Style x:Key="PlainListItem" TargetType="ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisualInset}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Bg" Background="Transparent" CornerRadius="5" Padding="8,3">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource RowHover}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SelectionBackground}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- A plain, virtualised list in a rounded frame (iPod picker, preview lines, Review): rows hover and select softly. -->
     <Style x:Key="PlainList" TargetType="ListBox">
         <Setter Property="Background" Value="{DynamicResource ContentBackground}" />
@@ -1140,31 +1176,7 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
-        <Setter Property="ItemContainerStyle">
-            <Setter.Value>
-                <Style TargetType="ListBoxItem">
-                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisualInset}" />
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="ListBoxItem">
-                                <Border x:Name="Bg" Background="Transparent" CornerRadius="5" Padding="8,3">
-                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource RowHover}" />
-                                    </Trigger>
-                                    <Trigger Property="IsSelected" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SelectionBackground}" />
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-            </Setter.Value>
-        </Setter>
+        <Setter Property="ItemContainerStyle" Value="{StaticResource PlainListItem}" />
     </Style>
 
     <!-- A CheckBox drawn as an on/off switch, with its label on the left. -->

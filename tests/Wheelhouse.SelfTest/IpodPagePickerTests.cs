@@ -1,3 +1,4 @@
+using Wheelhouse.Core.Formats;
 using Wheelhouse.Core.Models;
 using Wheelhouse.Presentation.Sync;
 using Wheelhouse.Presentation.ViewModels;
@@ -29,6 +30,227 @@ public static class IpodPagePickerTests
         await HeadingCheckBoxes(t, dir);
         await TickAllWhileSyncing(t, dir);
         await TickAllIsFast(t, dir);
+        await ClickAndRange(t, dir);
+        await FormatTicksAndUnticks(t, dir);
+    }
+
+    /// <summary>
+    /// A format chosen from a picker row's menu ticks the rows it is for; unticking a playlist or album (click, range,
+    /// heading box) takes its own format away. Each is one save and one re-plan.
+    /// </summary>
+    private static async Task FormatTicksAndUnticks(Check t, string dir)
+    {
+        using var r = IpodSyncRunnerTests.MakeRig(dir, Enumerable.Range(1, 12).ToList(), 2, withPlayCounts: false);
+        for (var i = 0; i < 30; i++) r.Library.CreatePlaylist($"List {i:00}");
+        var spy = new PlanSpy();
+        var access = new WrappedAccess(TestAccess.For(r, r.Runner, []));
+        using var page = TestPage.For(r, access, spy);
+        await TestPage.LoadAsync(page);
+        page.IsSelectedMode = true;
+        await page.WhenIdleAsync();
+        var rows = page.Playlists;
+        var albums = page.Albums;
+        // The rig's own playlists come too; the checks below go by place in the list, so which ones they are doesn't matter.
+        t.True("format and ticks setup: the 30 playlists and some albums, none ticked", rows.Count(x => x.Label.StartsWith("List "))
+            == 30 && rows.Count > 21 && rows.All(x => x.FormatTarget is not null) && albums.Count > 1 && NoneTicked(rows)
+            && NoneTicked(albums), $"{rows.Count} playlists, {albums.Count} albums");
+        var (saves, plans) = (0, 0);
+        void Mark() => (saves, plans) = (access.SaveChoicesCalls, spy.Calls);
+        bool Once() => access.SaveChoicesCalls == saves + 1 && spy.Calls == plans + 1;
+        string Counts() => $"{access.SaveChoicesCalls - saves} saves, {spy.Calls - plans} plans";
+        IpodDeviceRecord Saved() => r.Records.Load(Identity)!;
+        void Choose(IpodFormatMenu? menu, IpodFormatChoice choice) =>
+            menu!.Choices.Single(c => c.Choice == choice).Command.Execute(null);
+
+        // A format on an unticked row ticks it, in one save and one re-plan.
+        Mark();
+        Choose(page.PickerFormatMenuFor(rows[3]), IpodFormatChoice.Aac256);
+        await page.WhenIdleAsync();
+        t.True("format on an unticked row: ticks it and gives it the format", rows[3].IsTicked && rows[3].FormatTag == "AAC 256"
+            && Saved().Selection.PlaylistIds.Count == 1 && Saved().Overrides.Count == 1);
+        t.True("format on an unticked row: one save and one re-plan", Once(), Counts());
+        t.True("format on an unticked row: the summary line follows", page.FormatExceptionsText == IpodPageText.FormatExceptions(0, 1)
+            && spy.LastInput.Selection!.PlaylistIds.Count == 1, page.FormatExceptionsText);
+
+        // "Use the default format" takes the format away and leaves the tick.
+        Mark();
+        page.PickerFormatMenuFor(rows[3])!.UseDefaultCommand.Execute(null);
+        await page.WhenIdleAsync();
+        t.True("use the default format: the tick stays", rows[3].IsTicked && rows[3].FormatTag is null && Saved().Overrides.Count == 0
+            && Once(), Counts());
+
+        // Bulk: a menu for ticked rows still ticks a target that was unticked before the choice.
+        page.ClickRow(rows, 5, range: false);
+        page.ClickRow(rows, 6, range: false);
+        await page.WhenIdleAsync();
+        var bulk = page.PickerFormatMenuFor(rows[5]);
+        page.ClickRow(rows, 6, range: false);   // unticked while the menu is open
+        await page.WhenIdleAsync();
+        Mark();
+        Choose(bulk, IpodFormatChoice.Mp3192);
+        await page.WhenIdleAsync();
+        t.True("format on ticked rows: every target, ticked again where needed", bulk!.Targets.Count == 3
+            && new[] { 3, 5, 6 }.All(i => rows[i].IsTicked && rows[i].FormatTag == "MP3 192") && rows.Count(x => x.IsTicked) == 3);
+        t.True("format on ticked rows: one save and one re-plan", Once(), Counts());
+
+        // Playlists and albums together: both lists ticked, still one change.
+        var both = new[] { rows[7].FormatTarget!, albums[0].FormatTarget! };
+        Mark();
+        page.SetFormatAndTick(both, IpodFormatChoice.Aac128);
+        await page.WhenIdleAsync();
+        t.True("format and tick across lists: both ticked with the format, in one save and one re-plan", rows[7].IsTicked
+            && albums[0].IsTicked && albums[0].FormatTag == "AAC 128" && Saved().Selection.AlbumKeys.Count == 1 && Once(), Counts());
+        t.True("format and tick: the headings follow", page.PlaylistsHeader.StartsWith("Playlists (4 of ")
+            && page.AlbumsHeader.StartsWith("Albums (1 of "), $"{page.PlaylistsHeader} | {page.AlbumsHeader}");
+        t.True("format and tick: the summary line counts them", page.FormatExceptionsText == IpodPageText.FormatExceptions(1, 4),
+            page.FormatExceptionsText);
+
+        // Unticking by a click takes that row's format away; the others keep theirs.
+        Mark();
+        page.ClickRow(rows, 5, range: false);
+        await page.WhenIdleAsync();
+        t.True("untick by click: the row loses its format, others keep theirs", !rows[5].IsTicked && rows[5].FormatTag is null
+            && rows[3].FormatTag == "MP3 192" && albums[0].FormatTag == "AAC 128" && Saved().Overrides.Count == 4);
+        t.True("untick by click: one save and one re-plan", Once(), Counts());
+        t.True("untick by click: the summary line follows", page.FormatExceptionsText == IpodPageText.FormatExceptions(1, 3),
+            page.FormatExceptionsText);
+        page.ClickRow(rows, 5, range: false);
+        await page.WhenIdleAsync();
+        t.True("ticking never adds a format", rows[5].IsTicked && rows[5].FormatTag is null && Saved().Overrides.Count == 4);
+
+        // Unticking a range (from an unticked start row) takes the formats in it away.
+        page.ClickRow(rows, 9, range: false);
+        page.ClickRow(rows, 9, range: false);
+        await page.WhenIdleAsync();
+        Mark();
+        page.ClickRow(rows, 3, range: true);
+        await page.WhenIdleAsync();
+        t.True("untick by range: rows 3 to 9 unticked and without formats", rows.Skip(3).Take(7).All(x => !x.IsTicked && x.FormatTag is null)
+            && albums[0].FormatTag == "AAC 128" && Saved().Overrides.Count == 1 && Saved().Selection.PlaylistIds.Count == 0);
+        t.True("untick by range: one save and one re-plan", Once(), Counts());
+
+        // Ticking an album and unticking an artist never touches formats.
+        page.Artists[0].IsTicked = true;
+        page.Artists[0].IsTicked = false;
+        await page.WhenIdleAsync();
+        t.True("artists: ticking and unticking leaves formats alone", Saved().Overrides.Count == 1 && albums[0].FormatTag == "AAC 128");
+
+        // The heading box unticks only the shown rows; formats of rows hidden by the search stay.
+        var first = rows.Single(x => x.Label == "List 00");
+        var hidden = rows.Single(x => x.Label == "List 20");
+        page.SetFormatAndTick([first.FormatTarget!, hidden.FormatTarget!], IpodFormatChoice.Alac);
+        await page.WhenIdleAsync();
+        page.PickerSearch = "List 0";
+        await page.WhenIdleAsync();
+        t.True("heading setup: the search hides List 20", page.Playlists.Contains(first) && !page.Playlists.Contains(hidden)
+            && first.IsTicked && hidden.IsTicked);
+        Mark();
+        page.PlaylistsAllSelected = false;
+        await page.WhenIdleAsync();
+        t.True("untick by heading: shown rows lose their format, hidden ones and albums keep theirs", !first.IsTicked
+            && first.FormatTag is null && hidden.IsTicked && hidden.FormatTag == "ALAC" && albums[0].FormatTag == "AAC 128"
+            && Saved().Overrides.Count == 2, $"{hidden.FormatTag} {Saved().Overrides.Count}");
+        t.True("untick by heading: one save and one re-plan", Once(), Counts());
+        t.True("untick by heading: the summary line follows", page.FormatExceptionsText == IpodPageText.FormatExceptions(1, 1),
+            page.FormatExceptionsText);
+        page.PickerSearch = "";
+        await page.WhenIdleAsync();
+        rows = page.Playlists;
+
+        // Untick all on albums takes the album's format away too.
+        Mark();
+        page.UntickAllCommand.Execute(IpodPickerList.Albums);
+        await page.WhenIdleAsync();
+        t.True("untick all on albums: the album loses its format, in one save and one re-plan", NoneTicked(page.Albums)
+            && page.Albums.All(a => a.FormatTag is null) && Saved().Overrides.Count == 1 && Once(), Counts());
+
+        // Shift+click uses the start row's tick as it is now, not as it was when it was clicked.
+        page.ClickRow(rows, 10, range: false);
+        await page.WhenIdleAsync();
+        page.UntickAllCommand.Execute(IpodPickerList.Playlists);
+        rows[15].IsTicked = true;
+        await page.WhenIdleAsync();
+        page.ClickRow(rows, 20, range: true);
+        await page.WhenIdleAsync();
+        t.True("click row 10, Untick all, Shift+click 20: rows 10 to 20 unticked", rows.Skip(10).Take(11).All(x => !x.IsTicked),
+            rows.Count(x => x.IsTicked).ToString());
+    }
+
+    /// <summary>
+    /// Clicking rows (IpodPageViewModel.ClickRow): a click ticks one row, Shift+click ticks a range of thousands in one
+    /// change; and the right-click Format menu on a ticked row is for every ticked row of its list.
+    /// </summary>
+    private static async Task ClickAndRange(Check t, string dir)
+    {
+        using var r = IpodSyncRunnerTests.MakeRig(dir, Enumerable.Range(1, 12).ToList(), 2, withPlayCounts: false);
+        for (var i = 0; i < 2500; i++) r.Library.CreatePlaylist($"List {i:0000}");
+        var spy = new PlanSpy();
+        var access = new WrappedAccess(TestAccess.For(r, r.Runner, []));
+        using var page = TestPage.For(r, access, spy);
+        await TestPage.LoadAsync(page);
+        page.IsSelectedMode = true;
+        await page.WhenIdleAsync();
+        var rows = page.Playlists;
+        t.True("click setup: 2500 playlists, none ticked", rows.Count >= 2500 && NoneTicked(rows), rows.Count.ToString());
+        int Ticked() => rows.Count(x => x.IsTicked);
+
+        page.ClickRow(rows, 10, range: false);
+        await page.WhenIdleAsync();
+        t.True("click: a click ticks the row", rows[10].IsTicked && Ticked() == 1);
+        var (saves, plans) = (access.SaveChoicesCalls, spy.Calls);
+        page.ClickRow(rows, 2409, range: true);
+        await page.WhenIdleAsync();
+        t.True("click range: Shift+click ticks the 2,400 rows from the last clicked one", Ticked() == 2400
+            && rows.Skip(10).Take(2400).All(x => x.IsTicked) && !rows[9].IsTicked && !rows[2410].IsTicked, Ticked().ToString());
+        t.True("click range: in one save and one re-plan", access.SaveChoicesCalls == saves + 1 && spy.Calls == plans + 1,
+            $"{access.SaveChoicesCalls - saves} saves, {spy.Calls - plans} plans");
+        t.True("click range: the selection and the heading count follow", page.PlaylistsHeader.StartsWith($"Playlists ({2400.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)} of "), page.PlaylistsHeader);
+
+        page.ClickRow(rows, 5, range: true);
+        await page.WhenIdleAsync();
+        t.True("click range: another Shift+click starts from the same row", Ticked() == 2405 && rows[5].IsTicked && !rows[4].IsTicked);
+
+        page.ClickRow(rows, 100, range: false);
+        page.ClickRow(rows, 200, range: true);
+        await page.WhenIdleAsync();
+        t.True("click range: from an unticked row, Shift+click unticks the range", rows.Skip(100).Take(101).All(x => !x.IsTicked)
+            && rows[99].IsTicked && rows[201].IsTicked && Ticked() == 2405 - 101);
+
+        var albums = page.Albums;
+        var albumWas = albums[0].IsTicked;
+        page.ClickRow(albums, 0, range: true);
+        await page.WhenIdleAsync();
+        t.True("click range: Shift+click in another list (no start there) ticks just that row", albums[0].IsTicked != albumWas
+            && albums.Skip(1).All(x => !x.IsTicked) && Ticked() == 2405 - 101);
+        var before = Ticked();
+        page.ClickRow(rows.ToList(), 300, range: false);
+        await page.WhenIdleAsync();
+        t.True("click: a click on a list that has been replaced does nothing", Ticked() == before);
+
+        // The Format menu on a ticked row is for every ticked row of the list; on an unticked row, just that row.
+        var ticked = page.PickerFormatMenuFor(rows[50]);
+        t.True("format menu: on a ticked row, for every ticked playlist, saying how many", ticked is { } m
+            && m.Targets.Count == before && m.Header == IpodPageText.FormatMenuFor(before, playlists: true), ticked?.Header);
+        var single = page.PickerFormatMenuFor(rows[150]);
+        t.True("format menu: on an unticked row, for that row only", single is { Header: "_Format" } && single.Targets.Count == 1
+            && single.Targets[0].PlaylistId?.ToString() == rows[150].Key);
+        t.True("format menu: none for artists and genres", page.PickerFormatMenuFor(page.Artists[0]) is null
+            && page.PickerFormatMenuFor(page.Genres[0]) is null);
+        (saves, plans) = (access.SaveChoicesCalls, spy.Calls);
+        ticked!.Choices.Single(c => c.Choice == Wheelhouse.Core.Formats.IpodFormatChoice.Aac128).Command.Execute(null);
+        await page.WhenIdleAsync();
+        var overrides = r.Records.Load(Identity)!.Overrides;
+        t.True("format menu: choosing a format sets it on every ticked playlist in one save", overrides.Count == before
+            && access.SaveChoicesCalls == saves + 1 && rows[50].FormatTag == "AAC 128" && rows[150].FormatTag is null);
+
+        page.ClickRow(albums, 1, range: false);
+        await page.WhenIdleAsync();
+        var albumMenu = page.PickerFormatMenuFor(albums[1]);
+        var tickedAlbums = albums.Count(x => x.IsTicked);
+        t.True("format menu: on a ticked album, for every ticked album", albumMenu is { } am && am.Targets.Count == tickedAlbums
+            && am.Header == IpodPageText.FormatMenuFor(tickedAlbums, playlists: false) && tickedAlbums >= 1, albumMenu?.Header);
+        t.Equal("format menu text: one and many", "_Format (1 album) | _Format (5 albums) | _Format (2 playlists)",
+            $"{IpodPageText.FormatMenuFor(1, false)} | {IpodPageText.FormatMenuFor(5, false)} | {IpodPageText.FormatMenuFor(2, true)}");
     }
 
     private static bool AllTicked(IEnumerable<IpodPickerRowViewModel> rows) => rows.All(x => x.IsTicked);

@@ -60,6 +60,9 @@
     <SolidColorBrush x:Key="SyncedTagText" Color="#1F5132" />
     <SolidColorBrush x:Key="NotSyncedTagBackground" Color="#E6EAF0" />
     <SolidColorBrush x:Key="NotSyncedTagText" Color="#3A434E" />
+    <!-- The small "AAC 256" tag on a playlist or album that has its own format. -->
+    <SolidColorBrush x:Key="FormatTagBackground" Color="#E6EAF0" />
+    <SolidColorBrush x:Key="FormatTagText" Color="#4A535E" />
     <SolidColorBrush x:Key="IpodBody" Color="#F4F5F7" />
     <SolidColorBrush x:Key="IpodBodyEdge" Color="#B7C0CB" />
     <SolidColorBrush x:Key="IpodScreen" Color="#CFE0F5" />

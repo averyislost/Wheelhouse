@@ -564,8 +564,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
                 ScheduleRowsBuild();
                 ScheduleTotal();
                 ScheduleReplan();
-                if (_overrides.Count > 0) ScheduleOverrideRows();
-                if (IsAddOverrideOpen) ScheduleOverrideCandidates();
+                _formatsList?.Rebuild();
             }
         });
     }
@@ -578,6 +577,8 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
             _disposed = true;
         }
         _library.Changed -= OnLibraryChanged;
+        // An open Formats window closes with its page (e.g. the iPod was unplugged).
+        _formatsList?.Close();
         _cts.Cancel();
         // A sync still running stops at its next safe point (closing during a sync asks first; see MainViewModel).
         _syncCts?.Cancel();

@@ -47,5 +47,8 @@ public interface IUiServices
     /// <summary>Shows the iPod Review dialog (modal). True if the person clicked Done.</summary>
     bool ShowIpodReview(IpodReviewViewModel viewModel);
 
+    /// <summary>Shows the iPod's "Formats for albums and playlists" window (modal; changes apply at once).</summary>
+    void ShowIpodFormats(IpodFormatsListViewModel viewModel);
+
     void RevealInExplorer(string path);
 }

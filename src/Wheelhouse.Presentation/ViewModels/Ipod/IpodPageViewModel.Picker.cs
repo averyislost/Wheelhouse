@@ -12,6 +12,8 @@ public sealed partial class IpodPageViewModel
     /// <summary>Every row of each list (indexed by <see cref="IpodPickerList"/>), before search.</summary>
     private IReadOnlyList<IpodPickerRowViewModel>[] _allRows = [NoRows, NoRows, NoRows, NoRows];
     private IReadOnlyList<IpodPickerRowViewModel>[] _shownRows = [NoRows, NoRows, NoRows, NoRows];
+    /// <summary>The playlist and album rows of <see cref="_allRows"/> by <see cref="IpodFormatTarget.Key"/> (made with them).</summary>
+    private Dictionary<string, IpodPickerRowViewModel> _rowsByTarget = new(StringComparer.Ordinal);
     private int[] _tickedCounts = new int[4];
     private int _rowsVersion;
     private int _filterVersion;
@@ -79,14 +81,17 @@ public sealed partial class IpodPageViewModel
         var selection = _selection.Clone();
         var selectionVersion = _selectionVersion;
         var (search, selectedOnly) = (_pickerSearch, _showSelectedOnly);
+        var overrides = _overrides;
         StartJob(Options.Debounce, () => Is(ref _rowsVersion, version), () =>
         {
             var rows = IpodSyncSelection.PickerRows(_library, selection);
+            var formats = ChoicesByTarget(overrides);
             IReadOnlyList<IpodPickerRowViewModel>[] all =
             [
-                MakeRows(IpodPickerList.Playlists, rows.Playlists), MakeRows(IpodPickerList.Artists, rows.Artists),
-                MakeRows(IpodPickerList.Genres, rows.Genres), MakeRows(IpodPickerList.Albums, rows.Albums),
+                MakeRows(IpodPickerList.Playlists, rows.Playlists, formats), MakeRows(IpodPickerList.Artists, rows.Artists, formats),
+                MakeRows(IpodPickerList.Genres, rows.Genres, formats), MakeRows(IpodPickerList.Albums, rows.Albums, formats),
             ];
+            var byTarget = RowsByTarget(all);
             var counts = all.Select(list => list.Count(r => r.IsTicked)).ToArray();
             var shown = Filter(all, search, selectedOnly);
             return () =>
@@ -98,6 +103,9 @@ public sealed partial class IpodPageViewModel
                     return;
                 }
                 _allRows = all;
+                _rowsByTarget = byTarget;
+                // Tags were made from the overrides of when the build started; fix the few that changed since.
+                RefreshPickerTags(overrides, _overrides);
                 _tickedCounts = counts;
                 Next(ref _filterVersion);
                 if (search == _pickerSearch && selectedOnly == _showSelectedOnly) ShowRows(shown);
@@ -107,8 +115,26 @@ public sealed partial class IpodPageViewModel
         });
     }
 
-    private IReadOnlyList<IpodPickerRowViewModel> MakeRows(IpodPickerList list, IReadOnlyList<IpodPickerRow> rows) =>
-        rows.Select(r => new IpodPickerRowViewModel(list, r, OnPickerRowTicked)).ToList();
+    /// <summary>Makes one list's rows (off the UI thread), each playlist or album tagged with its own format if it has one.</summary>
+    private IReadOnlyList<IpodPickerRowViewModel> MakeRows(IpodPickerList list, IReadOnlyList<IpodPickerRow> rows,
+        IReadOnlyDictionary<string, Core.Formats.IpodFormatChoice> formats) =>
+        rows.Select(r =>
+        {
+            var row = new IpodPickerRowViewModel(list, r, OnPickerRowTicked);
+            if (row.FormatTarget is { } target && formats.TryGetValue(target.Key, out var choice))
+                row.FormatTag = IpodPageText.FormatTag(choice);
+            return row;
+        }).ToList();
+
+    /// <summary>Playlist and album rows by their format target (off the UI thread), so a format change finds its rows at once.</summary>
+    private static Dictionary<string, IpodPickerRowViewModel> RowsByTarget(IReadOnlyList<IpodPickerRowViewModel>[] all)
+    {
+        var map = new Dictionary<string, IpodPickerRowViewModel>(StringComparer.Ordinal);
+        foreach (var list in all)
+            foreach (var row in list)
+                if (row.FormatTarget is { } target) map.TryAdd(target.Key, row);
+        return map;
+    }
 
     /// <summary>Applies the search and "Show selected only" in the background (latest wins). Rows stay the same objects.</summary>
     private void ScheduleFilter()
@@ -226,8 +252,30 @@ public sealed partial class IpodPageViewModel
     private void SetListTicked(object? parameter, bool on)
     {
         if (IsSyncing || ListOf(parameter) is not { } list) return;
-        var changed = _shownRows[(int)list].Where(r => r.IsTicked != on).ToList();
+        TickRows(list, _shownRows[(int)list], on);
+    }
+
+    /// <summary>
+    /// Ticks or unticks some rows of one list as one selection change: one total, one re-plan and one choices save.
+    /// Rows already that way are left; playlists Wheelhouse can't sync stay unticked. Unticked playlists and albums lose
+    /// their own format in the same change.
+    /// </summary>
+    private void TickRows(IpodPickerList list, IReadOnlyList<IpodPickerRowViewModel> rows, bool on)
+    {
+        var changed = ApplyTicks(list, rows, on);
         if (changed.Count == 0) return;
+        if (!on) DropFormatsOf(changed);
+        SelectionChanged();
+    }
+
+    /// <summary>
+    /// Ticks or unticks rows of one list in the selection and on screen, without saving or planning; returns the rows
+    /// that changed. Playlists Wheelhouse can't sync are never ticked.
+    /// </summary>
+    private List<IpodPickerRowViewModel> ApplyTicks(IpodPickerList list, IReadOnlyList<IpodPickerRowViewModel> rows, bool on)
+    {
+        var changed = rows.Where(r => r.IsTicked != on).ToList();
+        if (changed.Count == 0) return changed;
         var selection = _selection.Clone();
         if (list == IpodPickerList.Playlists)
         {
@@ -252,17 +300,69 @@ public sealed partial class IpodPageViewModel
             keys.RemoveAll(changing.Contains);
             if (on) keys.AddRange(changed.Select(r => r.Key));
         }
-        if (changed.Count == 0) return;
+        if (changed.Count == 0) return changed;
         foreach (var row in changed) row.ShowTicked(on);
         _selection = selection;
         _selectionVersion++;
-        _choicesTouched = true;
         _tickedCounts[(int)list] = Math.Max(0, _tickedCounts[(int)list] + (on ? changed.Count : -changed.Count));
+        return changed;
+    }
+
+    /// <summary>
+    /// The ticks changed (and maybe the formats with them): the headings, then one total, one re-plan and one choices
+    /// save, which take the formats as they are now.
+    /// </summary>
+    private void SelectionChanged()
+    {
+        _choicesTouched = true;
         RaiseHeaders();
         ScheduleShownCounts();
         ScheduleTotal();
         ScheduleReplan();
         ScheduleSaveChoices();
+    }
+
+    /// <summary>
+    /// Unticked playlists and albums lose their own format (no save or plan here; the untick's own does it). Others,
+    /// including ones no longer in the library, keep theirs.
+    /// </summary>
+    private void DropFormatsOf(IEnumerable<IpodPickerRowViewModel> unticked)
+    {
+        if (_overrides.Count == 0) return;
+        var keys = unticked.Select(r => r.FormatTarget?.Key).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        if (keys.Count == 0) return;
+        var kept = _overrides.Where(o => !keys.Contains(IpodFormatTarget.KeyOf(o))).ToList();
+        if (kept.Count != _overrides.Count) ShowOverrides(kept);
+    }
+
+    // ---------- Clicking rows: one tick, or Shift+click for a range ----------
+
+    /// <summary>The last row clicked without Shift: its list as shown then and its place in it.</summary>
+    private (IReadOnlyList<IpodPickerRowViewModel> Rows, int Index)? _tickAnchor;
+
+    /// <summary>
+    /// A click on a picker row (plain, Ctrl or Space): ticks or unticks it, and it becomes the start of a range. With
+    /// <paramref name="range"/> (Shift+click) every row from that start to this one, in the same list as shown now,
+    /// gets the start row's tick as it is now, as one change; with no start in this list it acts like a plain click.
+    /// <paramref name="rows"/> is the list the click was on and <paramref name="index"/> the row's place in it; a click
+    /// on a list that has since been replaced (rebuilt or filtered) does nothing.
+    /// </summary>
+    public void ClickRow(IReadOnlyList<IpodPickerRowViewModel>? rows, int index, bool range)
+    {
+        if (_disposed || IsSyncing || rows is null || index < 0 || index >= rows.Count) return;
+        var row = rows[index];
+        if (!ReferenceEquals(rows, _shownRows[(int)row.List])) return;
+        if (range && _tickAnchor is { } start && ReferenceEquals(start.Rows, rows) && start.Index < rows.Count)
+        {
+            var (from, to) = start.Index <= index ? (start.Index, index) : (index, start.Index);
+            var span = new IpodPickerRowViewModel[to - from + 1];
+            for (var i = from; i <= to; i++) span[i - from] = rows[i];
+            // The start row's tick now (it may have changed since, e.g. by Untick all).
+            TickRows(row.List, span, rows[start.Index].IsTicked);
+            return;   // the start stays, so another Shift+click changes the range from the same row
+        }
+        row.IsTicked = !row.IsTicked;
+        _tickAnchor = (rows, index);   // a refused tick (a playlist that can't sync) starts an unticking range
     }
 
     private void RaiseHeaders()
@@ -273,7 +373,10 @@ public sealed partial class IpodPageViewModel
         OnPropertyChanged(nameof(AlbumsHeader));
     }
 
-    /// <summary>A row was ticked or unticked: a new selection with that key added or removed, then total, plan and save.</summary>
+    /// <summary>
+    /// A row was ticked or unticked: a new selection with that key added or removed (an unticked playlist or album
+    /// loses its own format too), then total, plan and save.
+    /// </summary>
     private void OnPickerRowTicked(IpodPickerRowViewModel row)
     {
         var selection = _selection.Clone();
@@ -295,13 +398,9 @@ public sealed partial class IpodPageViewModel
         }
         _selection = selection;
         _selectionVersion++;
-        _choicesTouched = true;
         _tickedCounts[(int)row.List] = Math.Max(0, _tickedCounts[(int)row.List] + (on ? 1 : -1));
-        RaiseHeaders();
-        ScheduleShownCounts();
-        ScheduleTotal();
-        ScheduleReplan();
-        ScheduleSaveChoices();
+        if (!on) DropFormatsOf([row]);
+        SelectionChanged();
     }
 
     private static void Toggle(List<string> keys, string key, bool on)

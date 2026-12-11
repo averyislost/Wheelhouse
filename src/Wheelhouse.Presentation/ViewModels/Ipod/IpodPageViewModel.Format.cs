@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using Wheelhouse.Core.Formats;
 using Wheelhouse.Core.Library;
 using Wheelhouse.Presentation.Mvvm;
@@ -8,7 +7,8 @@ namespace Wheelhouse.Presentation.ViewModels;
 
 /// <summary>
 /// The format setting (spec "The format setting"): "Convert lossless songs to" with sizes and a recommendation, the
-/// won't-fit warning, "Shrink larger MP3 and AAC files" and "Different format for…" (overrides with an Add popup).
+/// won't-fit warning, "Shrink larger MP3 and AAC files", and playlists and albums with their own format (the
+/// right-click Format menu on picker rows and in the Formats window, the tags on rows, and the summary line).
 /// Changes are saved with the other choices and planned again; the sizes come with each plan (off the UI thread).
 /// </summary>
 public sealed partial class IpodPageViewModel
@@ -17,10 +17,8 @@ public sealed partial class IpodPageViewModel
     private IpodFormatChoice _convertTo = IpodFormatChoice.Alac;
     private bool _shrinkLossy;
     private IReadOnlyList<IpodFormatOverride> _overrides = [];
-    private int _overrideRowsVersion;
-    private int _candidatesVersion;
-    private int _candidateFilterVersion;
-    private IReadOnlyList<IpodFormatOverrideCandidate> _allCandidates = [];
+    /// <summary>The Formats window's list while that window is open, else null.</summary>
+    private IpodFormatsListViewModel? _formatsList;
 
     /// <summary>The format settings as they are on screen (copies).</summary>
     private IpodFormatSettings CurrentFormat() =>
@@ -111,12 +109,6 @@ public sealed partial class IpodPageViewModel
     /// <summary>Why songs that need converting are skipped (ffmpeg missing), or null.</summary>
     public string? ConverterMissingText => Options.CanConvert ? null : IpodPageText.ConverterMissing;
 
-    private readonly ObservableCollection<IpodFormatOverrideRow> _formatOverrides = [];
-    /// <summary>"Different format for…": one row per playlist or album with its own format.</summary>
-    public ObservableCollection<IpodFormatOverrideRow> FormatOverrides => _formatOverrides;
-
-    public bool HasFormatOverrides => _formatOverrides.Count > 0;
-
     /// <summary>A format choice changed: save it with the other choices and plan again.</summary>
     private void FormatChanged()
     {
@@ -130,198 +122,262 @@ public sealed partial class IpodPageViewModel
     {
         _convertTo = IpodFormatChoices.Parse(settings.ConvertTo);
         _shrinkLossy = settings.ShrinkLossy;
-        _overrides = settings.Overrides.Select(o => o.Clone()).ToList();
         OnPropertyChanged(nameof(SelectedFormat));
         OnPropertyChanged(nameof(FormatChoice));
         OnPropertyChanged(nameof(ConvertTo));
         OnPropertyChanged(nameof(ShrinkLossy));
-        OnPropertyChanged(nameof(CanShrink));
         RefreshWontFit();
-        ScheduleOverrideRows();
+        ShowOverrides(settings.Overrides.Select(o => o.Clone()).ToList());
     }
 
-    // ---------- Override rows ----------
+    // ---------- Playlists and albums with their own format ----------
+
+    /// <summary>The formats in <paramref name="overrides"/> by target (<see cref="IpodFormatTarget.Key"/>); a repeat is ignored.</summary>
+    private static Dictionary<string, IpodFormatChoice> ChoicesByTarget(IReadOnlyList<IpodFormatOverride> overrides)
+    {
+        var map = new Dictionary<string, IpodFormatChoice>(overrides.Count, StringComparer.Ordinal);
+        foreach (var o in overrides) map.TryAdd(IpodFormatTarget.KeyOf(o), IpodFormatChoices.Parse(o.ConvertTo));
+        return map;
+    }
 
     /// <summary>
-    /// Rebuilds the override rows in the background: each playlist's name, or "Artist – Album", and whether it is still
-    /// in the library (after load and after library changes).
+    /// Gives each target in <paramref name="targets"/> the format <paramref name="choice"/>, or with null ("Use the
+    /// default format") takes their own format away. One change: one save and one new plan; nothing happens when
+    /// every target already is that way. Does nothing during a sync or after the page has closed.
     /// </summary>
-    private void ScheduleOverrideRows()
+    public void SetFormat(IReadOnlyList<IpodFormatTarget> targets, IpodFormatChoice? choice)
     {
-        var version = Next(ref _overrideRowsVersion);
-        var overrides = _overrides;
-        if (overrides.Count == 0)
-        {
-            ShowOverrideRows([]);
-            return;
-        }
-        StartJob(TimeSpan.Zero, () => Is(ref _overrideRowsVersion, version), () =>
-        {
-            var playlists = _library.Playlists.ToDictionary(p => p.Id, p => p.Name);
-            var wanted = overrides.Where(o => o.AlbumKey is not null).Select(o => o.AlbumKey!).ToHashSet(StringComparer.Ordinal);
-            var albums = new Dictionary<string, string>(StringComparer.Ordinal);
-            if (wanted.Count > 0)
-                foreach (var t in _library.Snapshot())
-                    if (wanted.Contains(t.AlbumKey) && !albums.ContainsKey(t.AlbumKey))
-                        albums[t.AlbumKey] = IpodPageText.AlbumName(t.EffectiveAlbumArtist, t.Album);
-            var rows = overrides.Select(o =>
-            {
-                string? found = o.PlaylistId is { } id ? playlists.GetValueOrDefault(id)
-                    : o.AlbumKey is { } key ? albums.GetValueOrDefault(key) : null;
-                return MakeOverrideRow(o, found ?? o.Name ?? (o.PlaylistId is not null ? "A playlist" : "An album"), found is null);
-            }).ToList();
-            return () =>
-            {
-                // Rows made for an older list (an add or remove landed meanwhile) are thrown away.
-                if (ReferenceEquals(overrides, _overrides)) ShowOverrideRows(rows);
-            };
-        });
-    }
-
-    private IpodFormatOverrideRow MakeOverrideRow(IpodFormatOverride o, string name, bool missing) =>
-        new(o, name, missing, OnOverrideChoiceChanged, RemoveOverride);
-
-    private void ShowOverrideRows(IReadOnlyList<IpodFormatOverrideRow> rows)
-    {
-        _formatOverrides.Clear();
-        foreach (var row in rows) _formatOverrides.Add(row);
-        OnPropertyChanged(nameof(HasFormatOverrides));
+        if (_disposed || IsSyncing || targets.Count == 0) return;
+        if (WithFormat(targets, choice) is { } list) OverridesChanged(list);
     }
 
     /// <summary>
-    /// <see cref="_overrides"/> is the truth; the rows only show it (they may be from before a rebuild, or still
-    /// being made). After a change the rows are rebuilt, and the change is saved and planned.
+    /// A format chosen from a picker row's Format menu: like <see cref="SetFormat"/>, and every target row not ticked
+    /// yet is ticked too (playlists Wheelhouse can't sync stay unticked). Formats and ticks are one change: one save
+    /// and one new plan.
+    /// </summary>
+    public void SetFormatAndTick(IReadOnlyList<IpodFormatTarget> targets, IpodFormatChoice choice)
+    {
+        if (_disposed || IsSyncing || targets.Count == 0) return;
+        var list = WithFormat(targets, choice);
+        if (list is not null) ShowOverrides(list);
+        var ticked = false;
+        foreach (var group in targets
+                     .Select(t => _rowsByTarget.TryGetValue(t.Key, out var row) ? row : null)
+                     .OfType<IpodPickerRowViewModel>()
+                     .Where(r => !r.IsTicked)
+                     .GroupBy(r => r.List))
+            ticked |= ApplyTicks(group.Key, group.ToList(), on: true).Count > 0;
+        if (ticked) SelectionChanged();          // saves and plans with the new formats too
+        else if (list is not null) FormatChanged();
+    }
+
+    /// <summary>
+    /// The override list with <paramref name="targets"/> given <paramref name="choice"/> (null takes their own format
+    /// away), or null when every target already is that way.
+    /// </summary>
+    private List<IpodFormatOverride>? WithFormat(IReadOnlyList<IpodFormatTarget> targets, IpodFormatChoice? choice)
+    {
+        var list = _overrides.ToList();
+        // Where each target's override is in the list (the first one; keys are built once, not per compare).
+        var index = new Dictionary<string, int>(list.Count, StringComparer.Ordinal);
+        for (var i = 0; i < list.Count; i++) index.TryAdd(IpodFormatTarget.KeyOf(list[i]), i);
+        var remove = new HashSet<string>(StringComparer.Ordinal);
+        var changed = false;
+        foreach (var target in targets)
+        {
+            var key = target.Key;
+            if (choice is not { } c)
+            {
+                if (index.ContainsKey(key)) remove.Add(key);
+                continue;
+            }
+            if (!index.TryGetValue(key, out var at))
+            {
+                index[key] = list.Count;
+                list.Add(target.ToOverride(c));
+                changed = true;
+            }
+            else if (IpodFormatChoices.Parse(list[at].ConvertTo) != c)
+            {
+                // The name it was remembered under stays (it is only shown if it leaves the library).
+                var updated = list[at].Clone();
+                updated.ConvertTo = IpodFormatChoices.Key(c);
+                list[at] = updated;
+                changed = true;
+            }
+        }
+        // Repeats of a removed target go too.
+        if (remove.Count > 0) changed |= list.RemoveAll(o => remove.Contains(IpodFormatTarget.KeyOf(o))) > 0;
+        return changed ? list : null;
+    }
+
+    /// <summary>
+    /// The Format menu for some rows (the Formats window's highlighted rows), or null when none of them can have a
+    /// format (artists, genres) or a sync is running. A format is marked when every target has it.
+    /// </summary>
+    public IpodFormatMenu? FormatMenuFor(IEnumerable<object?> rows) =>
+        MenuFor(rows.OfType<IIpodFormatRow>().Select(r => r.FormatTarget).OfType<IpodFormatTarget>()
+            .DistinctBy(t => t.Key).ToList(), IpodPageText.FormatMenu);
+
+    /// <summary>
+    /// The Format menu for a right-clicked picker row: for every ticked row of its list when it is ticked ("_Format
+    /// (5 albums)"), else for just that row. Null for rows that can't have a format, or during a sync.
+    /// </summary>
+    public IpodFormatMenu? PickerFormatMenuFor(IpodPickerRowViewModel clicked)
+    {
+        var targets = FormatTargetsFor(clicked);
+        var header = clicked.IsTicked && targets.Count > 0
+            ? IpodPageText.FormatMenuFor(targets.Count, clicked.List == IpodPickerList.Playlists)
+            : IpodPageText.FormatMenu;
+        // A format chosen here also ticks the rows; "Use the default format" leaves the ticks alone.
+        return MenuFor(targets, header, c => SetFormatAndTick(targets, c));
+    }
+
+    /// <summary>
+    /// Who the Format menu on a picker row is for: a ticked row stands for every ticked row of its list (found from the
+    /// selection and the row lookup, not by walking the list), an unticked row for itself only; nothing for artists,
+    /// genres and playlists Wheelhouse can't sync.
+    /// </summary>
+    public IReadOnlyList<IpodFormatTarget> FormatTargetsFor(IpodPickerRowViewModel clicked)
+    {
+        if (clicked.FormatTarget is not { } own) return [];
+        if (!clicked.IsTicked) return [own];
+        var keys = clicked.List == IpodPickerList.Playlists
+            ? _selection.PlaylistIds.Select(id => new IpodFormatTarget(id, null, "").Key)
+            : _selection.AlbumKeys.Select(k => new IpodFormatTarget(null, k, "").Key);
+        var targets = new List<IpodFormatTarget>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var key in keys)
+            if (_rowsByTarget.TryGetValue(key, out var row) && row.FormatTarget is { } target && seen.Add(target.Key))
+                targets.Add(target);
+        if (seen.Add(own.Key)) targets.Add(own);   // the clicked row always counts
+        return targets;
+    }
+
+    /// <summary>
+    /// The Format menu for <paramref name="targets"/>; a format choice runs <paramref name="choose"/> (default:
+    /// <see cref="SetFormat"/>), "Use the default format" always runs <see cref="SetFormat"/> with null.
+    /// </summary>
+    private IpodFormatMenu? MenuFor(IReadOnlyList<IpodFormatTarget> targets, string header,
+        Action<IpodFormatChoice>? choose = null)
+    {
+        if (IsSyncing || _disposed || targets.Count == 0) return null;
+        choose ??= c => SetFormat(targets, c);
+        var map = ChoicesByTarget(_overrides);
+        var current = targets.Select(t => map.TryGetValue(t.Key, out var c) ? c : (IpodFormatChoice?)null).ToList();
+        var shared = current[0] is { } first && current.All(c => c == first) ? first : (IpodFormatChoice?)null;
+        var choices = IpodFormatChoiceOption.All
+            .Select(o => new IpodFormatMenuChoice(o, o.Choice == shared, () => choose(o.Choice)))
+            .ToList();
+        return new IpodFormatMenu(targets, choices, IpodPageText.UseDefaultFormat(_convertTo),
+            current.Any(c => c is not null), () => SetFormat(targets, null), header);
+    }
+
+    /// <summary>
+    /// <see cref="_overrides"/> is the truth; the tags, the summary line and the Formats window only show it. After a
+    /// change those are brought up to date, and the change is saved and planned.
     /// </summary>
     private void OverridesChanged(IReadOnlyList<IpodFormatOverride> overrides)
     {
-        _overrides = overrides;
-        OnPropertyChanged(nameof(CanShrink));
-        ScheduleOverrideRows();
+        ShowOverrides(overrides);
         FormatChanged();
     }
 
-    private void OnOverrideChoiceChanged(IpodFormatOverrideRow row)
+    /// <summary>Takes a new override list and updates what shows it (no save, no plan).</summary>
+    private void ShowOverrides(IReadOnlyList<IpodFormatOverride> overrides)
     {
-        var target = row.ToOverride();
-        if (!_overrides.Any(o => o.SameTarget(target))) return;   // a row left over from an older list
-        OverridesChanged(_overrides.Select(o =>
-        {
-            if (!o.SameTarget(target)) return o;
-            var changed = o.Clone();
-            changed.ConvertTo = target.ConvertTo;
-            return changed;
-        }).ToList());
+        var before = _overrides;
+        _overrides = overrides;
+        OnPropertyChanged(nameof(CanShrink));
+        RefreshFormatExceptions();
+        RefreshPickerTags(before, overrides);
+        _formatsList?.Rebuild();
     }
 
-    private void RemoveOverride(IpodFormatOverrideRow row)
-    {
-        _formatOverrides.Remove(row);
-        OnPropertyChanged(nameof(HasFormatOverrides));
-        var target = row.ToOverride();
-        if (!_overrides.Any(o => o.SameTarget(target))) return;
-        OverridesChanged(_overrides.Where(o => !o.SameTarget(target)).ToList());
-    }
+    private string _formatExceptionsText = IpodPageText.FormatExceptions(0, 0);
+    /// <summary>"2 albums and 1 playlist use their own format", or "Albums and playlists can have their own format".</summary>
+    public string FormatExceptionsText { get => _formatExceptionsText; private set => Set(ref _formatExceptionsText, value); }
 
-    // ---------- Add… popup ----------
-
-    private bool _isAddOverrideOpen;
-    /// <summary>The Add… popup is open; opening it lists the library's playlists and albums (in the background).</summary>
-    public bool IsAddOverrideOpen
+    private bool _hasFormatExceptions;
+    /// <summary>Some playlist or album has its own format (missing ones count too).</summary>
+    public bool HasFormatExceptions
     {
-        get => _isAddOverrideOpen;
-        set
+        get => _hasFormatExceptions;
+        private set
         {
-            if (!Set(ref _isAddOverrideOpen, value)) return;
-            if (value) ScheduleOverrideCandidates();
+            if (Set(ref _hasFormatExceptions, value)) OnPropertyChanged(nameof(FormatExceptionsLinkText));
         }
     }
 
-    private string _overrideSearch = "";
-    /// <summary>Filters the Add… list (part of the name, any case).</summary>
-    public string OverrideSearch
+    /// <summary>The link after the summary line: "Show…" or "Choose…" (both open the Formats window).</summary>
+    public string FormatExceptionsLinkText => IpodPageText.FormatExceptionsLink(_hasFormatExceptions);
+
+    private void RefreshFormatExceptions()
     {
-        get => _overrideSearch;
-        set
+        var map = ChoicesByTarget(_overrides);
+        var playlists = map.Keys.Count(k => k.StartsWith("p:", StringComparison.Ordinal));
+        FormatExceptionsText = IpodPageText.FormatExceptions(map.Count - playlists, playlists);
+        HasFormatExceptions = map.Count > 0;
+    }
+
+    /// <summary>
+    /// Updates the tags of the picker rows whose format differs between <paramref name="before"/> and
+    /// <paramref name="after"/> (found through the lookup made with the rows; no walk over whole lists).
+    /// </summary>
+    private void RefreshPickerTags(IReadOnlyList<IpodFormatOverride> before, IReadOnlyList<IpodFormatOverride> after)
+    {
+        if (ReferenceEquals(before, after) || _rowsByTarget.Count == 0) return;
+        var old = ChoicesByTarget(before);
+        var now = ChoicesByTarget(after);
+        foreach (var key in old.Keys.Union(now.Keys))
         {
-            if (Set(ref _overrideSearch, value ?? "")) ScheduleCandidateFilter();
+            IpodFormatChoice? had = old.TryGetValue(key, out var a) ? a : null;
+            IpodFormatChoice? has = now.TryGetValue(key, out var b) ? b : null;
+            if (had == has || !_rowsByTarget.TryGetValue(key, out var row)) continue;
+            row.FormatTag = has is { } c ? IpodPageText.FormatTag(c) : null;
         }
     }
 
-    private IReadOnlyList<IpodFormatOverrideCandidate> _overrideCandidates = [];
-    /// <summary>Playlists, then albums, that don't have their own format yet (filtered by <see cref="OverrideSearch"/>).</summary>
-    public IReadOnlyList<IpodFormatOverrideCandidate> OverrideCandidates
+    // ---------- The Formats window ----------
+
+    private RelayCommand? _showFormatsCommand;
+    /// <summary>"Show…" / "Choose…": opens the Formats window (every playlist and album, with the Format menu).</summary>
+    public RelayCommand ShowFormatsCommand => _showFormatsCommand ??= new RelayCommand(ShowFormats);
+
+    private void ShowFormats()
     {
-        get => _overrideCandidates;
-        private set => Set(ref _overrideCandidates, value);
+        if (IsSyncing || _disposed) return;
+        var list = OpenFormatsList();
+        try { _ui.ShowIpodFormats(list); }
+        finally { CloseFormatsList(list); }
     }
 
-    private RelayCommand? _addOverrideCommand;
-    /// <summary>Adds the candidate passed as the parameter (with the main format to start with) and closes the popup.</summary>
-    public RelayCommand AddOverrideCommand => _addOverrideCommand ??= new RelayCommand(p =>
+    /// <summary>Starts the Formats window's list (built in the background) and keeps it up to date until it is closed.</summary>
+    public IpodFormatsListViewModel OpenFormatsList()
     {
-        if (p is IpodFormatOverrideCandidate candidate) AddOverride(candidate);
-    }, p => p is IpodFormatOverrideCandidate);
-
-    /// <summary>Adds an override for <paramref name="candidate"/> (ignored if it already has one).</summary>
-    public void AddOverride(IpodFormatOverrideCandidate candidate)
-    {
-        var o = candidate.ToOverride(_convertTo);
-        if (_overrides.Any(x => x.SameTarget(o))) return;
-        IsAddOverrideOpen = false;
-        OverrideSearch = "";
-        OverridesChanged([.. _overrides, o]);
+        _formatsList?.Close();
+        var list = new IpodFormatsListViewModel(this);
+        _formatsList = list;
+        list.Rebuild();
+        return list;
     }
 
-    /// <summary>Lists the library's playlists then albums (sorted by name) in the background, leaving out ones already in the list.</summary>
-    private void ScheduleOverrideCandidates()
+    /// <summary>The Formats window closed: its list stops following changes.</summary>
+    public void CloseFormatsList(IpodFormatsListViewModel list)
     {
-        var version = Next(ref _candidatesVersion);
-        var taken = _overrides;
-        var search = _overrideSearch;
-        StartJob(TimeSpan.Zero, () => Is(ref _candidatesVersion, version), () =>
-        {
-            var all = Candidates(_library, taken);
-            var shown = FilterCandidates(all, search);
-            return () =>
-            {
-                _allCandidates = all;
-                Next(ref _candidateFilterVersion);
-                if (search == _overrideSearch) OverrideCandidates = shown;
-                else ScheduleCandidateFilter();
-            };
-        });
+        list.Close();
+        if (ReferenceEquals(_formatsList, list)) _formatsList = null;
     }
 
-    private static IReadOnlyList<IpodFormatOverrideCandidate> Candidates(MusicLibrary library, IReadOnlyList<IpodFormatOverride> taken)
-    {
-        var playlistIds = taken.Where(o => o.PlaylistId is not null).Select(o => o.PlaylistId!.Value).ToHashSet();
-        var albumKeys = taken.Where(o => o.AlbumKey is not null).Select(o => o.AlbumKey!).ToHashSet(StringComparer.Ordinal);
-        var playlists = library.Playlists.Where(p => !playlistIds.Contains(p.Id))
-            .Select(p => new IpodFormatOverrideCandidate(p.Id, null, p.Name))
-            .OrderBy(c => c.Label, StringComparer.CurrentCultureIgnoreCase);
-        var albums = library.Snapshot().GroupBy(t => t.AlbumKey, StringComparer.Ordinal)
-            .Where(g => !albumKeys.Contains(g.Key))
-            .Select(g => new IpodFormatOverrideCandidate(null, g.Key, IpodPageText.AlbumName(g.First().EffectiveAlbumArtist, g.First().Album)))
-            .OrderBy(c => c.Label, StringComparer.CurrentCultureIgnoreCase);
-        return playlists.Concat(albums).ToList();
-    }
+    /// <summary>For the Formats window's list: the override list now (UI thread).</summary>
+    internal IReadOnlyList<IpodFormatOverride> Overrides => _overrides;
 
-    private void ScheduleCandidateFilter()
-    {
-        var version = Next(ref _candidateFilterVersion);
-        var (all, search) = (_allCandidates, _overrideSearch);
-        StartJob(TimeSpan.Zero, () => Is(ref _candidateFilterVersion, version), () =>
-        {
-            var shown = FilterCandidates(all, search);
-            return () => OverrideCandidates = shown;
-        });
-    }
+    /// <summary>For the Formats window's list: the library it lists.</summary>
+    internal MusicLibrary Library => _library;
 
-    private static IReadOnlyList<IpodFormatOverrideCandidate> FilterCandidates(IReadOnlyList<IpodFormatOverrideCandidate> all, string search)
-    {
-        var text = search.Trim();
-        return text.Length == 0 ? all : all.Where(c => c.Label.Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();
-    }
+    /// <summary>For the Formats window's list: runs work in the background like the page's own jobs (tracked, latest wins).</summary>
+    internal void RunListJob(Func<bool> isCurrent, Func<Action?> work) => StartJob(TimeSpan.Zero, isCurrent, work);
 
     // ---------- Planning with the setting ----------
 

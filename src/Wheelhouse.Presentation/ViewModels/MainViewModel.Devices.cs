@@ -106,7 +106,22 @@ public sealed partial class MainViewModel
             if (_devices.Any(d => SameRoot(d.Root, drive.Root)) || _ejectedRoots.Contains(drive.Root)) continue;
             var added = AddDevice(drive);
             if (reselect.Contains(drive.Root)) SelectedSource = added.Item;
+            ClearEjectedMessage(drive.Root);
         }
+    }
+
+    /// <summary>The drive whose "ejected" message is on the status line, and that message (null when none).</summary>
+    private (string Root, string Message)? _ejectedMessage;
+
+    /// <summary>
+    /// An ejected iPod was plugged in again: "It's safe to unplug it" no longer holds, so the status line is cleared,
+    /// but only while it still shows that message for that drive (a newer message stays).
+    /// </summary>
+    private void ClearEjectedMessage(string root)
+    {
+        if (_ejectedMessage is not { } shown || !SameRoot(shown.Root, root)) return;
+        _ejectedMessage = null;
+        if (Activity == shown.Message) Activity = null;
     }
 
     private Device AddDevice(IpodDriveSeen drive)
@@ -134,6 +149,7 @@ public sealed partial class MainViewModel
         {
             device.Ejected = true;
             Activity = message;
+            _ejectedMessage = (device.Root, message);
             // An ejected iPod stays plugged in over USB with its disk gone, and Windows doesn't always say so: take it
             // out of the list now (after the page's eject has finished) and keep it out until it's plugged in again.
             _ejectedRoots.Add(device.Root);

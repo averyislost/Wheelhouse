@@ -3,8 +3,12 @@ using Wheelhouse.Core.Models;
 
 namespace Wheelhouse.Presentation.Sync;
 
-/// <summary>One line in a picker list: what it is called, whether it's ticked and how much it holds.</summary>
-public sealed record IpodPickerRow(string Key, string Label, bool IsSmart, bool Ticked, int Songs, long Bytes);
+/// <summary>
+/// One line in a picker list: what it is called, whether it's ticked and how much it holds. <paramref name="FormatName"/>
+/// is the name a playlist's or album's own format is saved under (an album's is "Artist – Album", as the Formats window
+/// shows it); null means <paramref name="Label"/>.
+/// </summary>
+public sealed record IpodPickerRow(string Key, string Label, bool IsSmart, bool Ticked, int Songs, long Bytes, string? FormatName = null);
 
 /// <summary>The four lists the picker shows.</summary>
 public sealed record IpodPickerRows(
@@ -51,7 +55,8 @@ public static class IpodSyncSelection
         var artistGroups = Group(tracks, t => [t.Artist, t.EffectiveAlbumArtist], StringComparer.OrdinalIgnoreCase);
         var genreGroups = Group(tracks, t => [t.Genre], StringComparer.OrdinalIgnoreCase);
         var albumGroups = tracks.GroupBy(t => t.AlbumKey, StringComparer.OrdinalIgnoreCase)
-            .Select(g => (g.Key, Label: AlbumLabel(g.First()), Tracks: g.ToList()));
+            .Select(g => (g.Key, Label: AlbumLabel(g.First()), Tracks: g.ToList(),
+                Name: IpodPageText.AlbumName(g.First().EffectiveAlbumArtist, g.First().Album)));
 
         var artists = new HashSet<string>(sel.Artists, StringComparer.OrdinalIgnoreCase);
         var genres = new HashSet<string>(sel.Genres, StringComparer.OrdinalIgnoreCase);
@@ -60,7 +65,7 @@ public static class IpodSyncSelection
             Sorted(playlists),
             Sorted(artistGroups.Select(g => Row(g.Key, g.Key, false, artists.Contains(g.Key), g.Tracks))),
             Sorted(genreGroups.Select(g => Row(g.Key, g.Key, false, genres.Contains(g.Key), g.Tracks))),
-            Sorted(albumGroups.Select(g => Row(g.Key, g.Label, false, albums.Contains(g.Key), g.Tracks))));
+            Sorted(albumGroups.Select(g => Row(g.Key, g.Label, false, albums.Contains(g.Key), g.Tracks) with { FormatName = g.Name })));
     }
 
     /// <summary>How many songs and bytes the chosen ids come to, each song counted once.</summary>

@@ -94,6 +94,12 @@ public sealed class WpfUiServices : IUiServices
         return window.ShowDialog() == true;
     }
 
+    public void ShowIpodFormats(IpodFormatsListViewModel viewModel)
+    {
+        var window = new IpodFormatsWindow { DataContext = viewModel, Owner = Owner };
+        window.ShowDialog();
+    }
+
     public void RevealInExplorer(string path)
     {
         try

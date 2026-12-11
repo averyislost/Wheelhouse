@@ -136,6 +136,9 @@ internal sealed class FakeUi : IUiServices
     }
 
     public bool ShowIpodReview(IpodReviewViewModel viewModel) => OnIpodReview?.Invoke(viewModel) ?? false;
+    /// <summary>The Formats window last "shown" (it closes again at once).</summary>
+    public IpodFormatsListViewModel? LastIpodFormats { get; private set; }
+    public void ShowIpodFormats(IpodFormatsListViewModel viewModel) => LastIpodFormats = viewModel;
     public string? PickFolder(string title) => PickFolderAnswer;
     public bool ShowGetInfo(GetInfoViewModel viewModel) => OnGetInfo?.Invoke(viewModel) ?? false;
     public PlaybackSettingsViewModel? LastPlaybackSettings { get; private set; }

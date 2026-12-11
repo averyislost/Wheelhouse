@@ -250,9 +250,24 @@ public static class MainViewModelDeviceTests
         t.True("eject: a drive still reported after Eject stays hidden and the status keeps saying it was ejected",
             s.Vm.DeviceSources.Count == 0 && s.Vm.Activity == IpodPageText.Ejected, s.Vm.Activity);
         s.Watcher.Set();         // unplugged
+        t.Equal("eject: after unplugging, the status line still says it was ejected", IpodPageText.Ejected, s.Vm.Activity);
         s.Watcher.Set(a.Root);   // and plugged in again
         t.True("eject: once it has gone, plugging it in again shows it again", s.Vm.DeviceSources.Count == 1
             && s.Vm.DeviceSources[0].DeviceRoot == a.Root);
+        t.True("eject: plugging it in again clears \"It's safe to unplug it\"", s.Vm.Activity is null, s.Vm.Activity);
+        await s.Pages[a.Root].WhenIdleAsync();
+
+        // A newer message shown after the eject is left alone when the iPod comes back.
+        s.Vm.SelectedSource = s.Vm.DeviceSources[0];
+        var again = s.Pages[a.Root];
+        await again.WhenIdleAsync();
+        await again.EjectAsync();
+        t.Equal("eject: ejecting again shows the message again", IpodPageText.Ejected, s.Vm.Activity);
+        s.Vm.Activity = "Added 3 songs to your library.";
+        s.Watcher.Set();
+        s.Watcher.Set(a.Root);
+        t.True("eject: a message shown after the eject stays when the iPod is plugged in again",
+            s.Vm.DeviceSources.Count == 1 && s.Vm.Activity == "Added 3 songs to your library.", s.Vm.Activity);
         await s.Pages[a.Root].WhenIdleAsync();
     }
 

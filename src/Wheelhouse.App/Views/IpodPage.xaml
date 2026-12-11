@@ -64,9 +64,11 @@
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
 
-        <!-- One tick-box row of a picker list: the name on top (trimmed, full name in the tooltip), the count under it. -->
+        <!-- One tick-box row of a picker list: the name on top (trimmed, full name in the tooltip), the count under it,
+             and a small tag ("AAC 256") when a playlist or album has its own format. The tick box only shows the tick:
+             clicks go to the row (IpodPage.xaml.cs: a click or Ctrl+click ticks it, Shift+click ticks a range). -->
         <DataTemplate x:Key="PickerRow">
-            <CheckBox IsChecked="{Binding IsTicked}" ToolTip="{Binding Label}" AutomationProperties.Name="{Binding Label}"
+            <CheckBox IsChecked="{Binding IsTicked}" IsHitTestVisible="False" Focusable="False" AutomationProperties.Name="{Binding Label}"
                       HorizontalContentAlignment="Stretch" Margin="0,2">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -76,15 +78,42 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Path Data="{StaticResource IconSmart}" Fill="{DynamicResource TextSubtle}" Width="12" Height="12" Stretch="Uniform" Margin="0,0,6,0"
                           VerticalAlignment="Center" Visibility="{Binding IsSmart, Converter={StaticResource BoolToVis}}" />
                     <TextBlock Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding CountText}" FontSize="11" Foreground="{DynamicResource TextMuted}"
+                    <Border Grid.Column="2" Style="{StaticResource FormatTag}" Margin="6,0,0,0"
+                            Visibility="{Binding HasFormatTag, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="{Binding FormatTag}" Style="{StaticResource FormatTagLabel}" />
+                    </Border>
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding CountText}" FontSize="11" Foreground="{DynamicResource TextMuted}"
                                TextTrimming="CharacterEllipsis" Typography.NumeralAlignment="Tabular" />
                 </Grid>
             </CheckBox>
         </DataTemplate>
+
+        <!-- A picker row. Screen readers hear the name and whether it's ticked (the tick box itself can't take focus). -->
+        <Style x:Key="PickerItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlainListItem}">
+            <Setter Property="ToolTip" Value="{Binding Label}" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+            <Setter Property="AutomationProperties.ItemStatus" Value="{Binding TickStatus}" />
+            <!-- No selection highlight (the tick is what counts); the inset focus outline still shows for the keyboard. -->
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="5" Padding="8,3">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource RowHover}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
       </ResourceDictionary>
     </UserControl.Resources>
 
@@ -343,78 +372,17 @@
                         <TextBlock Text="Shrink larger MP3 and AAC files to this format (re-encoding loses a little quality)" TextWrapping="Wrap" />
                     </CheckBox>
 
-                    <!-- "Different format for…": one row per playlist or album (a short list the person builds). -->
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                        <TextBlock Text="Different format for…" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ToggleButton x:Name="AddOverrideToggle" Content="Add…" IsChecked="{Binding IsAddOverrideOpen}"
-                                      AutomationProperties.Name="Add a playlist or album with its own format">
-                            <ToggleButton.Style>
-                                <Style TargetType="ToggleButton" BasedOn="{StaticResource ToolToggle}">
-                                    <Style.Triggers>
-                                        <!-- While the popup is open a click on this button only closes it (no reopen). -->
-                                        <DataTrigger Binding="{Binding IsAddOverrideOpen}" Value="True">
-                                            <Setter Property="IsHitTestVisible" Value="False" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ToggleButton.Style>
-                        </ToggleButton>
-                    </StackPanel>
-                    <Popup PlacementTarget="{Binding ElementName=AddOverrideToggle}" c:PopupPlacement.Spot="Below" c:PopupPlacement.Gap="4"
-                           AllowsTransparency="True" StaysOpen="False" PopupAnimation="Fade" IsOpen="{Binding IsAddOverrideOpen}">
-                        <Border Margin="0,0,10,10" Padding="8" CornerRadius="8" Width="380"
-                                Background="{DynamicResource MenuBackground}" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1">
-                            <Border.Effect>
-                                <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.22" Color="Black" />
-                            </Border.Effect>
-                            <StackPanel>
-                                <TextBox Style="{StaticResource SearchBox}" Tag="Search playlists and albums" Margin="0,0,0,8"
-                                         AutomationProperties.Name="Search playlists and albums"
-                                         Text="{Binding OverrideSearch, UpdateSourceTrigger=PropertyChanged}" />
-                                <ListBox Style="{StaticResource PlainList}" Height="260" ItemsSource="{Binding OverrideCandidates}"
-                                         c:ScrollChaining.PassWheelAtEnd="False">
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type vm:IpodFormatOverrideCandidate}">
-                                            <Button Style="{StaticResource LinkButton}" Foreground="{DynamicResource TextBrush}" FontWeight="Normal"
-                                                    HorizontalContentAlignment="Stretch" Padding="4,3"
-                                                    Command="{Binding DataContext.AddOverrideCommand, ElementName=AddOverrideToggle}" CommandParameter="{Binding}"
-                                                    AutomationProperties.Name="{Binding Label}">
-                                                <DockPanel>
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding KindText}" Foreground="{DynamicResource TextMuted}" Margin="8,0,0,0" />
-                                                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
-                                                </DockPanel>
-                                            </Button>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
-                            </StackPanel>
-                        </Border>
-                    </Popup>
-                    <ItemsControl ItemsSource="{Binding FormatOverrides}" Margin="0,0,0,4" IsTabStop="False"
-                                  Visibility="{Binding HasFormatOverrides, Converter={StaticResource BoolToVis}}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:IpodFormatOverrideRow}">
-                                <DockPanel Margin="0,2">
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Remove" Command="{Binding RemoveCommand}"
-                                            AutomationProperties.Name="Remove this format choice" />
-                                    <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding Choices}" SelectedItem="{Binding SelectedChoice}"
-                                              DisplayMemberPath="Label" Width="200" Margin="8,0" AutomationProperties.Name="{Binding Name}" />
-                                    <TextBlock Text="{Binding KindText}" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Missing}" Value="True">
-                                                        <Setter Property="Foreground" Value="{DynamicResource TextSubtle}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </DockPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <!-- Playlists and albums with their own format: one line, and a link to the Formats window (right-click
+                         a playlist or album in the picker to choose one there). -->
+                    <WrapPanel Margin="0,0,0,4">
+                        <TextBlock Text="{Binding FormatExceptionsText}" Style="{StaticResource Muted}" TextWrapping="NoWrap"
+                                   VerticalAlignment="Center" Margin="0,0,2,0" />
+                        <Button Style="{StaticResource LinkButton}" Command="{Binding ShowFormatsCommand}" Padding="6,3"
+                                AutomationProperties.Name="{x:Static sync:IpodPageText.FormatsWindowTitle}"
+                                ToolTip="See and change which albums and playlists use their own format">
+                            <TextBlock Text="{Binding FormatExceptionsLinkText}" TextDecorations="Underline" />
+                        </Button>
+                    </WrapPanel>
 
                     <CheckBox Content="Eject when done" IsChecked="{Binding EjectWhenDone}" Margin="0,6,0,0" HorizontalAlignment="Left" />
                 </StackPanel>
@@ -453,25 +421,45 @@
                                 <CheckBox Style="{StaticResource ListHeadingCheck}" IsChecked="{Binding PlaylistsAllSelected}" AutomationProperties.Name="Select all playlists">
                                     <TextBlock Text="{Binding PlaylistsHeader}" Style="{StaticResource ListHeader}" Margin="0" />
                                 </CheckBox>
-                                <ListBox Style="{StaticResource PlainList}" Height="280" ItemsSource="{Binding Playlists}" ItemTemplate="{StaticResource PickerRow}" />
+                                <!-- Order: Playlists, Artists, Albums, Genres. A click (plain or Ctrl) ticks a row, Shift+click ticks
+                                     a range; nothing is highlighted. Playlists and Albums have the right-click Format menu. -->
+                                <ListBox Style="{StaticResource PlainList}" Height="280" ItemsSource="{Binding Playlists}" ItemTemplate="{StaticResource PickerRow}"
+                                         ItemContainerStyle="{StaticResource PickerItem}" AutomationProperties.Name="Playlists"
+                                         PreviewMouseLeftButtonDown="OnPickerMouseDown" PreviewMouseLeftButtonUp="OnPickerMouseUp" PreviewKeyDown="OnPickerKeyDown"
+                                         ContextMenuOpening="OnPickerContextMenuOpening">
+                                    <ListBox.ContextMenu>
+                                        <ContextMenu />
+                                    </ListBox.ContextMenu>
+                                </ListBox>
                             </StackPanel>
                             <StackPanel Margin="6,0,6,12">
                                 <CheckBox Style="{StaticResource ListHeadingCheck}" IsChecked="{Binding ArtistsAllSelected}" AutomationProperties.Name="Select all artists">
                                     <TextBlock Text="{Binding ArtistsHeader}" Style="{StaticResource ListHeader}" Margin="0" />
                                 </CheckBox>
-                                <ListBox Style="{StaticResource PlainList}" Height="280" ItemsSource="{Binding Artists}" ItemTemplate="{StaticResource PickerRow}" />
-                            </StackPanel>
-                            <StackPanel Margin="6,0,6,12">
-                                <CheckBox Style="{StaticResource ListHeadingCheck}" IsChecked="{Binding GenresAllSelected}" AutomationProperties.Name="Select all genres">
-                                    <TextBlock Text="{Binding GenresHeader}" Style="{StaticResource ListHeader}" Margin="0" />
-                                </CheckBox>
-                                <ListBox Style="{StaticResource PlainList}" Height="280" ItemsSource="{Binding Genres}" ItemTemplate="{StaticResource PickerRow}" />
+                                <ListBox Style="{StaticResource PlainList}" Height="280" ItemsSource="{Binding Artists}" ItemTemplate="{StaticResource PickerRow}"
+                                         ItemContainerStyle="{StaticResource PickerItem}" AutomationProperties.Name="Artists"
+                                         PreviewMouseLeftButtonDown="OnPickerMouseDown" PreviewMouseLeftButtonUp="OnPickerMouseUp" PreviewKeyDown="OnPickerKeyDown" />
                             </StackPanel>
                             <StackPanel Margin="6,0,6,12">
                                 <CheckBox Style="{StaticResource ListHeadingCheck}" IsChecked="{Binding AlbumsAllSelected}" AutomationProperties.Name="Select all albums">
                                     <TextBlock Text="{Binding AlbumsHeader}" Style="{StaticResource ListHeader}" Margin="0" />
                                 </CheckBox>
-                                <ListBox Style="{StaticResource PlainList}" Height="280" ItemsSource="{Binding Albums}" ItemTemplate="{StaticResource PickerRow}" />
+                                <ListBox Style="{StaticResource PlainList}" Height="280" ItemsSource="{Binding Albums}" ItemTemplate="{StaticResource PickerRow}"
+                                         ItemContainerStyle="{StaticResource PickerItem}" AutomationProperties.Name="Albums"
+                                         PreviewMouseLeftButtonDown="OnPickerMouseDown" PreviewMouseLeftButtonUp="OnPickerMouseUp" PreviewKeyDown="OnPickerKeyDown"
+                                         ContextMenuOpening="OnPickerContextMenuOpening">
+                                    <ListBox.ContextMenu>
+                                        <ContextMenu />
+                                    </ListBox.ContextMenu>
+                                </ListBox>
+                            </StackPanel>
+                            <StackPanel Margin="6,0,6,12">
+                                <CheckBox Style="{StaticResource ListHeadingCheck}" IsChecked="{Binding GenresAllSelected}" AutomationProperties.Name="Select all genres">
+                                    <TextBlock Text="{Binding GenresHeader}" Style="{StaticResource ListHeader}" Margin="0" />
+                                </CheckBox>
+                                <ListBox Style="{StaticResource PlainList}" Height="280" ItemsSource="{Binding Genres}" ItemTemplate="{StaticResource PickerRow}"
+                                         ItemContainerStyle="{StaticResource PickerItem}" AutomationProperties.Name="Genres"
+                                         PreviewMouseLeftButtonDown="OnPickerMouseDown" PreviewMouseLeftButtonUp="OnPickerMouseUp" PreviewKeyDown="OnPickerKeyDown" />
                             </StackPanel>
                         </UniformGrid>
                     </Grid>

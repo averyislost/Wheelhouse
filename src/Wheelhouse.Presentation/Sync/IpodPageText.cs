@@ -1,4 +1,5 @@
 using System.Globalization;
+using Wheelhouse.Core.Formats;
 using Wheelhouse.Core.Util;
 
 namespace Wheelhouse.Presentation.Sync;
@@ -111,8 +112,45 @@ public static class IpodPageText
     /// <summary>Shown under the format setting when ffmpeg wasn't found.</summary>
     public const string ConverterMissing = "The converter (ffmpeg) isn't included in this copy of Wheelhouse, so songs that need converting are skipped.";
 
-    /// <summary>An override row whose playlist or album has left the library.</summary>
+    /// <summary>A playlist or album with its own format that has left the library.</summary>
     public static string MissingOverride(string name) => name + " (not in library)";
+
+    /// <summary>The small tag on a row with its own format: "ALAC", "AAC 256", "MP3 192".</summary>
+    public static string FormatTag(IpodFormatChoice choice) =>
+        choice == IpodFormatChoice.Alac ? "ALAC" : $"{(IpodFormatChoices.IsAac(choice) ? "AAC" : "MP3")} {IpodFormatChoices.Kbps(choice)}";
+
+    /// <summary>The Format menu's last line: "Use the default format (AAC 256 kbps)".</summary>
+    public static string UseDefaultFormat(IpodFormatChoice main) => $"Use the default format ({IpodFormatChoices.Label(main)})";
+
+    /// <summary>The title of the window that lists every playlist and album with its format.</summary>
+    public const string FormatsWindowTitle = "Formats for albums and playlists";
+
+    /// <summary>
+    /// The line under the format setting: "2 albums and 1 playlist use their own format", "1 album uses its own
+    /// format", or "Albums and playlists can have their own format" when none do.
+    /// </summary>
+    public static string FormatExceptions(int albums, int playlists)
+    {
+        if (albums <= 0 && playlists <= 0) return "Albums and playlists can have their own format";
+        var parts = new List<string>(2);
+        if (albums > 0) parts.Add(TimeFormat.Count(albums, "album", "albums"));
+        if (playlists > 0) parts.Add(TimeFormat.Count(playlists, "playlist", "playlists"));
+        var one = Math.Max(albums, 0) + Math.Max(playlists, 0) == 1;
+        return string.Join(" and ", parts) + (one ? " uses its own format" : " use their own format");
+    }
+
+    /// <summary>The link after <see cref="FormatExceptions"/>: "Show…" when some have their own format, else "Choose…".</summary>
+    public static string FormatExceptionsLink(bool any) => any ? "Show…" : "Choose…";
+
+    /// <summary>The right-click menu's Format line (with its access key) for one row.</summary>
+    public const string FormatMenu = "_Format";
+
+    /// <summary>The Format line when it acts on every ticked row of a list: "_Format (5 albums)", "_Format (1 playlist)".</summary>
+    public static string FormatMenuFor(int count, bool playlists)
+    {
+        var kind = playlists ? (count == 1 ? "playlist" : "playlists") : (count == 1 ? "album" : "albums");
+        return $"{FormatMenu} ({count.ToString("N0", CultureInfo.CurrentCulture)} {kind})";
+    }
 
     /// <summary>"Artist – Album" for an album override ("(no album)" when blank).</summary>
     public static string AlbumName(string artist, string album) =>
