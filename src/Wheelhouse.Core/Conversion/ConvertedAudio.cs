@@ -10,6 +10,15 @@ namespace Wheelhouse.Core.Conversion;
 public sealed record ConvertedAudio(string Path, AudioFormat Format, long SizeBytes, int BitrateKbps, int SampleRate,
     int BitsPerSample, long DurationMs, uint Pregap = 0, ulong SampleCount = 0, uint Postgap = 0);
 
+/// <summary>
+/// A file's gapless values in samples: the encoder's delay at the start (<see cref="Pregap"/>), the real audio
+/// (<see cref="SampleCount"/>) and the padding at the end (<see cref="Postgap"/>). All 0 when unknown.
+/// </summary>
+public readonly record struct GaplessValues(uint Pregap, ulong SampleCount, uint Postgap)
+{
+    public static GaplessValues None => default;
+}
+
 /// <summary>Ok with <see cref="Audio"/>, or a short reason in plain words.</summary>
 public sealed record ConversionResult(ConvertedAudio? Audio, string? Error)
 {

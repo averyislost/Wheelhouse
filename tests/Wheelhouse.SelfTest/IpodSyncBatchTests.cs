@@ -27,9 +27,15 @@ public static class IpodSyncBatchTests
             if (source.Id == failId) return ConversionResult.Fail("the file is damaged");
             WriteMp3(outputPath, (int)(source.Id % 5));
             var size = new FileInfo(outputPath).Length;
-            return new ConversionResult(new ConvertedAudio(outputPath, AudioFormat.Mp3, size, 192, 44100, 0, Math.Max(1000, source.DurationMs)), null);
+            var g = GaplessFor(source.Id);
+            return new ConversionResult(new ConvertedAudio(outputPath, AudioFormat.Mp3, size, 192, 44100, 0, Math.Max(1000, source.DurationMs),
+                g.Pregap, g.SampleCount, g.Postgap), null);
         }
     }
+
+    /// <summary>The fake converter's gapless values: different per song, and none (all 0) for every fifth id.</summary>
+    private static GaplessValues GaplessFor(long id) =>
+        id % 5 == 0 ? GaplessValues.None : new GaplessValues((uint)(1105 + id), 264_600UL + (ulong)id * 1000, (uint)(471 + id));
 
     private sealed class Reporter(Action<IpodSyncProgress> report) : IProgress<IpodSyncProgress>
     {
@@ -246,6 +252,22 @@ public static class IpodSyncBatchTests
         var newLinks = record.Songs.Where(l => Enumerable.Range(200, 7).Any(n => r.Songs[n].Id == l.LibraryTrackId)).ToList();
         t.True("batches: the record links all 7 new songs, sent as mp3192",
             newLinks.Count == 7 && newLinks.All(l => l.SentAs == "mp3192"), string.Join(",", newLinks.Select(l => l.SentAs)));
+        // The converter's gapless values are written into each new song and read back unchanged (gapless flag on only
+        // when there is a sample count; the album flag stays off).
+        var db = IpodSnapshot.Read(r.Root).Database;
+        var gaplessBad = newLinks.Select(l => (Link: l, Track: db.Tracks.FirstOrDefault(x => x.DbTrackId == l.IpodPersistentId)))
+            .Where(x =>
+            {
+                var g = GaplessFor(x.Link.LibraryTrackId);
+                return x.Track is null || x.Track.Pregap != g.Pregap || x.Track.SampleCount != g.SampleCount || x.Track.Postgap != g.Postgap
+                    || x.Track.GaplessTrackFlag != (g.SampleCount > 0 ? 1u : 0u) || x.Track.GaplessAlbumFlag != 0;
+            })
+            .Select(x => $"{x.Link.LibraryTrackId}: {x.Track?.Pregap}/{x.Track?.SampleCount}/{x.Track?.Postgap}/{x.Track?.GaplessTrackFlag}")
+            .ToList();
+        t.True("batches: each converted song reads back with its gapless values", gaplessBad.Count == 0, string.Join(", ", gaplessBad));
+        t.True("batches: the test covers songs with and without gapless values",
+            newLinks.Any(l => GaplessFor(l.LibraryTrackId).SampleCount > 0) && newLinks.Any(l => GaplessFor(l.LibraryTrackId).SampleCount == 0),
+            string.Join(",", newLinks.Select(l => l.LibraryTrackId)));
         t.True("batches: progress says converting with the song's name and counts up to 7",
             steps.Any(p => p.Step == IpodSyncRunner.ConvertingStep(1, 7) && p.Current is not null)
             && steps.Where(p => p.Total == 7).Max(p => p.Done) == 7

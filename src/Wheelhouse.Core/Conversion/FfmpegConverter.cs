@@ -54,8 +54,9 @@ public sealed class FfmpegConverter : IAudioConverter
                 TryDelete(outputPath);
                 return ConversionResult.Fail("the converted file didn't check out (" + problem + ")");
             }
+            var gapless = Gapless(outputPath, made.Format, plan.Action);
             return new ConversionResult(new ConvertedAudio(outputPath, made.Format, new FileInfo(outputPath).Length, made.Bitrate,
-                made.SampleRate, made.BitsPerSample, made.DurationMs), null);
+                made.SampleRate, made.BitsPerSample, made.DurationMs, gapless.Pregap, gapless.SampleCount, gapless.Postgap), null);
         }
         catch
         {
@@ -63,6 +64,19 @@ public sealed class FfmpegConverter : IAudioConverter
             throw;
         }
     }
+
+    /// <summary>
+    /// The converted file's gapless values (all 0 when they can't be read: the song still syncs, just without them).
+    /// Raw AAC (ADTS) repackaged into .m4a is all 0 too: ADTS says nothing about the encoder's priming, so ffmpeg's edit
+    /// list starts at 0 and the "sample count" would wrongly include the priming and padding.
+    /// </summary>
+    public static GaplessValues Gapless(string path, AudioFormat format, IpodAction action) => format switch
+    {
+        AudioFormat.Aac when action == IpodAction.Rewrap => GaplessValues.None,
+        AudioFormat.Aac or AudioFormat.Alac => Mp4AudioInfo.Read(path),
+        AudioFormat.Mp3 => Mp3GaplessInfo.Read(path),
+        _ => GaplessValues.None,
+    };
 
     /// <summary>How far the converted length may be from the source's: 100 ms, or 0.5% for songs over 20 s.</summary>
     public static long LengthTolerance(long sourceMs) => Math.Max(100, sourceMs / 200);

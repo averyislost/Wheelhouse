@@ -28,7 +28,24 @@ echo.
 dotnet publish "src\Wheelhouse.App\Wheelhouse.App.csproj" -c Release -r win-x64 --self-contained false -o "%~dp0Wheelhouse" > "%~dp0build-log.txt" 2>&1
 if errorlevel 1 goto :failed
 
-rem --- 4. Desktop shortcut (only the first time) ------------------------------
+rem --- 4. ffmpeg (converts FLAC and other songs for the iPod) ----------------
+rem Wheelhouse looks for ffmpeg.exe right next to Wheelhouse.exe. Its licence and notes go with it (GPL).
+if exist "%~dp0tools\ffmpeg\ffmpeg.exe" (
+    copy /y "%~dp0tools\ffmpeg\ffmpeg.exe" "%~dp0Wheelhouse\ffmpeg.exe" >nul 2>nul
+    if errorlevel 1 (
+        echo  ffmpeg couldn't be copied next to Wheelhouse - maybe Wheelhouse is still running.
+        echo  Close it and double-click build.cmd again. FLAC and other songs that need converting won't sync until then.
+    ) else (
+        if exist "%~dp0tools\ffmpeg\LICENSE" copy /y "%~dp0tools\ffmpeg\LICENSE" "%~dp0Wheelhouse\ffmpeg-LICENSE.txt" >nul
+        if exist "%~dp0tools\ffmpeg\README.txt" copy /y "%~dp0tools\ffmpeg\README.txt" "%~dp0Wheelhouse\ffmpeg-README.txt" >nul
+        echo  Copied ffmpeg next to Wheelhouse.
+    )
+) else (
+    echo  ffmpeg.exe not found in tools\ffmpeg - FLAC and other songs that need converting won't sync until it's there.
+)
+echo.
+
+rem --- 5. Desktop shortcut (only the first time) ------------------------------
 if not exist "%USERPROFILE%\Desktop\Wheelhouse.lnk" (
     powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Wheelhouse.lnk'); $s.TargetPath='%~dp0Wheelhouse\Wheelhouse.exe'; $s.WorkingDirectory='%~dp0Wheelhouse'; $s.Save()" >nul 2>nul
     echo  Added a Wheelhouse shortcut to your desktop.

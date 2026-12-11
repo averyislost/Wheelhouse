@@ -33,4 +33,24 @@ The iTunesDB test fixtures in `tests/Wheelhouse.SelfTest/Fixtures/iTunesDB` are 
 | NAudio | MIT | Audio decoding and output |
 | TagLib# (TagLibSharp) | LGPL-2.1 | Reading and writing song tags |
 
+## ffmpeg (shipped next to the app)
+
+Wheelhouse converts songs for the iPod (FLAC, Ogg, Opus, WMA, hi-res and so on → ALAC, AAC or MP3) by running
+**ffmpeg** (<https://ffmpeg.org>) as a separate program, `ffmpeg.exe`, placed next to `Wheelhouse.exe` by `build.cmd`.
+
+- Build: **ffmpeg version 9.1-essentials_build-www.gyan.dev**, a Windows build by gyan.dev
+  (<https://www.gyan.dev/ffmpeg/builds/>).
+- License: **GPL-3.0** (configured with `--enable-gpl --enable-version3`). Its licence text ships beside it as
+  `ffmpeg-LICENSE.txt`, and gyan.dev's build notes (the libraries it includes and their versions) as `ffmpeg-README.txt`.
+- It includes **LAME** (libmp3lame, LGPL), used for MP3 encoding.
+- Source code for this build: <https://github.com/FFmpeg/FFmpeg/commit/74e4393595>; the libraries' sources are
+  linked from gyan.dev's builds page.
+
+The file itself isn't kept in the source repository (`tools/ffmpeg/` is git-ignored); put the same build there before
+running `build.cmd`.
+
+**Before giving Wheelhouse to anyone else:** this ffmpeg build has many GPL/LGPL libraries built into it, so the
+matching source code must go with it: the FFmpeg source at commit 74e4393595 plus the source of each library at the
+version listed in `ffmpeg-README.txt` (or a written offer to provide them). averyislost's own use is fine as it is.
+
 "iPod" and "iTunes" are trademarks of Apple Inc. Wheelhouse is not affiliated with or endorsed by Apple.

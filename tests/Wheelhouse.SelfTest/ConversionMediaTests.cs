@@ -87,6 +87,21 @@ public static class ConversionMediaTests
             var expectedMs = c.File.EndsWith(".aac") ? 3000 : source.DurationMs;
             t.True($"conversion: {name}: length kept", Math.Abs(a.DurationMs - expectedMs) <= FfmpegConverter.LengthTolerance(expectedMs),
                 $"{a.DurationMs} ms vs {expectedMs} ms");
+            // Gapless values were read from the new file (covers in the tags included) and give the source's length (the
+            // file's own length as TagLib# reads it still counts the encoder's delay and padding).
+            if (!(plan.Action == IpodAction.Rewrap && a.Format == AudioFormat.Aac))
+            {
+                t.True($"conversion: {name}: gapless sample count gives the source's length",
+                    a.SampleCount > 0 && Math.Abs((double)a.SampleCount * 1000 / a.SampleRate - expectedMs) <= FfmpegConverter.LengthTolerance(expectedMs),
+                    $"{a.SampleCount} samples at {a.SampleRate} Hz vs {expectedMs} ms");
+                GaplessAddsUp(t, $"conversion: {name}", a);
+            }
+            else
+            {
+                // ADTS carries no priming info: the .m4a's edit list starts at 0, so nothing is claimed.
+                t.True($"conversion: {name}: repackaged raw AAC has no gapless values", a is { Pregap: 0, SampleCount: 0, Postgap: 0 },
+                    $"{a.Pregap}/{a.SampleCount}/{a.Postgap}");
+            }
             var back = TagReader.Read(a.Path);
             t.True($"conversion: {name}: tags kept", back.Title == source.Title && back.Artist == source.Artist && back.Album == source.Album,
                 $"[{back.Title}|{back.Artist}|{back.Album}] vs [{source.Title}|{source.Artist}|{source.Album}]");
@@ -157,6 +172,7 @@ public static class ConversionMediaTests
 
         HiResAlac(t, ffmpeg, outDir, Src(cigar));
         Noise(t, ffmpeg, outDir, converter);
+        Gapless(t, ffmpeg, outDir, converter);
 
         try { Directory.Delete(outDir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
@@ -209,6 +225,71 @@ public static class ConversionMediaTests
             var estimate = FormatInfo.EstimateIpodBytes(source, plan);
             t.True($"conversion: {name}: estimate within 15%", Math.Abs(estimate - a.SizeBytes) <= estimate * 0.15,
                 $"estimate {estimate} bytes, real {a.SizeBytes} bytes");
+        }
+    }
+
+    /// <summary>
+    /// A 6 s 44.1 kHz FLAC (made here, 264600 samples) converted three ways: the gapless values read from each new file
+    /// give back its true length.
+    /// </summary>
+    private static void Gapless(Check t, string ffmpeg, string outDir, FfmpegConverter converter)
+    {
+        const ulong samples = 6 * 44100;
+        var path = Path.Combine(outDir, "six-seconds.flac");
+        var made = Ffmpeg(ffmpeg, "-f", "lavfi", "-i", "sine=frequency=330:sample_rate=44100:duration=6", "-ac", "2",
+            "-c:a", "flac", "-sample_fmt", "s16", "-metadata", "title=Six", path);
+        t.True("gapless: 6 s FLAC made", made && File.Exists(path));
+        if (!File.Exists(path)) return;
+        var source = TagReader.Read(path);
+        foreach (var choice in new[] { IpodFormatChoice.Aac256, IpodFormatChoice.Alac, IpodFormatChoice.Mp3192 })
+        {
+            var plan = FormatInfo.PlanForIpod(source, choice);
+            var name = $"gapless: 6 s FLAC → {IpodFormatChoices.Key(choice)}";
+            var result = converter.Convert(source, plan, Path.Combine(outDir, "six-" + IpodFormatChoices.Key(choice) + FormatInfo.OutputExtension(plan)),
+                CancellationToken.None);
+            t.True($"{name}: ok", result.Ok, result.Error);
+            if (result.Audio is not { } a) continue;
+            Console.WriteLine($"   {name}: pregap {a.Pregap}, samples {a.SampleCount}, postgap {a.Postgap}");
+            var tolerance = choice == IpodFormatChoice.Mp3192 ? 1152UL : 1UL;
+            var off = a.SampleCount > samples ? a.SampleCount - samples : samples - a.SampleCount;
+            t.True($"{name}: sample count within {tolerance} of {samples}", off <= tolerance, $"{a.SampleCount}");
+            GaplessAddsUp(t, name, a);
+            switch (choice)
+            {
+                case IpodFormatChoice.Aac256:
+                    t.True($"{name}: pregap > 0 (encoder priming)", a.Pregap > 0, $"{a.Pregap}");
+                    break;
+                case IpodFormatChoice.Alac:
+                    t.Equal($"{name}: pregap 0", 0u, a.Pregap);
+                    t.Equal($"{name}: postgap 0", 0u, a.Postgap);
+                    break;
+                case IpodFormatChoice.Mp3192:
+                    t.True($"{name}: pregap is the encoder delay + 529", a.Pregap > Mp3GaplessInfo.DecoderDelay, $"{a.Pregap}");
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The three gapless values add up to the whole decoded length: for .m4a the stts total (read separately), for MP3
+    /// a whole number of 1152-sample frames (MPEG-1 at 32–48 kHz).
+    /// </summary>
+    private static void GaplessAddsUp(Check t, string name, ConvertedAudio a)
+    {
+        var sum = a.Pregap + a.SampleCount + a.Postgap;
+        if (a.Format is AudioFormat.Aac or AudioFormat.Alac)
+        {
+            // Postgap is derived from the stts total, so this mainly proves the values and the total were really read.
+            var decoded = Mp4AudioInfo.ReadDetailed(a.Path).Decoded;
+            t.True($"{name}: pregap + samples + postgap = the stts total", decoded > 0 && sum == decoded,
+                $"{a.Pregap} + {a.SampleCount} + {a.Postgap} = {sum} vs stts {decoded}");
+        }
+        else if (a.Format == AudioFormat.Mp3)
+        {
+            // Postgap is padding − 529 floored at 0, so with padding under 529 the sum overshoots a whole frame.
+            t.True($"{name}: pregap + samples + postgap = whole 1152-sample frames",
+                a.SampleRate >= 32000 && sum > 0 && (sum % 1152 == 0 || a.Postgap == 0),
+                $"{a.Pregap} + {a.SampleCount} + {a.Postgap} = {sum} at {a.SampleRate} Hz");
         }
     }
 

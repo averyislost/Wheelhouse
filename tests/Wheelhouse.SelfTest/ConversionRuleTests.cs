@@ -13,6 +13,124 @@ public static class ConversionRuleTests
         Estimates(t);
         Arguments(t);
         AlacBlock(t);
+        Mp4Gapless(t);
+        Mp3Gapless(t);
+    }
+
+    private static byte[] Box(string type, params byte[][] parts)
+    {
+        var body = parts.SelectMany(p => p).ToArray();
+        return [.. U32((uint)(8 + body.Length)), .. System.Text.Encoding.ASCII.GetBytes(type), .. body];
+    }
+
+    private static byte[] U32(uint v) => [(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v];
+
+    /// <summary>Gapless values from a hand-made moov: mvhd, then trak → edts/elst and mdia → mdhd, hdlr, minf/stbl/stts.</summary>
+    private static void Mp4Gapless(Check t)
+    {
+        static byte[] Header(string type, uint timescale) => Box(type, [0, 0, 0, 0], U32(0), U32(0), U32(timescale), U32(0));
+        static byte[] Hdlr(string kind) => Box("hdlr", [0, 0, 0, 0], U32(0), System.Text.Encoding.ASCII.GetBytes(kind), new byte[13]);
+        static byte[] Stts(params (uint N, uint Delta)[] e) =>
+            Box("stts", [[0, 0, 0, 0], U32((uint)e.Length), .. e.Select(x => U32(x.N).Concat(U32(x.Delta)).ToArray())]);
+        static byte[] Elst(params (uint Duration, int MediaTime)[] e) =>
+            Box("elst", [[0, 0, 0, 0], U32((uint)e.Length),
+                .. e.Select(x => U32(x.Duration).Concat(U32((uint)x.MediaTime)).Concat(new byte[] { 0, 1, 0, 0 }).ToArray())]);
+        static byte[] Trak(byte[]? edts, byte[] stts, string kind = "soun", uint mediaScale = 44100) =>
+            Box("trak", edts is null ? Array.Empty<byte>() : Box("edts", edts),
+                Box("mdia", Header("mdhd", mediaScale), Hdlr(kind), Box("minf", Box("stbl", stts))));
+        static byte[] Moov(uint movieScale, params byte[][] traks) => [.. Header("mvhd", movieScale), .. traks.SelectMany(x => x)];
+        static Wheelhouse.Core.Conversion.GaplessValues P(byte[] moov) => Wheelhouse.Core.Conversion.Mp4AudioInfo.Parse(moov);
+        static Wheelhouse.Core.Conversion.GaplessValues G(uint pre, ulong count, uint post) => new(pre, count, post);
+        var none = Wheelhouse.Core.Conversion.GaplessValues.None;
+
+        var aac = Moov(44100, Trak(Elst((441000, 1024)), Stts((432, 1024))));
+        t.Equal("mp4 gapless: AAC (elst 441000 from 1024, stts 432 × 1024)", G(1024, 441000, 344), P(aac));
+        t.Equal("mp4 gapless: no edit list = the whole stts, no gaps (ALAC)", G(0, 441000, 0), P(Moov(44100, Trak(null, Stts((107, 4096), (1, 2728))))));
+        t.Equal("mp4 gapless: segment duration in a 1000/s movie timescale is scaled",
+            G(1024, 441000, 344), P(Moov(1000, Trak(Elst((10000, 1024)), Stts((432, 1024))))));
+        t.Equal("mp4 gapless: an empty edit first is skipped", G(1024, 441000, 344),
+            P(Moov(44100, Trak(Elst((500, -1), (441000, 1024)), Stts((432, 1024))))));
+        t.Equal("mp4 gapless: a video track first is passed over", G(1024, 441000, 344),
+            P(Moov(44100, Trak(null, Stts((1, 1)), "vide"), Trak(Elst((441000, 1024)), Stts((432, 1024))))));
+
+        // Malformed: all 0, no overflow, no endless loop.
+        t.Equal("mp4 gapless: no mvhd", none, P(Trak(Elst((441000, 1024)), Stts((432, 1024)))));
+        t.Equal("mp4 gapless: no sound track", none, P(Moov(44100, Trak(null, Stts((432, 1024)), "vide"))));
+        t.Equal("mp4 gapless: edit longer than the audio", none, P(Moov(44100, Trak(Elst((442000, 1024)), Stts((432, 1024))))));
+        t.Equal("mp4 gapless: only empty edits", none, P(Moov(44100, Trak(Elst((500, -1)), Stts((432, 1024))))));
+        t.Equal("mp4 gapless: timescale 0", none, P(Moov(44100, Trak(Elst((441000, 1024)), Stts((432, 1024)), mediaScale: 0))));
+        t.Equal("mp4 gapless: cut off", none, P(aac[..(aac.Length - 6)]));
+        var lyingStts = Box("stts", [0, 0, 0, 0], U32(0xFFFFFFFF), U32(432), U32(1024));
+        t.Equal("mp4 gapless: stts entry count past its end", none, P(Moov(44100, Trak(Elst((441000, 1024)), lyingStts))));
+        t.Equal("mp4 gapless: stts total overflowing 64 bits", none,
+            P(Moov(44100, Trak(null, Stts((0xFFFFFFFF, 0xFFFFFFFF), (0xFFFFFFFF, 0xFFFFFFFF), (2, 1))))));
+        var lyingElst = Box("elst", [0, 0, 0, 0], U32(0x7FFFFFFF), U32(441000), U32(1024));
+        t.Equal("mp4 gapless: elst entry count past its end", none, P(Moov(44100, Trak(lyingElst, Stts((432, 1024))))));
+        t.Equal("mp4 gapless: elst version 2", none,
+            P(Moov(44100, Trak(Box("elst", [2, 0, 0, 0], U32(1), U32(441000), U32(1024), [0, 1, 0, 0]), Stts((432, 1024))))));
+        var huge = BitConverter.GetBytes(long.MaxValue - 15); Array.Reverse(huge);
+        t.Equal("mp4 gapless: a huge 64-bit box size", none,
+            P([.. Header("mvhd", 44100), 0, 0, 0, 1, .. System.Text.Encoding.ASCII.GetBytes("trak"), .. huge, 0, 0, 0, 0]));
+        t.Equal("mp4 gapless: a size-0 box inside", none,
+            P(Moov(44100, Box("trak", [0, 0, 0, 0, .. System.Text.Encoding.ASCII.GetBytes("mdia"), .. new byte[40]]))));
+        var random = new byte[4096]; new Random(14).NextBytes(random);
+        t.Equal("mp4 gapless: random bytes", none, P(random));
+        t.Equal("mp4 gapless: empty", none, P([]));
+        t.Equal("mp4 gapless: a missing file", none, Wheelhouse.Core.Conversion.Mp4AudioInfo.Read(Path.Combine(Path.GetTempPath(), "no-such-" + Guid.NewGuid() + ".m4a")));
+    }
+
+    /// <summary>Gapless values from a hand-made MP3 Info frame with a LAME tag (MPEG-1 Layer III, 128 kbps, 44.1 kHz).</summary>
+    private static void Mp3Gapless(Check t)
+    {
+        // delay 576, padding 1000, 230 frames → 230 × 1152 − 576 − 1000 = 263384; pregap 576 + 529; postgap 1000 − 529.
+        static byte[] Frame(uint flags = 0x0F, string id = "Info", string encoder = "LAME3.100", int delay = 576, int padding = 1000,
+            uint frames = 230, byte mode = 0x40)
+        {
+            var f = new byte[417];
+            f[0] = 0xFF; f[1] = 0xFB; f[2] = 0x90; f[3] = mode;
+            var p = (mode >> 6) == 3 ? 4 + 17 : 4 + 32;
+            System.Text.Encoding.ASCII.GetBytes(id).CopyTo(f, p);
+            U32(flags).CopyTo(f, p + 4);
+            p += 8;
+            U32(frames).CopyTo(f, p); p += 4;
+            if ((flags & 2) != 0) { U32(417 * frames).CopyTo(f, p); p += 4; }
+            if ((flags & 4) != 0) p += 100;
+            if ((flags & 8) != 0) p += 4;
+            System.Text.Encoding.ASCII.GetBytes(encoder.PadRight(9)[..9]).CopyTo(f, p);
+            f[p + 21] = (byte)(delay >> 4);
+            f[p + 22] = (byte)(((delay & 0xF) << 4) | (padding >> 8));
+            f[p + 23] = (byte)padding;
+            return f;
+        }
+        static byte[] Id3(int size, byte flags = 0) =>
+            [.. "ID3"u8, 3, 0, flags, (byte)((size >> 21) & 0x7F), (byte)((size >> 14) & 0x7F), (byte)((size >> 7) & 0x7F), (byte)(size & 0x7F), .. new byte[size]];
+        static Wheelhouse.Core.Conversion.GaplessValues P(byte[] data) => Wheelhouse.Core.Conversion.Mp3GaplessInfo.Parse(data);
+        var expected = new Wheelhouse.Core.Conversion.GaplessValues(1105, 263384, 471);
+        var none = Wheelhouse.Core.Conversion.GaplessValues.None;
+        byte[] next = [0xFF, 0xFB, 0x90, 0x40, .. new byte[413]];
+
+        t.Equal("mp3 gapless: Info frame + LAME tag", expected, P([.. Frame(), .. next]));
+        t.Equal("mp3 gapless: after an ID3v2 tag", expected, P([.. Id3(300), .. Frame(), .. next]));
+        t.Equal("mp3 gapless: after two ID3v2 tags, one with a footer", expected, P([.. Id3(20, 0x10), .. new byte[10], .. Id3(40), .. Frame()]));
+        t.Equal("mp3 gapless: Xing with only a frame count", expected, P(Frame(flags: 1, id: "Xing")));
+        t.Equal("mp3 gapless: Lavc encoder name", expected, P(Frame(encoder: "Lavc61.19")));
+        t.Equal("mp3 gapless: padding under 529 gives postgap 0", new Wheelhouse.Core.Conversion.GaplessValues(1105, 264960 - 576 - 100, 0),
+            P(Frame(padding: 100)));
+        t.Equal("mp3 gapless: mono (Xing at 21)", expected, P(Frame(mode: 0xC0)));
+
+        t.Equal("mp3 gapless: no Xing/Info", none, P(Frame(id: "XXXX")));
+        t.Equal("mp3 gapless: no frame count", none, P(Frame(flags: 0x0E)));
+        t.Equal("mp3 gapless: no LAME tag (zeros)", none, P(Frame(encoder: "\0\0\0\0\0\0\0\0\0")));
+        t.Equal("mp3 gapless: delay + padding over the whole length", none, P(Frame(frames: 1, delay: 1000, padding: 1000)));
+        t.Equal("mp3 gapless: frame cut off before the LAME tag", none, P(Frame()[..150]));
+        t.Equal("mp3 gapless: first frame is plain audio", none, P([.. next, .. Frame()]));
+        t.Equal("mp3 gapless: ID3v2 size not syncsafe", none, P([.. "ID3"u8, 3, 0, 0, 0, 0, 0x80, 0, .. Frame()]));
+        t.Equal("mp3 gapless: ID3v2 larger than the data", none, P([.. "ID3"u8, 3, 0, 0, 0x7F, 0x7F, 0x7F, 0x7F, .. Frame()]));
+        t.Equal("mp3 gapless: reserved MPEG version", none, P([0xFF, 0xEB, 0x90, 0x40, .. Frame()[4..]]));
+        var random = new byte[4096]; new Random(14).NextBytes(random);
+        t.Equal("mp3 gapless: random bytes", none, P(random));
+        t.Equal("mp3 gapless: empty", none, P([]));
+        t.Equal("mp3 gapless: a missing file", none, Wheelhouse.Core.Conversion.Mp3GaplessInfo.Read(Path.Combine(Path.GetTempPath(), "no-such-" + Guid.NewGuid() + ".mp3")));
     }
 
     /// <summary>The ALAC settings block parser on hand-made boxes (moov contents → … → 'alac' entry → 'alac' box).</summary>

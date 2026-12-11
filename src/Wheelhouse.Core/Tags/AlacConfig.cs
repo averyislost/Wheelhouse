@@ -77,7 +77,7 @@ public static class AlacConfig
     }
 
     /// <summary>The contents (start/end within <paramref name="data"/>) of each child box of the given type.</summary>
-    private static List<(int Start, int End)> Boxes(ReadOnlySpan<byte> data, string type)
+    internal static List<(int Start, int End)> Boxes(ReadOnlySpan<byte> data, string type)
     {
         var found = new List<(int, int)>();
         var pos = 0;
@@ -101,7 +101,7 @@ public static class AlacConfig
     }
 
     /// <summary>Reads the contents of the first top-level box of this type, skipping others (e.g. mdat) by seeking.</summary>
-    private static byte[]? FindTopLevel(FileStream fs, string type)
+    internal static byte[]? FindTopLevel(FileStream fs, string type)
     {
         var head = new byte[16];
         long pos = 0;
