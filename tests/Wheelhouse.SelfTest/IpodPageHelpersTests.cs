@@ -19,6 +19,7 @@ public static class IpodPageHelpersTests
         {
             Capacity(t, dir);
             Sections(t, dir);
+            ReconvertSection(t);
             Texts(t);
             Layout(t);
         }
@@ -79,6 +80,40 @@ public static class IpodPageHelpersTests
         new() { DbTrackId = pid, TrackId = (uint)pid, Size = size, Strings = new Dictionary<int, string> { [MhodType.Title] = title } };
 
     private static Track Song(long id, string title = "Song", long size = 4 * MB) => new() { Id = id, Title = title, Artist = "A", Album = "B", FileSize = size };
+
+    /// <summary>The "Re-convert" section: its title (frees / uses more), tickable lines and its place in the order.</summary>
+    private static void ReconvertSection(Check t)
+    {
+        var aac = new Wheelhouse.Core.Formats.IpodPlan(Wheelhouse.Core.Formats.IpodAction.ToAac, AudioFormat.Aac, 256, "AAC 256");
+        var alac = new Wheelhouse.Core.Formats.IpodPlan(Wheelhouse.Core.Formats.IpodAction.ToAlac, AudioFormat.Alac, 0, "ALAC");
+        IpodSyncPlan Plan(Wheelhouse.Core.Formats.IpodPlan p2, params (long Id, long Now, long After, bool Unticked)[] songs) => new()
+        {
+            Reconvert = songs.Select(s => (new IpodPlanItem(IpodSyncPlanner.ReconvertKey(s.Id), "Song " + s.Id, s.After, s.Unticked), Song(s.Id),
+                Ipod((ulong)s.Id, "Song " + s.Id, (uint)s.Now))).ToList(),
+            Formats = songs.ToDictionary(s => s.Id, s => s.Id == 2 ? p2 : aac),
+        };
+
+        var frees = IpodPreview.Sections(Plan(aac, (1, 30 * MB, 10 * MB, false), (2, 30 * MB, 10 * MB, false), (3, 30 * MB, 10 * MB, true)));
+        t.True("re-convert: its own section", frees.Count == 1 && frees[0].Kind == IpodPreviewKind.Reconvert && frees[0].CanUntick && frees[0].Count == 3);
+        t.Equal("re-convert: title counts the ticked songs and says how much is freed",
+            "Re-convert 2 of 3 songs to AAC 256 (frees about 40 MB)", frees[0].Title);
+        t.True("re-convert: lines are tickable, keyed, with the target and the new size",
+            frees[0].Lines.Select(l => l.Key).SequenceEqual(["reconvert:1", "reconvert:2", "reconvert:3"])
+            && frees[0].Lines.Select(l => l.Ticked).SequenceEqual([true, true, false])
+            && frees[0].Lines.All(l => l.Detail == "→ AAC 256" && l.Bytes == 10 * MB));
+
+        var uses = IpodPreview.Sections(Plan(alac, (1, 5 * MB, 25 * MB, false), (2, 5 * MB, 25 * MB, false)));
+        t.Equal("re-convert: bigger files say how much more they use, and mixed targets say \"other formats\"",
+            "Re-convert 2 songs to other formats (uses about 40 MB more)", uses[0].Title);
+
+        var ordered = Plan(aac, (1, 30 * MB, 10 * MB, false)) with
+        {
+            Add = [(new IpodPlanItem("add:9", "Nine", MB), Song(9))],
+            Remove = [(new IpodPlanItem("remove:x", "Gone", MB), Ipod(0x99, "Gone", (uint)MB))],
+        };
+        t.True("re-convert: the section sits between Add and Remove",
+            IpodPreview.Sections(ordered).Select(s => s.Kind).SequenceEqual([IpodPreviewKind.Add, IpodPreviewKind.Reconvert, IpodPreviewKind.Remove]));
+    }
 
     private static void Sections(Check t, string dir)
     {

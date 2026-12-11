@@ -19,6 +19,8 @@ public sealed record IpodPageOptions
     public Func<DateTime> Now { get; init; } = () => DateTime.Now;
     /// <summary>False when ffmpeg is missing: the preview skips songs that need converting (<see cref="Sync.IpodSyncInput.CanConvert"/>).</summary>
     public bool CanConvert { get; init; } = true;
+    /// <summary>Debug timing: told how long reading, planning, sizing and each UI step took (no song names, no IDs).</summary>
+    public Action<string>? Trace { get; init; }
     /// <summary>Tests only: called in the background with the search text before a picker filter runs (lets a test hold one).</summary>
     internal Action<string>? BeforeFilter { get; init; }
 }
@@ -117,15 +119,23 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
             }
             catch (OperationCanceledException) { return; }
             if (ct.IsCancellationRequested || !isCurrent()) return;
+            var trace = Options.Trace;
+            var watch = trace is null ? null : System.Diagnostics.Stopwatch.StartNew();
             var apply = work();
+            var name = trace is null ? "" : work.Method.Name;
+            if (watch is not null) trace!($"iPod page: {name} took {watch.ElapsedMilliseconds} ms in the background");
             if (apply is null) return;
             var applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var posted = watch is null ? 0 : watch.ElapsedMilliseconds;
             _ui.Post(() =>
             {
                 try
                 {
+                    var start = watch?.ElapsedMilliseconds ?? 0;
                     lock (_applyGate)
                         if (!_disposed && isCurrent()) apply();
+                    if (watch is not null)
+                        trace!($"iPod page: {name} waited {start - posted} ms for the UI thread, then took {watch.ElapsedMilliseconds - start} ms on it");
                 }
                 finally { applied.TrySetResult(); }
             });
@@ -244,10 +254,12 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
             _choicesLoaded = false;
             _choicesTouched = false;
             _saveChoicesAfterLoad = false;
+            ResetFormatSizes();
         }
         if (!_choicesLoaded && r.Busy is null && !(r.Damaged is not null && _choicesTouched))
         {
             SetChoices(_record?.Mode ?? IpodSyncMode.EntireLibrary, _record?.Selection.Clone() ?? new IpodSelection(), _record?.EjectWhenDone ?? false);
+            SetFormatChoices(IpodFormatSettings.From(_record));
             _choicesLoaded = r.Damaged is null;
         }
         if (_saveChoicesAfterLoad)
@@ -472,7 +484,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
     // ---------- Saving choices (decision 2) ----------
 
     /// <summary>
-    /// Saves mode, selection and "Eject when done" <see cref="IpodPageOptions.SaveDelay"/> after the last change, off
+    /// Saves mode, selection, "Eject when done" and the format settings <see cref="IpodPageOptions.SaveDelay"/> after the last change, off
     /// the UI thread. Skipped while the record is damaged, busy or came from a backup, after "Start fresh", and without
     /// an identity: the next sync saves the choices instead.
     /// </summary>
@@ -480,8 +492,8 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
     {
         if (_identity is not { } identity || RecordDamaged || RecordBusy || _record?.LoadedFromBackup == true || _startFresh) return;
         var version = Next(ref _saveVersion);
-        var (mode, selection, eject) = (_mode, _selection.Clone(), _ejectWhenDone);
-        Volatile.Write(ref _pendingSave, new PendingSave(version, () => _access.SaveChoices(identity, mode, selection, eject)));
+        var (mode, selection, eject, format) = (_mode, _selection.Clone(), _ejectWhenDone, CurrentFormat());
+        Volatile.Write(ref _pendingSave, new PendingSave(version, () => _access.SaveChoices(identity, mode, selection, eject, format)));
         StartJob(Options.SaveDelay, () => Is(ref _saveVersion, version), () =>
             Interlocked.Exchange(ref _pendingSave, null) is { } save ? RunSave(save) : null);
     }
@@ -552,6 +564,8 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
                 ScheduleRowsBuild();
                 ScheduleTotal();
                 ScheduleReplan();
+                if (_overrides.Count > 0) ScheduleOverrideRows();
+                if (IsAddOverrideOpen) ScheduleOverrideCandidates();
             }
         });
     }

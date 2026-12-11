@@ -85,6 +85,35 @@ public static class FakeIpod
     }
 }
 
+/// <summary>
+/// Debug practice mode only: for its first minutes, writes to the log whenever the UI thread couldn't answer for
+/// more than 300 ms (the window looks frozen then), with how long. Read-only; no names or IDs.
+/// </summary>
+public static class UiStallWatch
+{
+    public static void Start(System.Windows.Threading.Dispatcher dispatcher, TimeSpan duration)
+    {
+        var thread = new Thread(() =>
+        {
+            var total = System.Diagnostics.Stopwatch.StartNew();
+            while (total.Elapsed < duration && !dispatcher.HasShutdownStarted)
+            {
+                var ping = System.Diagnostics.Stopwatch.StartNew();
+                try
+                {
+                    var answered = dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Input).Task;
+                    if (!answered.Wait(TimeSpan.FromSeconds(60))) Log.Info("UI thread: no answer for 60 s");
+                }
+                catch (Exception) { return; } // the app is closing: the ping was aborted
+                if (ping.ElapsedMilliseconds > 300)
+                    Log.Info($"UI thread: busy for {ping.ElapsedMilliseconds} ms (at {total.Elapsed.TotalSeconds:0.0} s after start)");
+                Thread.Sleep(100);
+            }
+        }) { IsBackground = true, Name = "UI stall watch" };
+        thread.Start();
+    }
+}
+
 /// <summary>Reports only the practice iPod (never the real drives, so a plugged-in iPod doesn't show up).</summary>
 public sealed class FakeIpodWatcher : IIpodWatcher
 {
@@ -140,8 +169,8 @@ public sealed class PracticeIpodAccess : IIpodAccess
 
     public IpodDeviceRecord? LoadRecord(string identity) => _inner.LoadRecord(identity);
 
-    public void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone) =>
-        _inner.SaveChoices(identity, mode, selection, ejectWhenDone);
+    public void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone, IpodFormatSettings? format = null) =>
+        _inner.SaveChoices(identity, mode, selection, ejectWhenDone, format);
 
     /// <summary>Scripted: a backup step, then 20 made-up copies 400 ms apart. Never calls the runner, never writes.</summary>
     public IpodSyncResult Sync(string root, IpodSyncPlan plan, IpodSyncInput input,

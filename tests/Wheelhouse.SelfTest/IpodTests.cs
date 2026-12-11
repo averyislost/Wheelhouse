@@ -131,6 +131,8 @@ public static class IpodTests
         IpodPagePickerTests.RunAsync(t, dir).GetAwaiter().GetResult();
         IpodPagePreviewTests.RunAsync(t, dir).GetAwaiter().GetResult();
         IpodPageSyncTests.RunAsync(t, dir).GetAwaiter().GetResult();
+        IpodPageFormatTests.RunAsync(t, dir).GetAwaiter().GetResult();
+        IpodPageTimingTests.RunAsync(t, dir).GetAwaiter().GetResult();
         IpodReviewTests.RunAsync(t, dir).GetAwaiter().GetResult();
         MainViewModelDeviceTests.RunAsync(t, dir).GetAwaiter().GetResult();
         LibraryRemovalTests.Run(t);
@@ -143,6 +145,7 @@ public static class IpodTests
         IpodDescriptionTests.Run(t);
         IpodPictureTests.Run(t);
         ConversionRuleTests.Run(t);
+        IpodFormatRulesTests.Run(t);
         ConversionQueueTests.Run(t);
         IpodWatcherTests.RunAsync(t).GetAwaiter().GetResult();
     }

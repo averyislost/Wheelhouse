@@ -127,6 +127,7 @@ public static class IpodSyncPlannerTests
             BigRemoval(t);
             BlankTagsKeepIpodValue(t);
             Conversion(t, db, work);
+            Reconvert(t, db, work);
         }
         finally
         {
@@ -207,6 +208,89 @@ public static class IpodSyncPlannerTests
         var noBlock = IpodSyncPlanner.Plan(Simple(s, [plain], new HashSet<long> { 303 }, null, IpodSyncMode.EntireLibrary));
         t.Equal("conversion: an ALAC file without a readable settings block keeps the stored values (copied)",
             IpodAction.Copy, noBlock.Formats.GetValueOrDefault(303).Action);
+    }
+
+    /// <summary>
+    /// Re-convert rows (spec "Changing the format later"): a linked song sent as one format, now wanted as another, is sent
+    /// again as new audio; a link without SentAs (sent before the feature, or matched) never is.
+    /// </summary>
+    private static void Reconvert(Check t, ITunesDatabase db, string work)
+    {
+        var s = Scenario(db, work);
+        var song = s.Like(1, 101);
+        song.Format = AudioFormat.Flac; song.BitsPerSample = 16; song.SampleRate = 44100;
+        var other = s.Like(2, 102);
+        var lib = new List<Track> { song, other };
+        var all = lib.Select(x => x.Id).ToHashSet();
+        var sentTags = IpodSongFacts.TagHash(song);
+        IpodDeviceRecord Record(string? sentAs)
+        {
+            var link = IpodSyncScenario.LinkOf(song, IpodSyncScenario.Pid(1));
+            link.SentAs = sentAs;
+            link.TagHash = sentTags;   // the tags as first sent, even after the test retitles the song
+            var otherLink = IpodSyncScenario.LinkOf(other, IpodSyncScenario.Pid(2));
+            otherLink.SentAs = "copy";
+            return new IpodDeviceRecord { Songs = [link, otherLink] };
+        }
+        IpodSyncInput Input(string? sentAs, IpodFormatChoice choice, HashSet<string>? unticked = null) =>
+            Simple(s, lib, all, Record(sentAs), IpodSyncMode.EntireLibrary, unticked: unticked)
+                with { FormatFor = x => FormatInfo.PlanForIpod(x, choice) };
+
+        var plan = IpodSyncPlanner.Plan(Input("alac", IpodFormatChoice.Aac256));
+        var row = plan.Reconvert.SingleOrDefault();
+        t.True("re-convert: sent as ALAC, now AAC 256 → a ticked re-convert row",
+            plan.Reconvert.Count == 1 && row.Item.Key == "reconvert:101" && !row.Item.Unticked && row.OnIpod.DbTrackId == IpodSyncScenario.Pid(1),
+            string.Join(", ", plan.Reconvert.Select(r => r.Item.Key)));
+        t.True("re-convert: it isn't also a replacement or an update, and the copied MP3 is left alone",
+            plan.ReplaceAudio.Count == 0 && plan.Update.Count == 0 && plan.Add.Count == 0);
+        t.True("re-convert: its plan and size are the new format's", plan.Formats.GetValueOrDefault(101) is { Action: IpodAction.ToAac, TargetBitrate: 256 }
+            && row.Item?.Bytes == FormatInfo.EstimateIpodBytes(song, FormatInfo.PlanForIpod(song, IpodFormatChoice.Aac256)));
+        t.True("re-convert: batches take it like a replacement", IpodChangeSetBuilder.SelectBatch(plan, new HashSet<string>()).Keys.SequenceEqual(["reconvert:101"]));
+        t.Equal("re-convert: after the sync the link says AAC 256", "aac256",
+            plan.LinksAfter.Single(l => l.LibraryTrackId == 101).SentAs);
+        var fake = new Wheelhouse.Core.Conversion.ConvertedAudio(Path.Combine(s.Folder, "c.m4a"), AudioFormat.Aac, 5000, 256, 44100, 0, song.DurationMs);
+        File.WriteAllBytes(fake.Path, new byte[5000]);
+        var built = IpodChangeSetBuilder.Build(plan, new HashSet<string>(), DateTimeOffset.UnixEpoch, _ => null,
+            new Dictionary<long, Wheelhouse.Core.Conversion.ConvertedAudio> { [101] = fake }).Changes;
+        t.True("re-convert: the change set sends the converted file as new audio for the same iPod song",
+            built.Replace.Count == 1 && built.Replace[0].SourceFile == fake.Path && built.Replace[0].Update.Encoding == IpodAudioEncoding.Aac
+            && built.Add.Count == 0 && built.Remove.Count == 0);
+
+        var same = IpodSyncPlanner.Plan(Input("aac256", IpodFormatChoice.Aac256));
+        t.True("re-convert: already sent as AAC 256 → nothing to do", same.Reconvert.Count == 0 && same.ReplaceAudio.Count == 0 && same.Update.Count == 0);
+
+        var unknown = IpodSyncPlanner.Plan(Input(null, IpodFormatChoice.Aac256));
+        t.True("re-convert: a link without SentAs (sent before, or matched) is never re-converted",
+            unknown.Reconvert.Count == 0 && unknown.ReplaceAudio.Count == 0 && unknown.Update.Count == 0);
+
+        var held = IpodSyncPlanner.Plan(Input("alac", IpodFormatChoice.Aac256, ["reconvert:101"]));
+        t.True("re-convert: unticked, the row stays listed but unticked", held.Reconvert.Count == 1 && held.Reconvert[0].Item.Unticked);
+        var heldChanges = IpodChangeSetBuilder.Build(held, new HashSet<string> { "reconvert:101" }, DateTimeOffset.UnixEpoch, _ => null).Changes;
+        t.True("re-convert: unticked, the song stays on the iPod unchanged (not in the change set)",
+            heldChanges.Replace.Count == 0 && heldChanges.Update.Count == 0 && heldChanges.Add.Count == 0 && heldChanges.Remove.Count == 0
+            && IpodChangeSetBuilder.SelectBatch(held, new HashSet<string> { "reconvert:101" }).Keys.Count == 0);
+        t.Equal("re-convert: unticked, the link keeps how it was sent", "alac", held.LinksAfter.Single(l => l.LibraryTrackId == 101).SentAs);
+
+        var title = song.Title;
+        song.Title = "Retitled";
+        var retagged = IpodSyncPlanner.Plan(Input("alac", IpodFormatChoice.Aac256, ["reconvert:101"]));
+        t.True("re-convert: unticked with new tags, the tags are still updated", retagged.Update.Count == 1 && retagged.Reconvert.Count == 1);
+        var retaggedChanges = IpodChangeSetBuilder.Build(retagged, new HashSet<string> { "reconvert:101" }, DateTimeOffset.UnixEpoch, _ => null).Changes;
+        t.True("re-convert: unticked with new tags, the change set sends the tag update but no new audio",
+            retaggedChanges.Update.Count == 1 && retaggedChanges.Replace.Count == 0);
+        t.Equal("re-convert: unticked with new tags, the link still says how the audio was sent", "alac",
+            retagged.LinksAfter.Single(l => l.LibraryTrackId == 101).SentAs);
+        var both = IpodSyncPlanner.Plan(Input("alac", IpodFormatChoice.Aac256));
+        t.True("re-convert: ticked with new tags, the re-convert carries them (no separate update)", both.Update.Count == 0 && both.Reconvert.Count == 1);
+        var bothChanges = IpodChangeSetBuilder.Build(both, new HashSet<string>(), DateTimeOffset.UnixEpoch, _ => null,
+            new Dictionary<long, Wheelhouse.Core.Conversion.ConvertedAudio> { [101] = fake }).Changes;
+        t.True("re-convert: ticked with new tags, one replacement (with the new title) and no separate tag update in the change set",
+            bothChanges.Replace.Count == 1 && bothChanges.Update.Count == 0 && bothChanges.Replace[0].Update.Title == "Retitled");
+        t.Equal("re-convert: ticked with new tags, the link says AAC 256", "aac256", both.LinksAfter.Single(l => l.LibraryTrackId == 101).SentAs);
+        song.Title = title;
+
+        var noConverter = IpodSyncPlanner.Plan(Input("alac", IpodFormatChoice.Aac256) with { CanConvert = false });
+        t.True("re-convert: without the converter nothing is offered", noConverter.Reconvert.Count == 0);
     }
 
     /// <summary>A tiny .m4a holding only an ftyp and a moov whose 'alac' settings block says <paramref name="bits"/>/<paramref name="rate"/>.</summary>

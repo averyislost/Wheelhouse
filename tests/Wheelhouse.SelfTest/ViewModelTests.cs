@@ -102,8 +102,18 @@ internal sealed class FakeUi : IUiServices
                 return;
             }
         }
+        if (PostTimes is null)
+        {
+            action();
+            return;
+        }
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         action();
+        lock (PostTimes) PostTimes.Add(watch.Elapsed.TotalMilliseconds);
     }
+
+    /// <summary>When set, how long each posted ("UI thread") action took, in ms.</summary>
+    public List<double>? PostTimes { get; set; }
 
     /// <summary>Stops queueing and runs everything queued, in order.</summary>
     public void RunQueuedPosts()

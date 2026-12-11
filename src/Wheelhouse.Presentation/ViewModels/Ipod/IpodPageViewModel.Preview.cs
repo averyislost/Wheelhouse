@@ -83,7 +83,7 @@ public sealed partial class IpodPageViewModel
 
     /// <param name="Input">The input that made the plan; null for a plan the runner made (it can't be synced).</param>
     private sealed record PlanResult(IpodSyncInput? Input, IpodSyncPlan Plan, IReadOnlyList<IpodPreviewSectionViewModel> Sections,
-        bool IsEmpty, IpodCapacity Capacity);
+        bool IsEmpty, IpodCapacity Capacity, IReadOnlyList<IpodFormatOption>? FormatOptions = null);
 
     /// <summary>
     /// Plans again in the background after any change to the choices, unticks, review choices or the library, after
@@ -115,6 +115,7 @@ public sealed partial class IpodPageViewModel
         var reviewPairs = new Dictionary<ulong, long>(_reviewPairs);
         var record = _startFresh ? null : _record;
         var eject = _ejectWhenDone;
+        var format = CurrentFormat();
         StartJob(Options.Debounce, () => Is(ref _planVersion, version), () =>
         {
             PlanResult result;
@@ -123,12 +124,15 @@ public sealed partial class IpodPageViewModel
                 var tracks = _library.Snapshot();
                 var chosen = IpodSyncSelection.Chosen(_library, mode, selection);
                 var (playlists, members) = IpodSyncPlanner.PlaylistsToSync(_library, mode, selection);
+                var rules = RulesFor(format, members);
                 var input = new IpodSyncInput(tracks, playlists, chosen, look.Snapshot, record, unticked, reviewChoices, _access.CoverHash)
                 {
                     Mode = mode, PlaylistMembers = members, ReviewPairs = reviewPairs, Ticked = ticked,
                     Selection = selection, EjectWhenDone = eject, CanConvert = Options.CanConvert,
+                    FormatFor = rules.PlanFor, FormatSettings = format,
                 };
-                result = MakePlanResult(input, Options.Plan(input), look);
+                var plan = Options.Plan(input);
+                result = MakePlanResult(input, plan, look) with { FormatOptions = OptionsFor(plan, tracks, look, rules, record, unticked) };
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -191,6 +195,7 @@ public sealed partial class IpodPageViewModel
         ShowSections(r.Sections);
         PreviewSummary = r.IsEmpty ? IpodPageText.UpToDate : null;
         ShowCapacity(r.Capacity);
+        if (r.FormatOptions is { } formatOptions) FormatOptions = formatOptions;
         _planWarning = r.Plan.Warning;
         _planError = null;
         RebuildNotices();

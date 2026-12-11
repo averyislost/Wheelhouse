@@ -180,8 +180,11 @@ public partial class App : Application
         Log.Info("Practice iPod for screenshots (nothing is written to any iPod)");
         var access = new Practice.PracticeIpodAccess(Practice.FakeIpod.DevicesFolder, Practice.FakeIpod.ModelFor(PracticeOpen));
         var watcher = new Practice.FakeIpodWatcher(root);
-        _viewModel!.AttachIpods(watcher, r => new IpodPageViewModel(r, library, access, ui));
+        // Timing for screenshots runs: the page's background and UI steps, and any time the UI thread was stuck.
+        var options = new IpodPageOptions { Trace = Log.Info };
+        _viewModel!.AttachIpods(watcher, r => new IpodPageViewModel(r, library, access, ui, options));
         watcher.Start();
+        Practice.UiStallWatch.Start(Dispatcher, TimeSpan.FromMinutes(2));
 #endif
     }
 

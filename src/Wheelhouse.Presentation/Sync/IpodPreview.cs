@@ -6,7 +6,7 @@ using Wheelhouse.IPod.ITunesDb;
 
 namespace Wheelhouse.Presentation.Sync;
 
-public enum IpodPreviewKind { Add, Update, Remove, Review, Skipped, Plays, Playlists }
+public enum IpodPreviewKind { Add, Update, Reconvert, Remove, Review, Skipped, Plays, Playlists }
 
 /// <summary>One line in an expanded preview section. Key is the plan item key (null for lines that can't be unticked).</summary>
 public sealed record IpodPreviewLine(string? Key, string Label, string? Detail, long Bytes, bool Ticked);
@@ -17,12 +17,12 @@ public sealed record IpodPreviewSection(IpodPreviewKind Kind, string Title, int 
 /// <summary>Turns a plan into the "Next sync" preview. Pure; called off the UI thread.</summary>
 public static class IpodPreview
 {
-    /// <summary>Sections in the order Add, Update, Remove, Review, Skipped, Plays, Playlists; empty ones left out.</summary>
+    /// <summary>Sections in the order Add, Update, Reconvert, Remove, Review, Skipped, Plays, Playlists; empty ones left out.</summary>
     public static IReadOnlyList<IpodPreviewSection> Sections(IpodSyncPlan plan)
     {
         var sections = new List<IpodPreviewSection?>
         {
-            AddSection(plan), UpdateSection(plan), RemoveSection(plan), ReviewSection(plan), SkippedSection(plan),
+            AddSection(plan), UpdateSection(plan), ReconvertSection(plan), RemoveSection(plan), ReviewSection(plan), SkippedSection(plan),
             PlaysSection(plan), PlaylistsSection(plan),
         };
         return sections.OfType<IpodPreviewSection>().ToList();
@@ -72,6 +72,30 @@ public static class IpodPreview
             .ToList();
         if (lines.Count == 0) return null;
         return new IpodPreviewSection(IpodPreviewKind.Update, $"Update {OfSongs(lines.Count(l => l.Ticked), lines.Count)}", lines.Count, true, lines);
+    }
+
+    /// <summary>
+    /// "Re-convert 3,069 songs to AAC 256 (frees about 63 GB)", or "(uses about 2 GB more)": the ticked songs' sizes on
+    /// the iPod now against their estimates. Tickable like Add.
+    /// </summary>
+    private static IpodPreviewSection? ReconvertSection(IpodSyncPlan plan)
+    {
+        if (plan.Reconvert.Count == 0) return null;
+        // A song going back to its own file (ALAC chosen again for an ALAC song) is sent as it is, not converted.
+        static bool AsItIs(IpodPlan p) => !FormatInfo.NeedsConversion(p);
+        var lines = plan.Reconvert.Select(r => new IpodPreviewLine(r.Item.Key, r.Item.Label,
+            plan.Formats.TryGetValue(r.Song.Id, out var p) ? (AsItIs(p) ? "→ original file" : "→ " + p.Label) : null,
+            r.Item.Bytes, !r.Item.Unticked)).ToList();
+        var plans = plan.Reconvert.Select(r => plan.Formats.TryGetValue(r.Song.Id, out var p) ? p : (IpodPlan?)null).ToList();
+        var targets = plans.Select(p => p is { } known ? TargetName(known) : "").Distinct().ToList();
+        var ticked = plan.Reconvert.Where(r => !r.Item.Unticked).ToList();
+        var change = ticked.Sum(r => (long)r.OnIpod.Size - r.Item.Bytes);
+        var title = plans.All(p => p is { } known && AsItIs(known))
+            ? $"Send {OfSongs(ticked.Count, lines.Count)} again as the original files"
+            : $"Re-convert {OfSongs(ticked.Count, lines.Count)} to {(targets.Count == 1 ? targets[0] : "other formats")}";
+        if (change > 0) title += $" (frees about {TimeFormat.Size(change)})";
+        else if (change < 0) title += $" (uses about {TimeFormat.Size(-change)} more)";
+        return new IpodPreviewSection(IpodPreviewKind.Reconvert, title, lines.Count, true, lines);
     }
 
     private static string UpdateDetail(IpodSyncPlan plan, Track song, IpodTrack onIpod)

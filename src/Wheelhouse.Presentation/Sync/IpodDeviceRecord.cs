@@ -23,6 +23,12 @@ public sealed class IpodDeviceRecord
     public List<IpodPlaylistLink> Playlists { get; set; } = [];
     /// <summary>iPod songs the user chose to keep in Review (persistent ids); not asked about again.</summary>
     public List<ulong> KeptUnmatched { get; set; } = [];
+    /// <summary>Format for lossless songs (<see cref="Wheelhouse.Core.Formats.IpodFormatChoices.Key"/>); default "alac".</summary>
+    public string ConvertTo { get; set; } = "alac";
+    /// <summary>Also re-encode MP3/AAC above the chosen bitrate.</summary>
+    public bool ShrinkLossy { get; set; }
+    /// <summary>Playlists and albums with their own format (spec "Per-playlist/album overrides").</summary>
+    public List<IpodFormatOverride> Overrides { get; set; } = [];
 
     /// <summary>
     /// Set by the store when this came from a backup. It is an older copy: per-song last-sync plays may be stale,
@@ -30,6 +36,20 @@ public sealed class IpodDeviceRecord
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool LoadedFromBackup { get; set; }
+
+    /// <summary>A hand-edited or damaged file may say null for a list or the format: read those as the defaults.</summary>
+    internal IpodDeviceRecord WithoutNulls()
+    {
+        Selection ??= new();
+        Songs ??= [];
+        Playlists ??= [];
+        KeptUnmatched ??= [];
+        ConvertTo ??= "alac";
+        Overrides = (Overrides ?? []).Where(o => o is not null).ToList();
+        foreach (var o in Overrides) o.ConvertTo ??= "alac";
+        Songs.RemoveAll(s => s is null);
+        return this;
+    }
 }
 
 /// <summary>What is ticked in "Selected" mode.</summary>
@@ -47,6 +67,41 @@ public sealed class IpodSelection
     {
         PlaylistIds = [.. PlaylistIds], Artists = [.. Artists], Genres = [.. Genres], AlbumKeys = [.. AlbumKeys],
     };
+}
+
+/// <summary>A playlist (<see cref="PlaylistId"/>) or an album (<see cref="AlbumKey"/>, <c>Track.AlbumKey</c>) with its own format.</summary>
+public sealed class IpodFormatOverride
+{
+    public long? PlaylistId { get; set; }
+    public string? AlbumKey { get; set; }
+    /// <summary><see cref="Wheelhouse.Core.Formats.IpodFormatChoices.Key"/> of the format.</summary>
+    public string ConvertTo { get; set; } = "alac";
+    /// <summary>The playlist's name or "Artist – Album" when it was added (shown if it has left the library).</summary>
+    public string? Name { get; set; }
+
+    public IpodFormatOverride Clone() => new() { PlaylistId = PlaylistId, AlbumKey = AlbumKey, ConvertTo = ConvertTo, Name = Name };
+
+    /// <summary>Whether both are about the same playlist or album (the format may differ).</summary>
+    public bool SameTarget(IpodFormatOverride other) =>
+        PlaylistId == other.PlaylistId && string.Equals(AlbumKey, other.AlbumKey, StringComparison.Ordinal);
+}
+
+/// <summary>An iPod's format settings as one value (the page saves them, the runner keeps them in the record).</summary>
+public sealed record IpodFormatSettings(string ConvertTo, bool ShrinkLossy, IReadOnlyList<IpodFormatOverride> Overrides)
+{
+    public static IpodFormatSettings Default { get; } = new("alac", false, []);
+
+    /// <summary>The record's settings (copies; the record is not shared).</summary>
+    public static IpodFormatSettings From(IpodDeviceRecord? record) => record is null ? Default
+        : new(record.ConvertTo ?? "alac", record.ShrinkLossy, (record.Overrides ?? []).OfType<IpodFormatOverride>().Select(o => o.Clone()).ToList());
+
+    /// <summary>Writes these settings into <paramref name="record"/> (copies of the overrides).</summary>
+    public void ApplyTo(IpodDeviceRecord record)
+    {
+        record.ConvertTo = ConvertTo;
+        record.ShrinkLossy = ShrinkLossy;
+        record.Overrides = Overrides.Select(o => o.Clone()).ToList();
+    }
 }
 
 /// <summary>One linked song and the values both sides had at the last sync.</summary>
@@ -152,7 +207,7 @@ public class IpodDeviceRecordStore
         try
         {
             using var stream = File.OpenRead(file);
-            return JsonSerializer.Deserialize<IpodDeviceRecord>(stream, Json);
+            return JsonSerializer.Deserialize<IpodDeviceRecord>(stream, Json)?.WithoutNulls();
         }
         catch (JsonException)
         {
@@ -210,7 +265,7 @@ public class IpodDeviceRecordStore
         try
         {
             using var stream = File.OpenRead(file);
-            return JsonSerializer.Deserialize<IpodDeviceRecord>(stream, Json);
+            return JsonSerializer.Deserialize<IpodDeviceRecord>(stream, Json)?.WithoutNulls();
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {

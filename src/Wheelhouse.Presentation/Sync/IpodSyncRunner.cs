@@ -378,7 +378,7 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
 
     /// <summary>Every ticked item's key (removals, updates, replacements, adds).</summary>
     private static IEnumerable<string> TickedItemKeys(IpodSyncPlan plan, IReadOnlySet<string> unticked) =>
-        plan.Remove.Select(r => r.Item).Concat(plan.Update.Select(u => u.Item)).Concat(plan.ReplaceAudio.Select(r => r.Item))
+        plan.Remove.Select(r => r.Item).Concat(plan.Update.Select(u => u.Item)).Concat(plan.Replacements.Select(r => r.Item))
             .Concat(plan.Add.Select(a => a.Item)).Where(i => !i.Unticked && !unticked.Contains(i.Key)).Select(i => i.Key);
 
     /// <summary>Which playlist a playlist change is about: the library playlist, or (deletions) the iPod one.</summary>
@@ -391,7 +391,7 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
 
     /// <summary>The ticked replacements, then the ticked adds, in plan order (the order batches take them).</summary>
     private static IEnumerable<(string Key, Track Song)> TickedSongs(IpodSyncPlan plan, IReadOnlySet<string> unticked) =>
-        plan.ReplaceAudio.Select(r => (r.Item, r.Song)).Concat(plan.Add.Select(a => (a.Item, a.Song)))
+        plan.Replacements.Select(r => (r.Item, r.Song)).Concat(plan.Add.Select(a => (a.Item, a.Song)))
             .Where(x => !x.Item.Unticked && !unticked.Contains(x.Item.Key)).Select(x => (x.Item.Key, x.Song));
 
     private static bool NeedsConverting(IpodSyncPlan plan, Track song) =>
@@ -441,6 +441,7 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
             LastSyncedUtc = DateTime.UtcNow,
         };
         record.KeptUnmatched = record.KeptUnmatched.Distinct().ToList();
+        (input.FormatSettings ?? IpodFormatSettings.From(baseRecord)).ApplyTo(record);
 
         // The save returns its adds in the order given (the writer can't carry our keys without changing its output),
         // so check the counts line up before trusting the order.
@@ -452,7 +453,7 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
         // A ticked replacement that wasn't in this save (a later batch, or its conversion failed): the iPod still has the
         // old audio and tags, so the link keeps the old file facts and the replacement is offered again.
         var sentAudio = changes.Replace.Select(r => r.Update.TrackId).ToHashSet();
-        var notSent = plan.ReplaceAudio.Where(r => !sentAudio.Contains(r.OnIpod.TrackId)).Select(r => r.OnIpod.DbTrackId).ToHashSet();
+        var notSent = plan.Replacements.Where(r => !sentAudio.Contains(r.OnIpod.TrackId)).Select(r => r.OnIpod.DbTrackId).ToHashSet();
         var oldLinks = (baseRecord?.Songs ?? []).GroupBy(l => l.IpodPersistentId).ToDictionary(g => g.Key, g => g.First());
         foreach (var link in plan.LinksAfter)
         {

@@ -35,7 +35,7 @@ public static class IpodChangeSetBuilder
 
     /// <summary>The ticked replacements, then the ticked adds, in plan order.</summary>
     private static IEnumerable<IpodPlanItem> TickedSongItems(IpodSyncPlan plan, IReadOnlySet<string> unticked) =>
-        plan.ReplaceAudio.Select(r => r.Item).Concat(plan.Add.Select(a => a.Item))
+        plan.Replacements.Select(r => r.Item).Concat(plan.Add.Select(a => a.Item))
             .Where(i => !i.Unticked && !unticked.Contains(i.Key));
 
     /// <summary>
@@ -71,7 +71,7 @@ public static class IpodChangeSetBuilder
                 updates.Add(WithPlays(IpodSongFacts.ToUpdate(song, onIpod.TrackId), plays.GetValueOrDefault(song.Id)));
 
         var replace = new List<IpodReplaceAudio>();
-        foreach (var (item, song, onIpod) in plan.ReplaceAudio)
+        foreach (var (item, song, onIpod) in plan.Replacements)
             if (InBatch(item) && Ready(song) && changed.Add(song.Id))
                 replace.Add(new IpodReplaceAudio(ConvertedOf(song)?.Path ?? song.Path,
                     NewAudio(song, onIpod.TrackId, plays.GetValueOrDefault(song.Id), ConvertedOf(song))));
@@ -84,7 +84,7 @@ public static class IpodChangeSetBuilder
         // Covers go only with a ticked update or replacement of that song (not with a plays-only update).
         var fileChanges = new Dictionary<long, Track>();
         foreach (var (item, song, _) in plan.Update) if (Ticked(item)) fileChanges.TryAdd(song.Id, song);
-        foreach (var (item, song, _) in plan.ReplaceAudio) if (InBatch(item) && Ready(song)) fileChanges.TryAdd(song.Id, song);
+        foreach (var (item, song, _) in plan.Replacements) if (InBatch(item) && Ready(song)) fileChanges.TryAdd(song.Id, song);
         var covers = plan.NewCoverHashes
             .Where(c => changed.Contains(c.Key) && plan.OnIpod.ContainsKey(c.Key) && fileChanges.ContainsKey(c.Key))
             .Select(c => new IpodCoverChange(plan.OnIpod[c.Key].TrackId, c.Value is null ? null : NonEmpty(readCover(fileChanges[c.Key]))))

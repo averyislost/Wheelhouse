@@ -94,9 +94,9 @@ public static class IpodAccessTests
         var silentLook = new IpodAccess(silent.Records, silent.Runner, _ => new IpodGuid(IpodSyncRunnerTests.GuidHex, "test", GuidCheck.Unchecked),
             root => IpodDevice.TryOpen(root)!.IdentifyModel(nothing), _ => null).Look(silent.Root);
         t.True("Look: when the iPod gives no description, the model comes from its files as before",
-            nothing.Calls == 1 && silentLook.Model.Kind == Wheelhouse.IPod.Models.IpodModelKind.Recognised
+            nothing.Calls == 1 && silentLook.Model!.Kind == Wheelhouse.IPod.Models.IpodModelKind.Recognised
             && silentLook.Model.Model?.ModelNumber == "MC297" && !silentLook.Model.Sources.Contains("from the iPod")
-            && silentLook.Identity == Identity, silentLook.Model.Sources);
+            && silentLook.Identity == Identity, silentLook.Model!.Sources);
 
         using var gone = IpodSyncRunnerTests.MakeRig(dir, [1], 0);
         var goneAccess = TestAccess.For(gone, gone.Runner, []);

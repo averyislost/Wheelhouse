@@ -77,7 +77,7 @@ public sealed class IpodAccess : IIpodAccess
 
     public IpodDeviceRecord? LoadRecord(string identity) => _records.Load(identity);
 
-    public void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone)
+    public void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone, IpodFormatSettings? format = null)
     {
         lock (_choicesLock)
         {
@@ -87,6 +87,7 @@ public sealed class IpodAccess : IIpodAccess
             record.Mode = mode;
             record.Selection = selection.Clone();
             record.EjectWhenDone = ejectWhenDone;
+            format?.ApplyTo(record);
             _records.Save(identity, record);
         }
     }

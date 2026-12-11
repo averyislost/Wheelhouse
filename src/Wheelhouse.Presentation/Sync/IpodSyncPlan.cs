@@ -44,12 +44,14 @@ public sealed record IpodSyncInput(
     public IpodSelection? Selection { get; init; }
     /// <summary>The page's "Eject when done", saved into the record by the runner. Null = keep the record's.</summary>
     public bool? EjectWhenDone { get; init; }
+    /// <summary>The page's format settings, saved into the record by the runner. Null = keep the record's.</summary>
+    public IpodFormatSettings? FormatSettings { get; init; }
 }
 
 /// <summary>What the user chose for one iPod song in Review. PairWith's library id is in <see cref="IpodSyncInput.ReviewPairs"/>.</summary>
 public enum ReviewChoice { Keep, Remove, PairWith }
 
-/// <summary>One line in the preview. <see cref="Key"/> ("add:123", "update:123", "replace:123", "remove:0x…") is what unticking uses.</summary>
+/// <summary>One line in the preview. <see cref="Key"/> ("add:123", "update:123", "replace:123", "reconvert:123", "remove:0x…") is what unticking uses.</summary>
 public sealed record IpodPlanItem(string Key, string Label, long Bytes, bool Unticked = false);
 
 /// <summary>An iPod song Wheelhouse can't place: no library candidate (empty list) or more than one.</summary>
@@ -72,6 +74,14 @@ public sealed record IpodSyncPlan
     public IReadOnlyList<(IpodPlanItem Item, Track Song)> Add { get; init; } = [];
     public IReadOnlyList<(IpodPlanItem Item, Track Song, IpodTrack OnIpod)> Update { get; init; } = [];
     public IReadOnlyList<(IpodPlanItem Item, Track Song, IpodTrack OnIpod)> ReplaceAudio { get; init; } = [];
+    /// <summary>
+    /// Linked songs whose audio is unchanged but whose wanted format differs from how they were sent
+    /// (<see cref="IpodSongLink.SentAs"/>), keys "reconvert:{id}". Sent exactly like <see cref="ReplaceAudio"/> (new
+    /// audio, plays/ratings/playlists kept); unticked, the song stays on the iPod as it is.
+    /// </summary>
+    public IReadOnlyList<(IpodPlanItem Item, Track Song, IpodTrack OnIpod)> Reconvert { get; init; } = [];
+    /// <summary>Everything sent as new audio: <see cref="ReplaceAudio"/>, then <see cref="Reconvert"/>.</summary>
+    public IEnumerable<(IpodPlanItem Item, Track Song, IpodTrack OnIpod)> Replacements => ReplaceAudio.Concat(Reconvert);
     public IReadOnlyList<(IpodPlanItem Item, IpodTrack OnIpod)> Remove { get; init; } = [];
     /// <summary>Not-in-library and ambiguous iPod songs, minus the ones kept earlier and the ones paired now.</summary>
     public IReadOnlyList<IpodReviewItem> Review { get; init; } = [];
@@ -91,7 +101,7 @@ public sealed record IpodSyncPlan
     public IReadOnlyList<IpodSongLink> LinksAfter { get; init; } = [];
     /// <summary>Every link in effect (record + new): library track id → the iPod song.</summary>
     public IReadOnlyDictionary<long, IpodTrack> OnIpod { get; init; } = new Dictionary<long, IpodTrack>();
-    /// <summary>What each song in <see cref="Add"/> and <see cref="ReplaceAudio"/> becomes on the iPod (library track id → plan).</summary>
+    /// <summary>What each song in <see cref="Add"/>, <see cref="ReplaceAudio"/> and <see cref="Reconvert"/> becomes on the iPod (library track id → plan).</summary>
     public IReadOnlyDictionary<long, IpodPlan> Formats { get; init; } = new Dictionary<long, IpodPlan>();
     /// <summary>Library track id → new cover hash, for updated or replaced songs whose cover changed (null = cover gone).</summary>
     public IReadOnlyDictionary<long, string?> NewCoverHashes { get; init; } = new Dictionary<long, string?>();

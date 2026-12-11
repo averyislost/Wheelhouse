@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:conv="clr-namespace:Wheelhouse.App.Converters"
+             xmlns:c="clr-namespace:Wheelhouse.App.Controls"
              xmlns:sync="clr-namespace:Wheelhouse.Presentation.Sync;assembly=Wheelhouse.Presentation"
              xmlns:vm="clr-namespace:Wheelhouse.Presentation.ViewModels;assembly=Wheelhouse.Presentation"
              Background="{DynamicResource ContentBackground}" Foreground="{DynamicResource TextBrush}">
@@ -87,8 +88,8 @@
       </ResourceDictionary>
     </UserControl.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="24">
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24" RequestBringIntoView="OnContentRequestBringIntoView">
 
             <!-- ================= Header ================= -->
             <!-- On a narrow page (IpodPageLayout.HeaderButtonsBelow) Eject/Sync move to a second row under the name. -->
@@ -323,6 +324,98 @@
                 <StackPanel Margin="0,0,0,4" Style="{StaticResource OffWhileSyncing}">
                     <RadioButton Content="Entire library" IsChecked="{Binding IsEntireLibrary}" Margin="0,0,0,8" />
                     <RadioButton Content="Selected playlists, artists, genres and albums" IsChecked="{Binding IsSelectedMode}" Margin="0,0,0,8" />
+
+                    <!-- The format setting: IpodPageViewModel.Format holds the sizes, the advice and the overrides. -->
+                    <WrapPanel Margin="0,8,0,0">
+                        <TextBlock Text="Convert lossless songs to" VerticalAlignment="Center" Margin="0,0,10,6" />
+                        <!-- Selected by value (the choice), so it shows the choice before the sizes arrive and keeps it when they do. -->
+                        <ComboBox ItemsSource="{Binding FormatOptions}" SelectedValuePath="Choice" SelectedValue="{Binding FormatChoice}" DisplayMemberPath="DisplayText"
+                                  MinWidth="320" Margin="0,0,0,6" AutomationProperties.Name="Convert lossless songs to" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding WontFitText}" Foreground="{DynamicResource ErrorText}" TextWrapping="Wrap" Margin="0,0,0,6"
+                               Visibility="{Binding WontFitText, Converter={StaticResource NotEmptyToVis}}" />
+                    <TextBlock Text="{Binding SameSizeText}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"
+                               Visibility="{Binding SameSizeText, Converter={StaticResource NotEmptyToVis}}" />
+                    <TextBlock Text="{Binding ConverterMissingText}" Style="{StaticResource Muted}" Margin="0,0,0,6"
+                               Visibility="{Binding ConverterMissingText, Converter={StaticResource NotEmptyToVis}}" />
+                    <!-- Off while every format is ALAC: there is nothing smaller to shrink to. -->
+                    <CheckBox IsChecked="{Binding ShrinkLossy}" IsEnabled="{Binding CanShrink}" Margin="0,2,0,8" HorizontalAlignment="Left">
+                        <TextBlock Text="Shrink larger MP3 and AAC files to this format (re-encoding loses a little quality)" TextWrapping="Wrap" />
+                    </CheckBox>
+
+                    <!-- "Different format for…": one row per playlist or album (a short list the person builds). -->
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Text="Different format for…" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ToggleButton x:Name="AddOverrideToggle" Content="Add…" IsChecked="{Binding IsAddOverrideOpen}"
+                                      AutomationProperties.Name="Add a playlist or album with its own format">
+                            <ToggleButton.Style>
+                                <Style TargetType="ToggleButton" BasedOn="{StaticResource ToolToggle}">
+                                    <Style.Triggers>
+                                        <!-- While the popup is open a click on this button only closes it (no reopen). -->
+                                        <DataTrigger Binding="{Binding IsAddOverrideOpen}" Value="True">
+                                            <Setter Property="IsHitTestVisible" Value="False" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ToggleButton.Style>
+                        </ToggleButton>
+                    </StackPanel>
+                    <Popup PlacementTarget="{Binding ElementName=AddOverrideToggle}" c:PopupPlacement.Spot="Below" c:PopupPlacement.Gap="4"
+                           AllowsTransparency="True" StaysOpen="False" PopupAnimation="Fade" IsOpen="{Binding IsAddOverrideOpen}">
+                        <Border Margin="0,0,10,10" Padding="8" CornerRadius="8" Width="380"
+                                Background="{DynamicResource MenuBackground}" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.22" Color="Black" />
+                            </Border.Effect>
+                            <StackPanel>
+                                <TextBox Style="{StaticResource SearchBox}" Tag="Search playlists and albums" Margin="0,0,0,8"
+                                         AutomationProperties.Name="Search playlists and albums"
+                                         Text="{Binding OverrideSearch, UpdateSourceTrigger=PropertyChanged}" />
+                                <ListBox Style="{StaticResource PlainList}" Height="260" ItemsSource="{Binding OverrideCandidates}"
+                                         c:ScrollChaining.PassWheelAtEnd="False">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:IpodFormatOverrideCandidate}">
+                                            <Button Style="{StaticResource LinkButton}" Foreground="{DynamicResource TextBrush}" FontWeight="Normal"
+                                                    HorizontalContentAlignment="Stretch" Padding="4,3"
+                                                    Command="{Binding DataContext.AddOverrideCommand, ElementName=AddOverrideToggle}" CommandParameter="{Binding}"
+                                                    AutomationProperties.Name="{Binding Label}">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding KindText}" Foreground="{DynamicResource TextMuted}" Margin="8,0,0,0" />
+                                                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                                </DockPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                    <ItemsControl ItemsSource="{Binding FormatOverrides}" Margin="0,0,0,4" IsTabStop="False"
+                                  Visibility="{Binding HasFormatOverrides, Converter={StaticResource BoolToVis}}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:IpodFormatOverrideRow}">
+                                <DockPanel Margin="0,2">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Remove" Command="{Binding RemoveCommand}"
+                                            AutomationProperties.Name="Remove this format choice" />
+                                    <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding Choices}" SelectedItem="{Binding SelectedChoice}"
+                                              DisplayMemberPath="Label" Width="200" Margin="8,0" AutomationProperties.Name="{Binding Name}" />
+                                    <TextBlock Text="{Binding KindText}" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Missing}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextSubtle}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
                     <CheckBox Content="Eject when done" IsChecked="{Binding EjectWhenDone}" Margin="0,6,0,0" HorizontalAlignment="Left" />
                 </StackPanel>
 

@@ -23,9 +23,9 @@ public interface IIpodAccess
     /// <summary>As IpodDeviceRecordStore.Load: null = none yet; InvalidDataException = damaged (offer start fresh);
     /// IOException = busy right now.</summary>
     IpodDeviceRecord? LoadRecord(string identity);
-    /// <summary>Stores Sync music mode, selection and "Eject when done" in the record, keeping everything else. Does
-    /// nothing if the stored record came from a backup. Calls are serialised.</summary>
-    void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone);
+    /// <summary>Stores Sync music mode, selection, "Eject when done" and (when given) the format settings in the record,
+    /// keeping everything else. Does nothing if the stored record came from a backup. Calls are serialised.</summary>
+    void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone, IpodFormatSettings? format = null);
     IpodSyncResult Sync(string root, IpodSyncPlan plan, IpodSyncInput input,
         IProgress<IpodSyncProgress>? progress, CancellationToken ct, bool startFresh);
     /// <summary>Safely ejects. Null = done; otherwise a plain message saying what to do.</summary>

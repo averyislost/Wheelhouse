@@ -96,6 +96,28 @@ public static class IpodPageText
     public static string PickerTotal(int songs, long bytes, bool fits) =>
         RowCount(songs, bytes) + (fits ? " · fits" : " · doesn't fit");
 
+    // ---------- The format setting ----------
+
+    /// <summary>The question Sync asks when the chosen format leaves less than a tenth of the iPod free.</summary>
+    public const string WontFitTitle = "Sync anyway?";
+
+    /// <summary>The page's "Leaves too little room…" line, then the question.</summary>
+    public static string WontFitQuestion(string wontFit) =>
+        wontFit + " Your iPod would have less than a tenth of its space free. Sync anyway?";
+
+    /// <summary>The person said no to a question Sync asked.</summary>
+    public const string SyncDeclined = "Sync cancelled. Nothing was changed.";
+
+    /// <summary>Shown under the format setting when ffmpeg wasn't found.</summary>
+    public const string ConverterMissing = "The converter (ffmpeg) isn't included in this copy of Wheelhouse, so songs that need converting are skipped.";
+
+    /// <summary>An override row whose playlist or album has left the library.</summary>
+    public static string MissingOverride(string name) => name + " (not in library)";
+
+    /// <summary>"Artist – Album" for an album override ("(no album)" when blank).</summary>
+    public static string AlbumName(string artist, string album) =>
+        (string.IsNullOrWhiteSpace(artist) ? "Unknown artist" : artist.Trim()) + " – " + (string.IsNullOrWhiteSpace(album) ? "(no album)" : album.Trim());
+
     /// <summary>"12 songs · 48 MB" / "1 song · 4 MB".</summary>
     public static string RowCount(int songs, long bytes) =>
         TimeFormat.Count(songs, "song", "songs") + " · " + TimeFormat.Size(bytes);

@@ -60,6 +60,9 @@ public static partial class IpodSyncPlanner
     /// <summary>The key of an iPod song's removal line.</summary>
     public static string RemoveKey(ulong persistentId) => $"remove:0x{persistentId:x16}";
 
+    /// <summary>The key of a song's re-convert line (same audio, sent again in the format now chosen).</summary>
+    public static string ReconvertKey(long libraryId) => $"reconvert:{libraryId}";
+
     /// <summary>Whether the tags Wheelhouse would send differ from what the iPod has now (used for links with no history).</summary>
     internal static bool DiffersOnIpod(Track t, IpodTrack p) => DifferencesOnIpod(t, p).Count > 0;
 
@@ -181,10 +184,11 @@ public static partial class IpodSyncPlanner
             Add.Add((Item($"add:{t.Id}", Label(t), IpodBytes(t)), t));
         }
 
-        public void ReplaceSong(Track t, IpodTrack song)
+        /// <summary>New audio for a linked song: a changed file ("replace:{id}") or a re-convert (<see cref="ReconvertKey"/>).</summary>
+        public void ReplaceSong(Track t, IpodTrack song, string? key = null)
         {
             Formats[t.Id] = PlanOf(t);
-            Replace.Add((Item($"replace:{t.Id}", Label(t), IpodBytes(t)), t, song));
+            Replace.Add((Item(key ?? $"replace:{t.Id}", Label(t), IpodBytes(t)), t, song));
         }
 
         public IpodPlanItem Item(string key, string label, long bytes, bool forceUnticked = false) =>
@@ -430,8 +434,17 @@ public static partial class IpodSyncPlanner
                     Skipped.Add((t, PlanOf(t), reason));
                 }
                 else ReplaceSong(t, song);
+                return;
             }
-            else if (coverChanged || last.TagHash != IpodSongFacts.TagHash(t))
+            // Same audio, but the format setting now wants it sent differently (spec "Changing the format later"). Only
+            // links Wheelhouse sent with a known format: a link without SentAs is never re-converted. An unticked
+            // re-convert stays listed (so it can be ticked again) and the song's other changes go as usual.
+            if (last.SentAs is { } sentAs && sentAs != FormatInfo.SentAsKey(PlanOf(t)) && WhyNot(t) is null)
+            {
+                ReplaceSong(t, song, ReconvertKey(t.Id));
+                if (IsTicked(Replace[^1].Item1)) return;
+            }
+            if (coverChanged || last.TagHash != IpodSongFacts.TagHash(t))
                 Update.Add((Item($"update:{t.Id}", Label(t), 0), t, song));
             else if (fileChanged)
                 FileOnly.Add(t.Id);
@@ -515,7 +528,9 @@ public static partial class IpodSyncPlanner
             var newLinks = NewLinks();
             return new IpodSyncPlan
             {
-                Add = Add, Update = Update, ReplaceAudio = Replace, Remove = Remove, Review = Review, Skipped = Skipped,
+                Add = Add, Update = Update, Remove = Remove,
+                ReplaceAudio = Replace.Where(r => !r.Item1.Key.StartsWith("reconvert:", StringComparison.Ordinal)).ToList(),
+                Reconvert = Replace.Where(r => r.Item1.Key.StartsWith("reconvert:", StringComparison.Ordinal)).ToList(), Review = Review, Skipped = Skipped,
                 PlaysAndRatings = Plays, Playlists = playlists, NewLinks = newLinks, LinksAfter = LinksAfter(newLinks),
                 NewCoverHashes = NewCovers, Formats = Formats, OnIpod = Links.ToDictionary(l => l.Value.LibraryId, l => byPid[l.Key]),
                 BytesToAdd = add, BytesToRemove = remove, FreeAfter = free, IsBigRemoval = big,

@@ -92,12 +92,12 @@ internal sealed class WrappedAccess(IIpodAccess inner) : IIpodAccess
         }
         return inner.LoadRecord(identity);
     }
-    public void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone)
+    public void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone, IpodFormatSettings? format = null)
     {
         Interlocked.Increment(ref SaveChoicesCalls);
         SaveStarted.Set();
         SaveGate?.Wait(TimeSpan.FromSeconds(30));
-        inner.SaveChoices(identity, mode, selection, ejectWhenDone);
+        inner.SaveChoices(identity, mode, selection, ejectWhenDone, format);
     }
     public IpodSyncResult Sync(string root, IpodSyncPlan plan, IpodSyncInput input,
         IProgress<IpodSyncProgress>? progress, CancellationToken ct, bool startFresh) => inner.Sync(root, plan, input, progress, ct, startFresh);

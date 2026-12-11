@@ -188,6 +188,21 @@ public sealed partial class IpodPageViewModel
                 return;
             }
         }
+        if (WontFitText is { } wontFit)
+        {
+            // The chosen format leaves less than a tenth of the iPod free: ask first (the plan itself fits).
+            if (!_ui.Confirm(IpodPageText.WontFitTitle, IpodPageText.WontFitQuestion(wontFit)))
+            {
+                ShowResult(IpodPageText.SyncDeclined, problem: false);
+                return;
+            }
+            if (_disposed) return;
+            if (!ReferenceEquals(Plan, plan) || !CanSync || IsSyncing)
+            {
+                ShowResult(IpodPageText.PreviewChangedWhileAsking, problem: false);
+                return;
+            }
+        }
 
         var startFresh = _startFresh;
         var look = _look!;
