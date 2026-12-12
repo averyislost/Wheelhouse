@@ -118,7 +118,7 @@
         </Menu>
 
         <!-- ================= Toolbar ================= -->
-        <Border x:Name="ToolbarBorder" Grid.Row="0" Grid.RowSpan="2" Background="{DynamicResource ToolbarBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,4">
+        <Border x:Name="ToolbarBorder" Grid.Row="0" Grid.RowSpan="2" Background="{DynamicResource ToolbarBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,4,14,10">
             <Grid x:Name="ToolbarGrid" SizeChanged="OnToolbarSizeChanged">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
