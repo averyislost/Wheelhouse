@@ -12,8 +12,8 @@
     <SolidColorBrush x:Key="TextMuted" Color="#4A535E" />
     <SolidColorBrush x:Key="TextSubtle" Color="#5B6470" />
     <SolidColorBrush x:Key="AccentBrush" Color="#2563C9" />
-    <SolidColorBrush x:Key="AccentHover" Color="#1A4C9E" />
     <SolidColorBrush x:Key="AccentText" Color="#FFFFFF" />
+    <!-- Pale accent behind the usual text (browser rows, smart-playlist suggestions, Up Next's Now Playing card) -->
     <SolidColorBrush x:Key="SelectionBackground" Color="#DCE8FB" />
     <SolidColorBrush x:Key="SelectionInactive" Color="#DDE1E7" />
     <!-- Selected rows in the list that has the keyboard focus: strong blue, white text (grey when the list isn't focused) -->
@@ -28,7 +28,7 @@
     <SolidColorBrush x:Key="SeekPreviewBackground" Color="#1B1F24" />
     <SolidColorBrush x:Key="SeekPreviewText" Color="#FFFFFF" />
     <SolidColorBrush x:Key="RowAlt" Color="#F6F8FA" />
-    <SolidColorBrush x:Key="RowHover" Color="#EEF3FB" />
+    <SolidColorBrush x:Key="RowHover" Color="#EFF1F4" />
     <SolidColorBrush x:Key="LcdBackground" Color="#EEF2E7" />
     <SolidColorBrush x:Key="LcdBorder" Color="#C9D1BA" />
     <SolidColorBrush x:Key="LcdText" Color="#1B1F24" />
@@ -45,8 +45,8 @@
     <SolidColorBrush x:Key="StarBrush" Color="#8A5A0E" />
     <SolidColorBrush x:Key="InputBackground" Color="#FFFFFF" />
     <SolidColorBrush x:Key="PlaceholderText" Color="#7A838E" />
-    <SolidColorBrush x:Key="EditedBadgeBackground" Color="#DCE8FB" />
-    <SolidColorBrush x:Key="EditedBadgeText" Color="#1A4C9E" />
+    <SolidColorBrush x:Key="EditedBadgeBackground" Color="#E3E6EA" />
+    <SolidColorBrush x:Key="EditedBadgeText" Color="#363A40" />
     <SolidColorBrush x:Key="ScrollThumb" Color="#C3CAD3" />
     <SolidColorBrush x:Key="HeaderBackground" Color="#F4F6F9" />
     <SolidColorBrush x:Key="MenuBackground" Color="#FFFFFF" />
@@ -57,7 +57,7 @@
     <SolidColorBrush x:Key="MenuBarHover" Color="#E3E8EF" />
     <SolidColorBrush x:Key="MenuBarPressed" Color="#D3DCE8" />
     <SolidColorBrush x:Key="SplitterLine" Color="#D9DEE5" />
-    <SolidColorBrush x:Key="SplitterLineHover" Color="#8FAEDF" />
+    <SolidColorBrush x:Key="SplitterLineHover" Color="#9EA2A8" />
     <!-- iPod page: capacity bar, notices, result, tags and the iPod drawing -->
     <SolidColorBrush x:Key="CapacityMusic" Color="#2563C9" />
     <SolidColorBrush x:Key="CapacityOther" Color="#D9922E" />
@@ -79,21 +79,55 @@
     <SolidColorBrush x:Key="IpodScreen" Color="#CFE0F5" />
     <SolidColorBrush x:Key="IpodWheel" Color="#FFFFFF" />
     <SolidColorBrush x:Key="IpodWheelCenter" Color="#E9ECF0" />
-    <LinearGradientBrush x:Key="RaisedButtonBackground" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Offset="0" Color="#FFFFFF" />
-        <GradientStop Offset="1" Color="#E4E8EE" />
-    </LinearGradientBrush>
-    <LinearGradientBrush x:Key="RaisedButtonHover" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Offset="0" Color="#FFFFFF" />
-        <GradientStop Offset="1" Color="#EDF0F4" />
-    </LinearGradientBrush>
+    <!-- Accent glass (Play/Pause, Sync, OK). These are Blue's values; App.ApplyAccent writes the chosen accent's over
+         them (AccentPalette): AccentBrush, AccentText, AccentBorderBrush, AccentButtonBackground/Hover/Pressed,
+         SelectionActive, SelectionActiveMuted, SelectionActiveStarDot, SelectionBackground, NowPlayingBrush. -->
+    <SolidColorBrush x:Key="AccentBorderBrush" Color="#1D4D9D" />
     <LinearGradientBrush x:Key="AccentButtonBackground" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Offset="0" Color="#4A86E8" />
-        <GradientStop Offset="1" Color="#1D52AA" />
+        <GradientStop Offset="0" Color="#497DD2" />
+        <GradientStop Offset="1" Color="#2563C9" />
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="AccentButtonHover" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Offset="0" Color="#5A92EC" />
-        <GradientStop Offset="1" Color="#2560BE" />
+        <GradientStop Offset="0" Color="#5585D5" />
+        <GradientStop Offset="1" Color="#2563C9" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="AccentButtonPressed" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#1C4A97" />
+        <GradientStop Offset="1" Color="#2563C9" />
+    </LinearGradientBrush>
+    <!-- Grey "soft glass" buttons: gradient GlassTop → GlassBottom, a GlassBorder outline and a 1 px GlassHighlight
+         line along the inside of the top. Pressed turns the gradient upside down; a toggle that is on uses
+         GlassOnTop → GlassOnBottom (GlassOn*Hover while hovered), with its icon/text in AccentBrush. -->
+    <SolidColorBrush x:Key="GlassTop" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="GlassBottom" Color="#DDE2E8" />
+    <SolidColorBrush x:Key="GlassBorder" Color="#AEB6C0" />
+    <SolidColorBrush x:Key="GlassHighlight" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="GlassTopHover" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="GlassBottomHover" Color="#E8ECF1" />
+    <SolidColorBrush x:Key="GlassDisabled" Color="#ECEFF2" />
+    <SolidColorBrush x:Key="GlassOnTop" Color="#DDE2E8" />
+    <SolidColorBrush x:Key="GlassOnBottom" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="GlassOnTopHover" Color="#E5E9EE" />
+    <SolidColorBrush x:Key="GlassOnBottomHover" Color="#FFFFFF" />
+    <LinearGradientBrush x:Key="GlassButtonBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#FFFFFF" />
+        <GradientStop Offset="1" Color="#DDE2E8" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="GlassButtonHover" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#FFFFFF" />
+        <GradientStop Offset="1" Color="#E8ECF1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="GlassButtonPressed" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#DDE2E8" />
+        <GradientStop Offset="1" Color="#FFFFFF" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="GlassButtonOn" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#DDE2E8" />
+        <GradientStop Offset="1" Color="#FFFFFF" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="GlassButtonOnHover" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#E5E9EE" />
+        <GradientStop Offset="1" Color="#FFFFFF" />
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="ToolbarBackground" StartPoint="0,0" EndPoint="0,1">
         <GradientStop Offset="0" Color="#F7F8FA" />
@@ -102,6 +136,5 @@
     <Color x:Key="ShadowColor">#101828</Color>
     <Color x:Key="InnerHighlightColor">#FFFFFF</Color>
     <Color x:Key="ButtonBorderColor">#B7C0CB</Color>
-    <Color x:Key="AccentBorderColor">#1A4C9E</Color>
     <Color x:Key="LcdShadowColor">#3C4828</Color>
 </ResourceDictionary>

@@ -209,6 +209,7 @@ public sealed partial class MainViewModel
             NowPlayingFocusRequested?.Invoke(this, _nowPlaying.Id);
         });
         CreateLibraryCommands();
+        CreateAccentCommands();
         TrackMenuState();
     }
 

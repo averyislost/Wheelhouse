@@ -28,11 +28,26 @@
 
     <!-- ===== Buttons ===== -->
 
+    <!-- Corner radius = half the height (pill buttons and their focus ring) -->
+    <conv:HalfHeightConverter x:Key="HalfHeight" />
+
     <Style x:Key="FocusVisualRound">
         <Setter Property="Control.Template">
             <Setter.Value>
                 <ControlTemplate>
                     <Rectangle Margin="-3" RadiusX="8" RadiusY="8" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Keyboard-focus ring for the pill buttons: 3 px outside, its corners half its height like the pill's. -->
+    <Style x:Key="FocusVisualPill">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border Margin="-3" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2"
+                            CornerRadius="{Binding ActualHeight, RelativeSource={RelativeSource Self}, Converter={StaticResource HalfHeight}}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -49,163 +64,168 @@
         </Setter>
     </Style>
 
-    <!-- Round, slightly raised transport button (Previous / Next) -->
+    <!-- ===== Soft-glass buttons =====
+         Every button below has the same build: an outer shape filled with a top-to-bottom gradient (Background) and a
+         1 px outline (BorderBrush), a 1 px light line along the inside of the top (GlassHighlight), and the content.
+         Hover and pressed live on the style's triggers (later triggers win, and styles based on these add their own);
+         the templates only hide the highlight when pressed or "on", and flatten a turned-off button (GlassDisabled). -->
+
+    <!-- Round grey glass transport button (Previous / Next) -->
     <Style x:Key="RaisedRoundButton" TargetType="Button">
         <Setter Property="Width" Value="36" />
         <Setter Property="Height" Value="36" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        <Setter Property="Background" Value="{DynamicResource RaisedButtonBackground}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}" />
+        <Setter Property="Background" Value="{DynamicResource GlassButtonBackground}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassBorder}" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisualRound}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid x:Name="Root">
-                        <Ellipse x:Name="Shadow" Fill="#33000000" Margin="0,2,0,-2">
+                        <Ellipse x:Name="Shadow" Fill="#2E000000" Margin="0,1.5,0,-1.5">
                             <Ellipse.Effect>
-                                <BlurEffect Radius="4" />
+                                <BlurEffect Radius="3" />
                             </Ellipse.Effect>
                         </Ellipse>
                         <Ellipse x:Name="Face" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1" />
-                        <Ellipse Margin="1.5" StrokeThickness="1" Stroke="#66FFFFFF" IsHitTestVisible="False">
+                        <!-- the 1 px highlight along the top, inset by 1 px, fading out by the middle -->
+                        <Ellipse x:Name="Highlight" Margin="1" StrokeThickness="1" Stroke="{DynamicResource GlassHighlight}" IsHitTestVisible="False">
                             <Ellipse.OpacityMask>
                                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                     <GradientStop Offset="0" Color="#FF000000" />
-                                    <GradientStop Offset="0.45" Color="#00000000" />
+                                    <GradientStop Offset="0.5" Color="#00000000" />
                                 </LinearGradientBrush>
                             </Ellipse.OpacityMask>
                         </Ellipse>
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <ContentPresenter x:Name="Content" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Face" Property="Fill" Value="{DynamicResource RaisedButtonHover}" />
-                        </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Root" Property="RenderTransform">
-                                <Setter.Value>
-                                    <TranslateTransform Y="1" />
-                                </Setter.Value>
-                            </Setter>
-                            <Setter TargetName="Shadow" Property="Opacity" Value="0.3" />
+                            <Setter TargetName="Highlight" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Shadow" Property="Opacity" Value="0.4" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Root" Property="Opacity" Value="0.45" />
+                            <Setter TargetName="Face" Property="Fill" Value="{DynamicResource GlassDisabled}" />
+                            <Setter TargetName="Face" Property="Stroke" Value="{DynamicResource GlassBorder}" />
+                            <Setter TargetName="Highlight" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Shadow" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Content" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource GlassButtonHover}" />
+            </Trigger>
+            <!-- pushed in: the gradient turns upside down -->
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{DynamicResource GlassButtonPressed}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
-    <!-- Big blue Play/Pause button -->
+    <!-- Big round accent glass Play/Pause button (same template; accent colours from App.ApplyAccent) -->
     <Style x:Key="AccentRoundButton" TargetType="Button" BasedOn="{StaticResource RaisedRoundButton}">
         <Setter Property="Width" Value="46" />
         <Setter Property="Height" Value="46" />
         <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
         <Setter Property="Background" Value="{DynamicResource AccentButtonBackground}" />
-        <Setter Property="BorderBrush" Value="#FF1A4C9E" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <Grid x:Name="Root">
-                        <Ellipse x:Name="Shadow" Fill="#552563C9" Margin="1,3,1,-3">
-                            <Ellipse.Effect>
-                                <BlurEffect Radius="6" />
-                            </Ellipse.Effect>
-                        </Ellipse>
-                        <Ellipse x:Name="Face" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1" />
-                        <Ellipse Margin="1.5" StrokeThickness="1" Stroke="#80FFFFFF" IsHitTestVisible="False">
-                            <Ellipse.OpacityMask>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Offset="0" Color="#FF000000" />
-                                    <GradientStop Offset="0.45" Color="#00000000" />
-                                </LinearGradientBrush>
-                            </Ellipse.OpacityMask>
-                        </Ellipse>
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Face" Property="Fill" Value="{DynamicResource AccentButtonHover}" />
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Root" Property="RenderTransform">
-                                <Setter.Value>
-                                    <TranslateTransform Y="1" />
-                                </Setter.Value>
-                            </Setter>
-                            <Setter TargetName="Shadow" Property="Opacity" Value="0.3" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource AccentButtonHover}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{DynamicResource AccentButtonPressed}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
-    <!-- Rounded-rectangle raised button (Eject, Cancel, Add Folder, toolbar tools) -->
+    <!-- Pill-shaped grey glass button (Eject, Cancel, Add Folder, Review…): the corners are half the height at any height -->
     <Style x:Key="RaisedButton" TargetType="Button">
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="Padding" Value="14,0" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        <Setter Property="Background" Value="{DynamicResource RaisedButtonBackground}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}" />
-        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisualRound}" />
+        <Setter Property="Background" Value="{DynamicResource GlassButtonBackground}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassBorder}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisualPill}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid x:Name="Root">
-                        <Border x:Name="Shadow" CornerRadius="8" Background="#26000000" Margin="0,1.5,0,-1.5">
+                        <Border x:Name="Shadow" Background="#22000000" Margin="0,1,0,-1"
+                                CornerRadius="{Binding ActualHeight, RelativeSource={RelativeSource Self}, Converter={StaticResource HalfHeight}}">
                             <Border.Effect>
                                 <BlurEffect Radius="3" />
                             </Border.Effect>
                         </Border>
-                        <Border x:Name="Face" CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
-                            <Border CornerRadius="7" BorderThickness="0,1,0,0" BorderBrush="#59FFFFFF">
-                                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
+                        <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                CornerRadius="{Binding ActualHeight, RelativeSource={RelativeSource Self}, Converter={StaticResource HalfHeight}}">
+                            <Grid>
+                                <!-- the 1 px highlight along the top, just inside the outline -->
+                                <Border x:Name="Highlight" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource GlassHighlight}" IsHitTestVisible="False"
+                                        CornerRadius="{Binding ActualHeight, RelativeSource={RelativeSource Self}, Converter={StaticResource HalfHeight}}" />
+                                <ContentPresenter x:Name="Content" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
                         </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Root" Property="RenderTransform">
-                                <Setter.Value>
-                                    <TranslateTransform Y="1" />
-                                </Setter.Value>
-                            </Setter>
-                            <Setter TargetName="Shadow" Property="Opacity" Value="0.25" />
+                            <Setter TargetName="Highlight" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Shadow" Property="Opacity" Value="0.4" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Root" Property="Opacity" Value="0.45" />
+                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource GlassDisabled}" />
+                            <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource GlassBorder}" />
+                            <Setter TargetName="Highlight" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Shadow" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Content" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
         <Style.Triggers>
-            <!-- Hover lives on the style (not the template) so styles based on this one, and local colors, can override it -->
+            <!-- Hover and pressed live on the style (not the template) so styles based on this one, and local colors, can override them -->
             <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="{DynamicResource RaisedButtonHover}" />
+                <Setter Property="Background" Value="{DynamicResource GlassButtonHover}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{DynamicResource GlassButtonPressed}" />
             </Trigger>
         </Style.Triggers>
     </Style>
 
+    <!-- The main button of a dialog or page (Sync, OK, Done): pill-shaped accent glass -->
     <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource RaisedButton}">
         <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
         <Setter Property="Background" Value="{DynamicResource AccentButtonBackground}" />
-        <Setter Property="BorderBrush" Value="#FF1A4C9E" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Style.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
                 <Setter Property="Background" Value="{DynamicResource AccentButtonHover}" />
             </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{DynamicResource AccentButtonPressed}" />
+            </Trigger>
+            <!-- turned off: grey glass with the usual faded text, not white on grey -->
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            </Trigger>
         </Style.Triggers>
     </Style>
 
-    <!-- Small square-ish tool button that turns blue when its Tag is True (Repeat, view switches) -->
+    <!-- Small grey glass tool button (Repeat, view switches). Tag = True means "on": pushed in (the darker-at-the-top
+         GlassButtonOn, lighter GlassButtonOnHover while hovered, no highlight) with the icon/text in the accent colour. -->
     <Style x:Key="ToolButton" TargetType="Button">
         <Setter Property="Height" Value="32" />
         <Setter Property="MinWidth" Value="34" />
@@ -213,55 +233,66 @@
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        <Setter Property="Background" Value="{DynamicResource RaisedButtonBackground}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}" />
+        <Setter Property="Background" Value="{DynamicResource GlassButtonBackground}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassBorder}" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisualRound}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid x:Name="Root">
-                        <Border x:Name="Shadow" CornerRadius="7" Background="#22000000" Margin="0,1.5,0,-1.5">
+                        <Border x:Name="Shadow" CornerRadius="7" Background="#1E000000" Margin="0,1,0,-1">
                             <Border.Effect>
                                 <BlurEffect Radius="3" />
                             </Border.Effect>
                         </Border>
                         <Border x:Name="Face" CornerRadius="7" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
-                            <Border CornerRadius="6" BorderThickness="0,1,0,0" BorderBrush="#4DFFFFFF">
-                                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
+                            <Grid>
+                                <Border x:Name="Highlight" CornerRadius="6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource GlassHighlight}" IsHitTestVisible="False" />
+                                <ContentPresenter x:Name="Content" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
                         </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{StaticResource True}">
-                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource AccentButtonBackground}" />
-                            <Setter TargetName="Face" Property="BorderBrush" Value="#FF1A4C9E" />
-                            <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
+                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource GlassButtonOn}" />
+                            <Setter TargetName="Highlight" Property="Visibility" Value="Hidden" />
+                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
                         </DataTrigger>
+                        <!-- on and hovered: a slightly lighter "on" gradient -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{StaticResource True}" />
+                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource GlassButtonOnHover}" />
+                        </MultiDataTrigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Root" Property="RenderTransform">
-                                <Setter.Value>
-                                    <TranslateTransform Y="1" />
-                                </Setter.Value>
-                            </Setter>
-                            <Setter TargetName="Shadow" Property="Opacity" Value="0.25" />
+                            <Setter TargetName="Highlight" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Shadow" Property="Opacity" Value="0.4" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Root" Property="Opacity" Value="0.45" />
+                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource GlassDisabled}" />
+                            <Setter TargetName="Highlight" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Shadow" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Content" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
         <Style.Triggers>
-            <!-- Hover lives on the style (not the template) so styles based on this one, and local colors, can override it -->
+            <!-- Hover and pressed live on the style (not the template) so styles based on this one, and local colors, can override them -->
             <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="{DynamicResource RaisedButtonHover}" />
+                <Setter Property="Background" Value="{DynamicResource GlassButtonHover}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{DynamicResource GlassButtonPressed}" />
             </Trigger>
         </Style.Triggers>
     </Style>
 
-    <!-- Same look for on/off toggles (Shuffle, Up Next) -->
+    <!-- Same look for on/off toggles (Shuffle, Cover Flow / Browser, Up Next): checked = pushed in, accent icon/text -->
     <Style x:Key="ToolToggle" TargetType="ToggleButton">
         <Setter Property="Height" Value="32" />
         <Setter Property="MinWidth" Value="34" />
@@ -269,46 +300,62 @@
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        <Setter Property="Background" Value="{DynamicResource RaisedButtonBackground}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}" />
+        <Setter Property="Background" Value="{DynamicResource GlassButtonBackground}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassBorder}" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisualRound}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
                     <Grid x:Name="Root">
-                        <Border x:Name="Shadow" CornerRadius="7" Background="#22000000" Margin="0,1.5,0,-1.5">
+                        <Border x:Name="Shadow" CornerRadius="7" Background="#1E000000" Margin="0,1,0,-1">
                             <Border.Effect>
                                 <BlurEffect Radius="3" />
                             </Border.Effect>
                         </Border>
                         <Border x:Name="Face" CornerRadius="7" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
-                            <Border CornerRadius="6" BorderThickness="0,1,0,0" BorderBrush="#4DFFFFFF">
-                                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
+                            <Grid>
+                                <Border x:Name="Highlight" CornerRadius="6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource GlassHighlight}" IsHitTestVisible="False" />
+                                <ContentPresenter x:Name="Content" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
                         </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource RaisedButtonHover}" />
-                        </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource AccentButtonBackground}" />
-                            <Setter TargetName="Face" Property="BorderBrush" Value="#FF1A4C9E" />
-                            <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
+                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource GlassButtonOn}" />
+                            <Setter TargetName="Highlight" Property="Visibility" Value="Hidden" />
+                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
+                        <!-- on and hovered: a slightly lighter "on" gradient -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsChecked" Value="True" />
+                                <Condition Property="IsMouseOver" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource GlassButtonOnHover}" />
+                        </MultiTrigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Root" Property="RenderTransform">
-                                <Setter.Value>
-                                    <TranslateTransform Y="1" />
-                                </Setter.Value>
-                            </Setter>
-                            <Setter TargetName="Shadow" Property="Opacity" Value="0.25" />
+                            <Setter TargetName="Highlight" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Shadow" Property="Opacity" Value="0.4" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource GlassDisabled}" />
+                            <Setter TargetName="Highlight" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Shadow" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Content" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource GlassButtonHover}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{DynamicResource GlassButtonPressed}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- Smaller versions for the top bar's secondary buttons (shuffle, repeat, view switches, Up Next), so the
@@ -464,14 +511,36 @@
         </Setter>
     </Style>
 
+    <!-- A small round grey glass bead (the filled part of the track is the slider's Foreground: AccentBrush by default) -->
     <Style x:Key="SliderThumb" TargetType="Thumb">
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
                     <Grid Width="14" Height="14">
                         <Ellipse Fill="#33000000" Margin="0,1,0,-1" />
-                        <Ellipse Fill="{DynamicResource RaisedButtonBackground}" Stroke="{DynamicResource BorderStrong}" StrokeThickness="1" />
+                        <Ellipse x:Name="Face" Fill="{DynamicResource GlassButtonBackground}" Stroke="{DynamicResource GlassBorder}" StrokeThickness="1" />
+                        <Ellipse x:Name="Highlight" Margin="1" StrokeThickness="1" Stroke="{DynamicResource GlassHighlight}" IsHitTestVisible="False">
+                            <Ellipse.OpacityMask>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Offset="0" Color="#FF000000" />
+                                    <GradientStop Offset="0.5" Color="#00000000" />
+                                </LinearGradientBrush>
+                            </Ellipse.OpacityMask>
+                        </Ellipse>
                     </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Face" Property="Fill" Value="{DynamicResource GlassButtonHover}" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Face" Property="Fill" Value="{DynamicResource GlassButtonPressed}" />
+                            <Setter TargetName="Highlight" Property="Visibility" Value="Hidden" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Face" Property="Fill" Value="{DynamicResource GlassDisabled}" />
+                            <Setter TargetName="Highlight" Property="Visibility" Value="Hidden" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

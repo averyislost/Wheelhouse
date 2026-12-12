@@ -36,6 +36,41 @@ public sealed class EqualsParameterConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+/// <summary>"#RRGGBB" → a frozen SolidColorBrush (the colour dots in View ▸ Accent Colour); anything else → transparent.</summary>
+public sealed class HexToBrushConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is not string hex) return System.Windows.Media.Brushes.Transparent;
+        try
+        {
+            var (r, g, b) = Wheelhouse.Presentation.Services.AccentPalette.Parse(hex);
+            var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+        catch (FormatException)
+        {
+            return System.Windows.Media.Brushes.Transparent;
+        }
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>A size (ActualHeight or ActualWidth) → a CornerRadius of half of it, so a button is a pill or circle at
+/// any height. Use with a Binding to the element's own ActualHeight.</summary>
+public sealed class HalfHeightConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var half = value is double d && double.IsFinite(d) && d > 0 ? d / 2 : 0;
+        return targetType == typeof(double) ? half : new CornerRadius(half);
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>Star rating (int or int?) + star number in the parameter → "★" or "☆".</summary>
 public sealed class StarGlyphConverter : IValueConverter
 {

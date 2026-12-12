@@ -86,7 +86,8 @@ public partial class App : Application
             artworkFolder = Path.Combine(_debugFolder!, "ArtworkCache");
         }
 #endif
-        ApplyTheme(settings.Theme);
+        CurrentAccent = AccentPalette.Normalize(settings.Accent);
+        ApplyTheme(settings.Theme);   // also paints the accent
         ArtworkCache.Initialize(artworkFolder);
 
         try
@@ -112,6 +113,7 @@ public partial class App : Application
         var ui = new WpfUiServices(Dispatcher);
         _viewModel = new MainViewModel(_library, scanner, editor, _player, ui, settings, settingsStore);
         _viewModel.ThemeChanged += (_, theme) => ApplyTheme(theme);
+        _viewModel.AccentChanged += (_, accent) => ApplyAccent(accent);
 
         // iPods: the sidebar's DEVICES list and the sync page. Nothing here touches an iPod until one is plugged in,
         // and the app starts the same without one.
@@ -227,6 +229,58 @@ public partial class App : Application
         var uri = new Uri($"pack://application:,,,/Wheelhouse;component/Themes/{theme}.xaml", UriKind.Absolute);
         dictionaries[0] = new ResourceDictionary { Source = uri };
         foreach (Window w in Current.Windows) NativeMethods.SetDarkTitleBar(w, IsDark);
+        ApplyAccent(CurrentAccent);   // the accent's Light or Dark shades for the new theme
+    }
+
+    /// <summary>The accent in use (View ▸ Accent Colour); Blue until <see cref="ApplyAccent"/> is called.</summary>
+    public static string CurrentAccent { get; private set; } = AccentPalette.Default;
+
+    /// <summary>
+    /// Paints the app in an accent (<see cref="AccentPalette"/>; unknown or missing = Blue) for the current theme. The
+    /// brushes go into the app's own resources, which outrank the theme dictionary's keys of the same name; every
+    /// control uses them through DynamicResource, so the change shows at once. Fixed whatever the accent: warning and
+    /// error red, the taskbar's red, the iPod capacity bar's colours, the grey SelectionInactive, RowHover, the EDITED
+    /// badge, the dividers' hover line and the grey glass (a toggle that is on included).
+    /// </summary>
+    public static void ApplyAccent(string? name)
+    {
+        CurrentAccent = AccentPalette.Normalize(name);
+        var c = AccentPalette.Get(CurrentAccent, IsDark);
+        var res = Current.Resources;
+        res["AccentBrush"] = Solid(c.AccentInk);
+        res["AccentText"] = Solid(c.AccentText);
+        res["AccentBorderBrush"] = Solid(c.AccentBorder);
+        var rest = AccentPalette.RestGradient(c);
+        res["AccentButtonBackground"] = Vertical(rest.Top, rest.Bottom);
+        var hover = AccentPalette.HoverGradient(c);
+        res["AccentButtonHover"] = Vertical(hover.Top, hover.Bottom);
+        var pressed = AccentPalette.PressedGradient(c);
+        res["AccentButtonPressed"] = Vertical(pressed.Top, pressed.Bottom);
+        res["SelectionActive"] = Solid(c.SelectionActive);
+        res["SelectionActiveMuted"] = Solid(c.SelectionActiveMuted);
+        res["SelectionActiveStarDot"] = Solid(c.SelectionActiveStarDot);
+        res["SelectionBackground"] = Solid(c.SelectionSoft);
+        res["NowPlayingBrush"] = Solid(c.NowPlaying);
+    }
+
+    private static System.Windows.Media.Color ToColor(string hex)
+    {
+        var (r, g, b) = AccentPalette.Parse(hex);
+        return System.Windows.Media.Color.FromRgb(r, g, b);
+    }
+
+    private static System.Windows.Media.SolidColorBrush Solid(string hex)
+    {
+        var brush = new System.Windows.Media.SolidColorBrush(ToColor(hex));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static System.Windows.Media.LinearGradientBrush Vertical(string top, string bottom)
+    {
+        var brush = new System.Windows.Media.LinearGradientBrush(ToColor(top), ToColor(bottom), new Point(0, 0), new Point(0, 1));
+        brush.Freeze();
+        return brush;
     }
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

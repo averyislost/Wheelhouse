@@ -26,6 +26,9 @@ public enum RepeatMode
 public sealed class AppSettings
 {
     public AppTheme Theme { get; set; } = AppTheme.Light;
+    /// <summary>The accent colour's name (see <see cref="AccentPalette"/>). Null, or a name not in the list, = Blue;
+    /// older settings files don't have it.</summary>
+    public string? Accent { get; set; }
     public double Volume { get; set; } = 1.0;
     public LibraryViewMode ViewMode { get; set; } = LibraryViewMode.CoverFlow;
     public bool ShowUpNext { get; set; } = true;

@@ -17,6 +17,7 @@
         <conv:SourceForListConverter x:Key="SourceForList" />
         <conv:NotEmptyToVisibilityConverter x:Key="NotEmptyToVis" />
         <conv:EqualsParameterConverter x:Key="EqualsParameter" />
+        <conv:HexToBrushConverter x:Key="HexToBrush" />
     </Window.Resources>
 
     <Grid>
@@ -75,6 +76,26 @@
                 <MenuItem Header="Show Current _Song" Command="{Binding FocusNowPlayingCommand}" InputGestureText="Ctrl+L" IsEnabled="{Binding HasNowPlaying}" />
                 <Separator />
                 <MenuItem Header="_Dark Mode" Command="{Binding ToggleThemeCommand}" IsChecked="{Binding IsDarkTheme, Mode=OneWay}" />
+                <!-- Accent Colour ▸ Blue, Graphite, Green…: a colour dot each, the current one ticked (AccentMenuItem).
+                     Alt+V, A (not C: Cover Flow already has it). -->
+                <MenuItem Header="_Accent Colour" ItemsSource="{Binding AccentItems}">
+                    <MenuItem.ItemContainerStyle>
+                        <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                            <Setter Property="Command" Value="{Binding ChooseCommand}" />
+                            <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
+                        </Style>
+                    </MenuItem.ItemContainerStyle>
+                    <MenuItem.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,8,0"
+                                         Fill="{Binding SwatchHex, Converter={StaticResource HexToBrush}}" />
+                                <!-- "Gr_een": Alt access key underlined, as in the other menus -->
+                                <AccessText Text="{Binding Label}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </MenuItem.ItemTemplate>
+                </MenuItem>
             </MenuItem>
             <MenuItem Header="_Controls">
                 <MenuItem Header="{Binding PlayPauseLabel}" Command="{Binding PlayPauseCommand}" InputGestureText="Space" IsEnabled="{Binding CanPlayPause}" />
@@ -134,9 +155,9 @@
                     </Button>
                     <Button Style="{StaticResource AccentRoundButton}" Command="{Binding PlayPauseCommand}" ToolTip="{Binding PlayPauseLabel}" Margin="7,0">
                         <Grid>
-                            <Path Data="{StaticResource IconPlay}" Fill="{DynamicResource AccentText}" Width="16" Height="16" Stretch="Uniform" Margin="2,0,0,0"
+                            <Path Data="{StaticResource IconPlay}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="16" Height="16" Stretch="Uniform" Margin="2,0,0,0"
                                   Visibility="{Binding IsPlaying, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
-                            <Path Data="{StaticResource IconPause}" Fill="{DynamicResource AccentText}" Width="15" Height="15" Stretch="Uniform"
+                            <Path Data="{StaticResource IconPause}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="15" Height="15" Stretch="Uniform"
                                   Visibility="{Binding IsPlaying, Converter={StaticResource BoolToVis}}" />
                         </Grid>
                     </Button>
@@ -395,6 +416,12 @@
                         </StackPanel>
                         <!-- At most 520 wide, centred; narrower with the song area so ‹ › always show. -->
                         <Grid Grid.Row="2" MaxWidth="520" Margin="16,0,16,12">
+                            <Grid.Resources>
+                                <!-- Cover Flow is dark in both themes: the ‹ › buttons keep their own dark colours, so their
+                                     glass highlight and turned-off face are the dark-theme ones, not Light's white and pale grey. -->
+                                <SolidColorBrush x:Key="GlassHighlight" Color="#24FFFFFF" />
+                                <SolidColorBrush x:Key="GlassDisabled" Color="#FF2C3035" />
+                            </Grid.Resources>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -402,7 +429,7 @@
                             </Grid.ColumnDefinitions>
                             <Button Content="‹" Command="{Binding CoverFlowStepCommand}" CommandParameter="-1" Width="28" Height="22" Padding="0" FontSize="14"
                                     Foreground="#FFC9D1DB" Background="#FF1F242A" BorderBrush="#FF3A414B" Style="{StaticResource ToolButton}" ToolTip="Previous album" />
-                            <Slider Grid.Column="1" Style="{StaticResource SlimSlider}" Margin="10,0" Foreground="#FF9FB4D6" Background="#FF2A3038"
+                            <Slider Grid.Column="1" Style="{StaticResource SlimSlider}" Margin="10,0" Foreground="#FFB4BCC6" Background="#FF2A3038"
                                     Minimum="0" Maximum="{Binding MaxCoverFlowIndex}" Value="{Binding CoverFlowIndex}" SmallChange="1" LargeChange="5"
                                     IsSnapToTickEnabled="True" TickFrequency="1" />
                             <Button Grid.Column="2" Content="›" Command="{Binding CoverFlowStepCommand}" CommandParameter="1" Width="28" Height="22" Padding="0" FontSize="14"
