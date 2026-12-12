@@ -47,6 +47,23 @@
             </StackPanel>
         </Border>
 
+        <!-- Volume levelling -->
+        <TextBlock Text="VOLUME" Style="{StaticResource SectionHeader}" Margin="2,0,0,6" />
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="160" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Volume levelling" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding LevellingChoices}" SelectedItem="{Binding SelectedLevelling}" DisplayMemberPath="Name" />
+                </Grid>
+                <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0"
+                           Text="Plays songs at about the same loudness, using the volume information saved in your music files. “By album” keeps the quiet and loud songs of an album as they are. Songs are never turned up so far that they distort. A change applies from the next song." />
+            </StackPanel>
+        </Border>
+
         <!-- Transport -->
         <TextBlock Text="PAUSE, SEEK AND STOP" Style="{StaticResource SectionHeader}" Margin="2,0,0,6" />
         <Border Style="{StaticResource Card}">

@@ -138,8 +138,12 @@ public sealed partial class MainViewModel
         device.OnPageChanged = (_, e) =>
         {
             if (e.PropertyName == nameof(IpodPageViewModel.Name)) device.Item.Name = page.Name;
+            else if (e.PropertyName is nameof(IpodPageViewModel.ProgressValue) or nameof(IpodPageViewModel.ProgressIsIndeterminate)) UpdateTaskbar();
             else if (e.PropertyName == nameof(IpodPageViewModel.IsSyncing))
             {
+                // A sync that ends with a failure shows red on the taskbar button for a short time.
+                if (!page.IsSyncing && page.LastSyncFailed) _syncFailedAtUtc = UtcNow();
+                UpdateTaskbar();
                 OnPropertyChanged(nameof(IsSyncingAnyIpod));
                 // A label change seen during the sync is dealt with now (an unplugged page goes through Finished instead).
                 if (!page.IsSyncing && !page.IsUnplugged) _ui.Post(SyncDevices);

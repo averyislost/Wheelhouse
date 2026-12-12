@@ -1251,8 +1251,24 @@
                                     <Trigger Property="IsMouseOver" Value="True">
                                         <Setter TargetName="Bg" Property="Background" Value="{DynamicResource RowHover}" />
                                     </Trigger>
+                                    <!-- Selected: pale grey, or strong blue with white text while this list has the focus -->
                                     <Trigger Property="IsSelected" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SelectionBackground}" />
+                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SelectionInactive}" />
+                                    </Trigger>
+                                    <MultiTrigger>
+                                        <MultiTrigger.Conditions>
+                                            <Condition Property="IsSelected" Value="True" />
+                                            <Condition Property="Selector.IsSelectionActive" Value="True" />
+                                        </MultiTrigger.Conditions>
+                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SelectionActive}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SelectionActiveText}" />
+                                        <Setter Property="c:SelectionState.IsHighlighted" Value="True" />
+                                    </MultiTrigger>
+                                    <!-- Songs dragged over this playlist would be added to it (MainWindow sets DropTarget.IsActive). -->
+                                    <Trigger Property="c:DropTarget.IsActive" Value="True">
+                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SelectionActive}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SelectionActiveText}" />
+                                        <Setter Property="c:SelectionState.IsHighlighted" Value="True" />
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
@@ -1263,6 +1279,36 @@
         </Setter>
     </Style>
 
+    <!-- Sidebar and Up Next icons: their own colour (Tag), white on a blue selected row. -->
+    <Style x:Key="ListStrokeIcon" TargetType="Path">
+        <Setter Property="Stroke" Value="{Binding Tag, RelativeSource={RelativeSource Self}}" />
+        <Style.Triggers>
+            <Trigger Property="c:SelectionState.IsHighlighted" Value="True">
+                <Setter Property="Stroke" Value="{DynamicResource SelectionActiveText}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="ListFillIcon" TargetType="Path">
+        <Setter Property="Fill" Value="{Binding Tag, RelativeSource={RelativeSource Self}}" />
+        <Style.Triggers>
+            <Trigger Property="c:SelectionState.IsHighlighted" Value="True">
+                <Setter Property="Fill" Value="{DynamicResource SelectionActiveText}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+    <!-- Secondary text in list rows (artist, time…): muted, light on a blue selected row. -->
+    <Style x:Key="ListMutedText" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
+        <Style.Triggers>
+            <Trigger Property="c:SelectionState.IsHighlighted" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource SelectionActiveMuted}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="ListSubtleText" TargetType="TextBlock" BasedOn="{StaticResource ListMutedText}">
+        <Setter Property="Foreground" Value="{DynamicResource TextSubtle}" />
+    </Style>
+
     <!-- Column browser lists -->
     <Style x:Key="BrowserList" TargetType="ListBox">
         <Setter Property="Background" Value="{DynamicResource ContentBackground}" />
@@ -1271,6 +1317,8 @@
         <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
         <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <!-- Typing jumps through MainWindow's "type to jump" (sort keys), not WPF's own text search -->
+        <Setter Property="IsTextSearchEnabled" Value="False" />
         <Setter Property="ItemContainerStyle">
             <Setter.Value>
                 <Style TargetType="ListBoxItem">
@@ -1285,9 +1333,18 @@
                                         <Setter TargetName="Bg" Property="Background" Value="{DynamicResource RowHover}" />
                                     </Trigger>
                                     <Trigger Property="IsSelected" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SelectionBackground}" />
+                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SelectionInactive}" />
                                         <Setter Property="FontWeight" Value="SemiBold" />
                                     </Trigger>
+                                    <MultiTrigger>
+                                        <MultiTrigger.Conditions>
+                                            <Condition Property="IsSelected" Value="True" />
+                                            <Condition Property="Selector.IsSelectionActive" Value="True" />
+                                        </MultiTrigger.Conditions>
+                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SelectionActive}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SelectionActiveText}" />
+                                        <Setter Property="c:SelectionState.IsHighlighted" Value="True" />
+                                    </MultiTrigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
                         </Setter.Value>
@@ -1353,11 +1410,15 @@
                         </Setter.Value>
                     </Setter>
                     <Style.Triggers>
-                        <!-- Override the system's white-on-blue selection text so it stays readable -->
+                        <!-- The row draws the selection; the cell stays clear. Text is the theme's own colour, white on a
+                             blue (focused) selection. -->
                         <Trigger Property="IsSelected" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                             <Setter Property="Background" Value="Transparent" />
                             <Setter Property="BorderBrush" Value="Transparent" />
+                        </Trigger>
+                        <Trigger Property="c:SelectionState.IsHighlighted" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource SelectionActiveText}" />
                         </Trigger>
                     </Style.Triggers>
                 </Style>
@@ -1370,10 +1431,20 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter Property="Background" Value="{DynamicResource RowHover}" />
                         </Trigger>
+                        <!-- Selected: pale grey, or strong blue with white text while the song list has the focus -->
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter Property="Background" Value="{DynamicResource SelectionBackground}" />
+                            <Setter Property="Background" Value="{DynamicResource SelectionInactive}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsSelected" Value="True" />
+                                <Condition Property="Selector.IsSelectionActive" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter Property="Background" Value="{DynamicResource SelectionActive}" />
+                            <Setter Property="Foreground" Value="{DynamicResource SelectionActiveText}" />
+                            <Setter Property="c:SelectionState.IsHighlighted" Value="True" />
+                        </MultiTrigger>
                         <DataTrigger Binding="{Binding IsNowPlaying}" Value="True">
                             <Setter Property="FontWeight" Value="SemiBold" />
                         </DataTrigger>
@@ -1390,6 +1461,11 @@
 
     <Style x:Key="CellMuted" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
         <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
+        <Style.Triggers>
+            <Trigger Property="c:SelectionState.IsHighlighted" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource SelectionActiveMuted}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="CellNumber" TargetType="TextBlock" BasedOn="{StaticResource CellMuted}">

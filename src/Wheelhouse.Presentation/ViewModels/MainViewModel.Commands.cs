@@ -264,9 +264,7 @@ public sealed partial class MainViewModel
     {
         var ids = SelectedTrackList().Select(t => t.Id).ToList();
         if (ids.Count == 0 && _nowPlaying is not null) ids.Add(_nowPlaying.Id);
-        if (ids.Count == 0) return;
-        await SaveEditAsync(ids, new TagEdit { Stars = Math.Clamp(stars, 0, 5) });
-        OnPropertyChanged(nameof(SelectionStars));
+        await RateAsync(ids, stars);   // the same edit as clicking the stars in a row
     }
 
     private async Task UndoAsync()
@@ -329,6 +327,7 @@ public sealed partial class MainViewModel
         internal set   // internal: the self-test sets it to check that removing waits for a scan
         {
             if (!Set(ref _isScanning, value)) return;
+            ScanProgressed(0, 0);
             RescanCommand.RaiseCanExecuteChanged();
             RemoveFromLibraryCommand.RaiseCanExecuteChanged();
         }
@@ -349,8 +348,12 @@ public sealed partial class MainViewModel
     {
         if (folders.Count == 0 || _isScanning) return;
         IsScanning = true;
-        var progress = new Progress<ScanProgress>(p => Activity = !_isScanning || p.Finished ? _activity :
-            p.FilesProcessed == 0 ? $"{verb}… found {p.FilesFound:N0} files" : $"{verb}… {p.FilesProcessed:N0} of {p.FilesFound:N0} files");
+        var progress = new Progress<ScanProgress>(p =>
+        {
+            Activity = !_isScanning || p.Finished ? _activity :
+                p.FilesProcessed == 0 ? $"{verb}… found {p.FilesFound:N0} files" : $"{verb}… {p.FilesProcessed:N0} of {p.FilesFound:N0} files";
+            if (_isScanning) ScanProgressed(p.FilesFound, p.FilesProcessed);   // the taskbar button's bar
+        });
         try
         {
             var result = await _scanner.ScanFoldersAsync(folders, progress);

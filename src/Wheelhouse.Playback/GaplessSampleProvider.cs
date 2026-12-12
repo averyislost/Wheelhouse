@@ -19,28 +19,56 @@ internal sealed class TrackSource : IDisposable
     /// <summary>Directly follows the previous track on the same album: joined seamlessly, no fades or gap.</summary>
     public bool Continuous { get; init; }
 
+    /// <summary>Volume-levelling multiplier for the whole song (1 = as it is). Fixed for the song, so it never jumps
+    /// mid-song.</summary>
+    public float Gain { get; init; } = 1f;
+
+    /// <summary>Gain the song starts at when it directly follows a song with a different gain; it moves to
+    /// <see cref="Gain"/> over <see cref="RampFrames"/>, so a seamless join has no level step.</summary>
+    public float RampFromGain { get; private set; } = 1f;
+
+    /// <summary>Length of the starting gain ramp in frames (0 = none).</summary>
+    public long RampFrames { get; private set; }
+
+    /// <summary>Starts the song at <paramref name="fromGain"/> and moves to its own gain over
+    /// <paramref name="frames"/> frames.</summary>
+    public void RampFrom(float fromGain, long frames)
+    {
+        RampFromGain = float.IsFinite(fromGain) && fromGain >= 0 ? fromGain : Gain;
+        RampFrames = RampFromGain == Gain ? 0 : Math.Max(0, frames);
+    }
+
     /// <summary>Frames (at the output rate) handed out so far; drives the fade envelope.</summary>
     public long FramesPlayed { get; set; }
     public long TotalFrames { get; }
     public long FadeInFrames { get; set; }
     public long FadeOutFrames { get; set; }
 
-    /// <summary>Reads samples and applies the fade-in / fade-out envelope.</summary>
+    /// <summary>Reads samples and applies the song's gain and the fade-in / fade-out envelope.</summary>
     public int ReadEnveloped(float[] buffer, int offset, int count, bool allowFadeOut)
     {
         var n = Samples.Read(buffer, offset, count);
         var frames = n / 2;
         var fadeOut = allowFadeOut ? FadeOutFrames : 0;
         var start = FramesPlayed;
-        if ((FadeInFrames > 0 && start < FadeInFrames) || (fadeOut > 0 && TotalFrames - (start + frames) < fadeOut))
+        var gain = Gain;
+        var ramp = RampFrames;
+        if ((ramp > 0 && start < ramp) || (FadeInFrames > 0 && start < FadeInFrames)
+            || (fadeOut > 0 && TotalFrames - (start + frames) < fadeOut))
         {
             for (var f = 0; f < frames; f++)
             {
-                var g = FadeCurve.Envelope(start + f, TotalFrames, FadeInFrames, fadeOut);
-                if (g >= 1f) continue;
+                var at = start + f;
+                var level = at < ramp ? RampFromGain + (gain - RampFromGain) * ((float)at / ramp) : gain;
+                var g = FadeCurve.Envelope(at, TotalFrames, FadeInFrames, fadeOut) * level;
+                if (g == 1f) continue;
                 buffer[offset + f * 2] *= g;
                 buffer[offset + f * 2 + 1] *= g;
             }
+        }
+        else if (gain != 1f)
+        {
+            for (var i = 0; i < frames * 2; i++) buffer[offset + i] *= gain;
         }
         FramesPlayed += frames;
         return n;
@@ -51,16 +79,17 @@ internal sealed class TrackSource : IDisposable
     public WaveStream Reader { get; }
     public ISampleProvider Samples { get; private set; }
 
-    public static TrackSource Open(string path, long trackId, int outputSampleRate, Func<string, WaveStream> openReader, bool continuous = false) =>
-        FromReader(openReader(path), path, trackId, outputSampleRate, continuous);
+    public static TrackSource Open(string path, long trackId, int outputSampleRate, Func<string, WaveStream> openReader, bool continuous = false, float gain = 1f) =>
+        FromReader(openReader(path), path, trackId, outputSampleRate, continuous, gain);
 
     /// <summary>Wraps an already-open reader. Pass 0 as the rate to keep the file's own sample rate.</summary>
-    public static TrackSource FromReader(WaveStream reader, string path, long trackId, int outputSampleRate, bool continuous = false)
+    public static TrackSource FromReader(WaveStream reader, string path, long trackId, int outputSampleRate, bool continuous = false, float gain = 1f)
     {
         if (outputSampleRate <= 0) outputSampleRate = reader.WaveFormat.SampleRate;
+        if (!float.IsFinite(gain) || gain < 0) gain = 1f;
         try
         {
-            return new TrackSource(trackId, path, reader, Convert(reader, outputSampleRate)) { Continuous = continuous };
+            return new TrackSource(trackId, path, reader, Convert(reader, outputSampleRate)) { Continuous = continuous, Gain = gain };
         }
         catch
         {
@@ -211,25 +240,49 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
         DisposeLater(old);
     }
 
+    /// <summary>
+    /// Queues the song to play after the current one (null = none). During the silence gap between two songs the
+    /// waiting song hasn't started yet, so it is the one replaced; null then ends playback after the gap is cut
+    /// short (as "Stop after this song" expects). A crossfade that has begun can't be undone: the new song is
+    /// already the current one.
+    /// </summary>
     public void SetNext(TrackSource? source)
     {
         TrackSource? old;
         lock (_lock)
         {
-            old = _next;
-            _next = source;
+            if (_gapNext is not null)
+            {
+                old = _gapNext;
+                _gapNext = source;
+                if (source is null) _gapLeft = 0;
+            }
+            else
+            {
+                old = _next;
+                _next = source;
+            }
         }
         DisposeLater(old);
     }
 
+    /// <summary>The song that will play next: one waiting out the gap, else the queued one.</summary>
+    private TrackSource? Upcoming => _gapNext ?? _next;
+
     public long NextTrackId
     {
-        get { lock (_lock) return _next?.TrackId ?? 0; }
+        get { lock (_lock) return Upcoming?.TrackId ?? 0; }
     }
 
     public bool NextContinuous
     {
-        get { lock (_lock) return _next?.Continuous ?? false; }
+        get { lock (_lock) return Upcoming?.Continuous ?? false; }
+    }
+
+    /// <summary>The volume-levelling multiplier the queued next track was opened with.</summary>
+    public float NextGain
+    {
+        get { lock (_lock) return Upcoming?.Gain ?? 1f; }
     }
 
     public TimeSpan Position
@@ -263,8 +316,12 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
             _current.Reader.CurrentTime = position;
             _current.ResetChain(WaveFormat.SampleRate);
             _current.FramesPlayed = (long)(position.TotalSeconds * WaveFormat.SampleRate);
+            _current.RampFrom(_current.Gain, 0);   // a join's level glide doesn't apply after a seek
         }
     }
+
+    /// <summary>How long the level glides between two songs with different levelling gains at a direct join.</summary>
+    public const int GainRampMs = 20;
 
     private long Frames(int ms) => ms <= 0 ? 0 : (long)ms * WaveFormat.SampleRate / 1000;
 
@@ -352,6 +409,9 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
                     _gapLeft = gap;
                     continue;
                 }
+                // Joined with no silence: glide from the old song's level to the new one's, so a levelling
+                // change never makes a step (a click) at a seamless album join.
+                upcoming.RampFrom(done.Gain, Frames(GainRampMs));
                 Start(upcoming, done, o, 0);
                 DisposeLater(done);
             }

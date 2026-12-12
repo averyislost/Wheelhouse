@@ -18,6 +18,14 @@ public enum TrackSortColumn
     Format,
     DateAdded,
     LastPlayed,
+    // Columns the column chooser can add (UI polish, Dec 2026). Added at the end: settings.json stores the name.
+    Skips,
+    AlbumArtist,
+    Composer,
+    Disc,
+    BitRate,
+    SampleRate,
+    Size,
 }
 
 /// <summary>Searching, sorting and grouping. Pure functions over a snapshot, safe to run on a background thread.</summary>
@@ -102,6 +110,24 @@ public static class LibraryQuery
         return Compare.Compare(a, b, TextOptions);
     }
 
+    /// <summary>True when <paramref name="value"/> starts with <paramref name="prefix"/>, compared the same way as
+    /// <see cref="CompareText"/> (case, accents and symbols ignored). An empty prefix matches nothing.</summary>
+    public static bool StartsWithText(string? value, string? prefix)
+    {
+        if (string.IsNullOrEmpty(value) || string.IsNullOrWhiteSpace(prefix)) return false;
+        if (Compare.Compare(prefix, "", TextOptions) == 0) return false;   // only symbols: they're ignored, so nothing to match
+        // IsPrefix doesn't skip ignored characters at the very start ("(Live)" vs "live"), though sorting does: skip them
+        // first, so a match is exactly a row that sorts with the typed text.
+        return Compare.IsPrefix(SkipIgnored(value), SkipIgnored(prefix), TextOptions);
+    }
+
+    private static string SkipIgnored(string s)
+    {
+        var i = 0;
+        while (i < s.Length && Compare.Compare(s, i, 1, "", 0, 0, TextOptions) == 0) i++;
+        return i == 0 ? s : s[i..];
+    }
+
     /// <summary>Album order: album artist, then album, then disc, then track number.</summary>
     public static int CompareAlbumOrder(Track a, Track b)
     {
@@ -131,6 +157,13 @@ public static class LibraryQuery
             TrackSortColumn.Format => (a, b) => string.CompareOrdinal(FormatInfo.Describe(a), FormatInfo.Describe(b)),
             TrackSortColumn.DateAdded => (a, b) => a.DateAddedUtc.CompareTo(b.DateAddedUtc),
             TrackSortColumn.LastPlayed => (a, b) => Nullable.Compare(a.LastPlayedUtc, b.LastPlayedUtc),
+            TrackSortColumn.Skips => (a, b) => a.SkipCount.CompareTo(b.SkipCount),
+            TrackSortColumn.AlbumArtist => (a, b) => CompareText(AlbumArtistSortKey(a), AlbumArtistSortKey(b)),
+            TrackSortColumn.Composer => (a, b) => CompareText(a.Composer, b.Composer),
+            TrackSortColumn.Disc => (a, b) => a.DiscNumber.CompareTo(b.DiscNumber),
+            TrackSortColumn.BitRate => (a, b) => a.Bitrate.CompareTo(b.Bitrate),
+            TrackSortColumn.SampleRate => (a, b) => a.SampleRate.CompareTo(b.SampleRate),
+            TrackSortColumn.Size => (a, b) => a.FileSize.CompareTo(b.FileSize),
             _ => (_, _) => 0,
         };
 

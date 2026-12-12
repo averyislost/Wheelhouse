@@ -19,6 +19,17 @@ public static partial class SoundCheck
     public static double? FromTags(string? replayGainTrackGain, string? iTunNorm) =>
         FromReplayGain(replayGainTrackGain) ?? FromITunNorm(iTunNorm);
 
+    /// <summary>A ReplayGain gain text ("-6.5 dB") in dB, or null when it isn't a usable value.</summary>
+    public static double? ParseGainDb(string? raw) => FromReplayGain(raw);
+
+    /// <summary>A ReplayGain peak text ("0.988525", 1.0 = full scale), or null when it isn't a usable value.</summary>
+    public static double? ParsePeak(string? raw)
+    {
+        if (raw is null) return null;
+        if (!double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)) return null;
+        return double.IsFinite(value) && value > 0 && value <= 10 ? value : null;
+    }
+
     private static double? FromReplayGain(string? raw)
     {
         if (raw is null) return null;

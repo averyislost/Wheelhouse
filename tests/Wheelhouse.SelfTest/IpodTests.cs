@@ -141,6 +141,9 @@ public static class IpodTests
         PracticeModeTests.Run(t);
         MenuStateTests.Run(t);
         ToolbarLayoutTests.Run(t);
+        PlaybackPolishTests.Run(t);   // UI polish group A: volume levelling, remembered queue, sleep timer
+        ListPolishTests.Run(t);       // UI polish group B: Now Playing clicks, click-to-rate, type to jump
+        DragColumnsTaskbarTests.Run(t);   // UI polish group C: drag and drop, song list columns, taskbar
         IpodModelTests.Run(t);
         IpodDescriptionTests.Run(t);
         IpodPictureTests.Run(t);

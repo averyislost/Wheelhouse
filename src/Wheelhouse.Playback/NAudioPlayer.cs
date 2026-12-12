@@ -98,7 +98,7 @@ public sealed class NAudioPlayer : IAudioPlayer
         }
     }
 
-    public void Play(string path, long trackId)
+    public void Play(string path, long trackId, float gain = 1f)
     {
         var previous = CurrentTrackId;
         TrackSource source;
@@ -106,7 +106,7 @@ public sealed class NAudioPlayer : IAudioPlayer
         {
             // Open first so a bad file doesn't interrupt what's currently playing.
             // The output runs at this file's own sample rate, so it is never resampled.
-            source = TrackSource.FromReader(_openReader(path), path, trackId, 0);
+            source = TrackSource.FromReader(_openReader(path), path, trackId, 0, gain: gain);
         }
         catch (Exception ex)
         {
@@ -117,7 +117,73 @@ public sealed class NAudioPlayer : IAudioPlayer
         // The old song fades out on its own output while the new one starts.
         RetireOutput();
         _pauseGeneration++;
+        BuildChain(source);
 
+        try
+        {
+            _output = CreateOutput(_volumeStage!);
+            _output.Play();
+            State = PlayerState.Playing;
+            _spectrum!.Silent = false;
+        }
+        catch (Exception ex)
+        {
+            TearDownNow();
+            State = PlayerState.Stopped;
+            RaiseError(trackId, $"Couldn't open the audio device: {ex.Message}", deviceFailed: true);
+            return;
+        }
+
+        Raise(TrackStarted, new TrackStartedEventArgs(trackId, previous, false));
+    }
+
+    public LoadResult Load(string path, long trackId, TimeSpan position, float gain = 1f)
+    {
+        TrackSource source;
+        try
+        {
+            source = TrackSource.FromReader(_openReader(path), path, trackId, 0, gain: gain);
+        }
+        catch
+        {
+            return LoadResult.FileFailed;
+        }
+
+        RetireOutput();
+        _pauseGeneration++;
+        BuildChain(source);
+        try
+        {
+            if (position > TimeSpan.Zero) _gapless!.Seek(position);
+        }
+        catch
+        {
+            // The file opened but can't be positioned: treat it as a bad file.
+            TearDownNow();
+            State = PlayerState.Stopped;
+            return LoadResult.FileFailed;
+        }
+        // Start fully faded down, so Resume fades up from silence.
+        _fader!.FadeTo(0, 0);
+        _spectrum!.Silent = true;
+        try
+        {
+            // The device is opened now but not started; Resume starts it.
+            _output = CreateOutput(_volumeStage!);
+            State = PlayerState.Paused;
+            return LoadResult.Ok;
+        }
+        catch
+        {
+            TearDownNow();
+            State = PlayerState.Stopped;
+            return LoadResult.DeviceFailed;
+        }
+    }
+
+    /// <summary>Builds a fresh chain (gapless → spectrum → transport fades → volume) around the first song.</summary>
+    private void BuildChain(TrackSource source)
+    {
         var rateOut = source.Samples.WaveFormat.SampleRate;
         _gapless = new GaplessSampleProvider(rateOut) { Options = _options };
         _gapless.Transitioned += OnTransitioned;
@@ -127,26 +193,9 @@ public sealed class NAudioPlayer : IAudioPlayer
         _spectrum = new SpectrumAnalyzer(_gapless);
         _fader = new TransportFader(_spectrum);
         _volumeStage = new VolumeSampleProvider(_fader) { Volume = _volume * _volume };
-
-        try
-        {
-            _output = CreateOutput(_volumeStage);
-            _output.Play();
-            State = PlayerState.Playing;
-            _spectrum.Silent = false;
-        }
-        catch (Exception ex)
-        {
-            TearDownNow();
-            State = PlayerState.Stopped;
-            RaiseError(trackId, $"Couldn't open the audio device: {ex.Message}");
-            return;
-        }
-
-        Raise(TrackStarted, new TrackStartedEventArgs(trackId, previous, false));
     }
 
-    public void SetNext(string? path, long trackId, bool continuous = false)
+    public void SetNext(string? path, long trackId, bool continuous = false, float gain = 1f)
     {
         var request = Interlocked.Increment(ref _nextRequest);
         var gapless = _gapless;
@@ -156,15 +205,15 @@ public sealed class NAudioPlayer : IAudioPlayer
             gapless.SetNext(null);
             return;
         }
-        // Already loaded with the same album setting: nothing to do. (If only "continuous" changed, reopen it.)
-        if (gapless.NextTrackId == trackId && gapless.NextContinuous == continuous) return;
+        // Already loaded with the same album setting and gain: nothing to do. (If only those changed, reopen it.)
+        if (gapless.NextTrackId == trackId && gapless.NextContinuous == continuous && gapless.NextGain == gain) return;
 
         // Open in the background; drop the result if another request came in meanwhile.
         Task.Run(() =>
         {
             try
             {
-                var next = TrackSource.Open(path, trackId, gapless.WaveFormat.SampleRate, _openReader, continuous);
+                var next = TrackSource.Open(path, trackId, gapless.WaveFormat.SampleRate, _openReader, continuous, gain);
                 if (request == Volatile.Read(ref _nextRequest) && ReferenceEquals(gapless, _gapless)) gapless.SetNext(next);
                 else next.Dispose();
             }
@@ -176,21 +225,24 @@ public sealed class NAudioPlayer : IAudioPlayer
         });
     }
 
-    public void Pause()
+    public void Pause() => Pause(SmoothMs);
+
+    public void Pause(int fadeMs)
     {
         if (State != PlayerState.Playing || _output is null) return;
+        fadeMs = Math.Max(0, fadeMs);
         State = PlayerState.Paused;
         if (_spectrum is not null) _spectrum.Silent = true;
         var output = _output;
         var generation = ++_pauseGeneration;
-        if (SmoothMs == 0 || _fader is null)
+        if (fadeMs == 0 || _fader is null)
         {
             output.Pause();
             return;
         }
         // Fade down, then pause the device once the faded audio has left the buffer.
-        _fader.FadeTo(0, SmoothMs);
-        After(SmoothMs + OutputLatencyMs, () =>
+        _fader.FadeTo(0, fadeMs);
+        After(fadeMs + OutputLatencyMs, () =>
         {
             if (generation == _pauseGeneration && State == PlayerState.Paused && ReferenceEquals(output, _output))
                 output.Pause();
@@ -291,16 +343,32 @@ public sealed class NAudioPlayer : IAudioPlayer
         }
         catch (Exception ex)
         {
-            TearDownNow();
-            State = PlayerState.Stopped;
-            RaiseError(CurrentTrackId, $"Couldn't open the audio device: {ex.Message}");
+            DropDeadOutput($"Couldn't open the audio device: {ex.Message}");
         }
     }
 
     private void OnOutputStopped(object? sender, StoppedEventArgs e)
     {
-        if (e.Exception is not null && ReferenceEquals(sender, _output))
-            Post(() => RaiseError(CurrentTrackId, $"The audio device stopped: {e.Exception.Message}"));
+        if (e.Exception is null) return;
+        var message = e.Exception.Message;
+        Post(() =>
+        {
+            if (!ReferenceEquals(sender, _output)) return;   // an output already replaced or closed
+            DropDeadOutput($"The audio device stopped: {message}");
+        });
+    }
+
+    /// <summary>
+    /// The output device failed under a loaded song: note the song and where it was, close everything (a dead output
+    /// can't be resumed) and report a device failure with that spot, so the song can be opened again on a fresh output.
+    /// </summary>
+    private void DropDeadOutput(string message)
+    {
+        var id = CurrentTrackId;
+        var position = Position;
+        TearDownNow();
+        State = PlayerState.Stopped;
+        Raise(Error, new PlaybackErrorEventArgs(id, message, deviceFailed: true, position: position));
     }
 
     private void OnTransitioned(TrackSource finished, TrackSource started) =>
@@ -378,7 +446,8 @@ public sealed class NAudioPlayer : IAudioPlayer
     /// <summary>Runs <paramref name="action"/> on the player's thread after a delay.</summary>
     private void After(int ms, Action action) => Task.Delay(ms).ContinueWith(_ => Post(action));
 
-    private void RaiseError(long trackId, string message) => Raise(Error, new PlaybackErrorEventArgs(trackId, message));
+    private void RaiseError(long trackId, string message, bool deviceFailed = false) =>
+        Raise(Error, new PlaybackErrorEventArgs(trackId, message, deviceFailed));
 
     private void Raise<T>(EventHandler<T>? handler, T args) => handler?.Invoke(this, args);
 

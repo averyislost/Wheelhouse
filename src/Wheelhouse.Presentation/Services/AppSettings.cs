@@ -31,6 +31,10 @@ public sealed class AppSettings
     public bool ShowUpNext { get; set; } = true;
     /// <summary>Now Playing shows the visualizer (true) or the song's audio format (false).</summary>
     public bool ShowVisualizer { get; set; } = true;
+    /// <summary>What the clickable time in Now Playing shows (see <see cref="NowPlayingDisplay"/>).</summary>
+    public NowPlayingTimeMode NowPlayingTime { get; set; } = NowPlayingTimeMode.Remaining;
+    /// <summary>What Now Playing's second line shows.</summary>
+    public NowPlayingLineMode NowPlayingLine { get; set; } = NowPlayingLineMode.ArtistAlbum;
     public bool Shuffle { get; set; }
     public RepeatMode Repeat { get; set; } = RepeatMode.Off;
     public TrackSortColumn SortColumn { get; set; } = TrackSortColumn.None;
@@ -48,6 +52,10 @@ public sealed class AppSettings
     public double? CoverFlowHeight { get; set; }
     public double? BrowserHeight { get; set; }
 
+    /// <summary>The song list's columns: order, shown or not, widths (one layout for every list; see
+    /// <see cref="SongColumns"/>). Null = the usual layout; older settings files don't have it.</summary>
+    public List<SongColumnSetting>? SongListColumns { get; set; }
+
     // Playback (see PlaybackSettingsViewModel)
     /// <summary>Output device id; null = the Windows default device.</summary>
     public string? OutputDeviceId { get; set; }
@@ -59,6 +67,9 @@ public sealed class AppSettings
     public int GapMs { get; set; }
     /// <summary>Never fade, gap or overlap between consecutive tracks of the same album.</summary>
     public bool KeepAlbumsGapless { get; set; } = true;
+    /// <summary>Play songs (or albums) at about the same loudness. Off unless the person turns it on; a change applies
+    /// from the next song.</summary>
+    public Wheelhouse.Core.Playback.VolumeLevellingMode VolumeLevelling { get; set; } = Wheelhouse.Core.Playback.VolumeLevellingMode.Off;
 
     public Wheelhouse.Core.Playback.PlaybackOptions ToPlaybackOptions() => new(
         SmoothTransport ? Math.Clamp(SmoothTransportMs, 20, 1000) : 0,
@@ -91,6 +102,11 @@ public sealed class SettingsStore
             {
                 var settings = JsonSerializer.Deserialize(File.ReadAllText(_path), SettingsJsonContext.Default.AppSettings) ?? new AppSettings();
                 PaneLayout.Normalize(settings);   // remembered area sizes back within their limits
+                if (!Enum.IsDefined(settings.VolumeLevelling)) settings.VolumeLevelling = Wheelhouse.Core.Playback.VolumeLevellingMode.Off;
+                if (!Enum.IsDefined(settings.NowPlayingTime)) settings.NowPlayingTime = NowPlayingTimeMode.Remaining;
+                if (!Enum.IsDefined(settings.NowPlayingLine)) settings.NowPlayingLine = NowPlayingLineMode.ArtistAlbum;
+                if (!Enum.IsDefined(settings.SortColumn)) settings.SortColumn = TrackSortColumn.None;
+                if (settings.SongListColumns is not null) settings.SongListColumns = SongColumns.Normalize(settings.SongListColumns);
                 return settings;
             }
         }

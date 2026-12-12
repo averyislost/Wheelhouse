@@ -15,20 +15,28 @@ public static class FileTagExtras
     private const string ITunes = "com.apple.iTunes";
     private static readonly byte[] PopmByStars = { 0, 1, 64, 128, 196, 255 };
 
-    public static string? ReadReplayGainText(TagLib.File file)
+    public const string TrackGainField = "replaygain_track_gain";
+    public const string AlbumGainField = "replaygain_album_gain";
+    public const string TrackPeakField = "replaygain_track_peak";
+    public const string AlbumPeakField = "replaygain_album_peak";
+
+    /// <summary>The text of a ReplayGain field (the track gain unless another field is named), or null.</summary>
+    public static string? ReadReplayGainText(TagLib.File file, string field = TrackGainField)
     {
+        var lower = field.ToLowerInvariant();
+        var upper = field.ToUpperInvariant();
         if (file.GetTag(TagLib.TagTypes.Id3v2, false) is TagLib.Id3v2.Tag id3)
         {
             foreach (var frame in id3.GetFrames<TagLib.Id3v2.UserTextInformationFrame>())
-                if (string.Equals(frame.Description, "replaygain_track_gain", StringComparison.OrdinalIgnoreCase) && frame.Text.Length > 0)
+                if (string.Equals(frame.Description, lower, StringComparison.OrdinalIgnoreCase) && frame.Text.Length > 0)
                     return frame.Text[0];
         }
         if (file.GetTag(TagLib.TagTypes.Apple, false) is TagLib.Mpeg4.AppleTag apple)
-            return DashText(apple, "replaygain_track_gain");
+            return DashText(apple, lower);
         if (file.GetTag(TagLib.TagTypes.Xiph, false) is TagLib.Ogg.XiphComment xiph)
-            return xiph.GetFirstField("REPLAYGAIN_TRACK_GAIN");
+            return xiph.GetFirstField(upper);
         if (file.GetTag(TagLib.TagTypes.Ape, false) is TagLib.Ape.Tag ape)
-            return ape.GetItem("REPLAYGAIN_TRACK_GAIN")?.ToString();
+            return ape.GetItem(upper)?.ToString();
         return null;
     }
 

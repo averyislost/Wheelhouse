@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Wheelhouse.App.Controls;
 using Wheelhouse.App.Interop;
 using Wheelhouse.Core.Library;
 using Wheelhouse.Presentation.Services;
@@ -32,6 +33,17 @@ public partial class MainWindow : Window
         // handled events too; otherwise IsSeeking never turns on and the next position tick snaps it back.
         SeekSlider.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(OnSeekStart), handledEventsToo: true);
         SeekSlider.AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(OnSeekEnd), handledEventsToo: true);
+        // Click-to-rate: a star click rates that row's song and leaves the selection as it was (see OnSongGridPress).
+        SongGrid.AddHandler(StarRating.StarClickedEvent, new EventHandler<StarClickedEventArgs>(OnStarClicked));
+        SongGrid.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(OnSongGridPress), handledEventsToo: true);
+        SongGrid.AddHandler(MouseLeftButtonDownEvent, new MouseButtonEventHandler(OnSongGridPressDone), handledEventsToo: true);
+        // Dragging songs: after the star handler above, so a press on the stars never starts a drag (see MainWindow.Drag).
+        SongGrid.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(OnSongGridDragPress));
+        SetUpColumns();   // the remembered columns (MainWindow.Columns)
+        SetUpTaskbar();   // thumbnail buttons and progress (MainWindow.Taskbar)
+        // The seek bar's hover time closes with the window going to the back or being minimised.
+        Deactivated += (_, _) => SeekPreviewPopup.IsOpen = false;
+        StateChanged += (_, _) => SeekPreviewPopup.IsOpen = false;
         RestorePlacement();
 #if DEBUG
         // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback|smart|folders opens that dialog at startup, for screenshots and
@@ -134,6 +146,19 @@ public partial class MainWindow : Window
     {
         if (ToolbarGrid.ActualWidth <= 0) return;
         if (double.IsNaN(_baseMinWidth)) _baseMinWidth = MinWidth;
+        // Now Playing stretches into the free space, up to its largest width (the rule's, so XAML can't drift from it).
+        if (NowPlayingDisplay.MaxWidth != ToolbarLayout.NowPlayingMax) NowPlayingDisplay.MaxWidth = ToolbarLayout.NowPlayingMax;
+        if (NowPlayingDisplay.MinWidth != ToolbarLayout.NowPlayingMin) NowPlayingDisplay.MinWidth = ToolbarLayout.NowPlayingMin;
+
+        // The menu bar sits on the toolbar's top-left: the playback buttons go just below it, and the left column is
+        // at least as wide as the menu so Now Playing never slides under it.
+        if (MainMenu.ActualHeight > 0)
+        {
+            var below = Math.Max(0, Math.Ceiling(MainMenu.ActualHeight - ToolbarBorder.Padding.Top));
+            if (Math.Abs(LeftControls.Margin.Top - below) >= 1) LeftControls.Margin = new Thickness(0, below, 0, 0);
+            var wide = Math.Max(0, Math.Ceiling(MainMenu.ActualWidth - ToolbarBorder.Padding.Left));
+            if (Math.Abs(LeftControls.MinWidth - wide) >= 1) LeftControls.MinWidth = wide;
+        }
 
         bool iconOnly = CoverFlowIcon.Visibility == Visibility.Visible;
         if (!iconOnly && CoverFlowName.ActualWidth > 0)
@@ -145,7 +170,8 @@ public partial class MainWindow : Window
         double names = double.IsNaN(_buttonNamesWidth) ? 150 : _buttonNamesWidth;
 
         // Everything in the bar that keeps its size whatever the width.
-        double leftFixed = LeftControls.ActualWidth - VolumeSlider.ActualWidth;
+        // (When the menu is wider than the buttons, the volume slider can't win room back from it.)
+        double leftFixed = Math.Max(LeftControls.ActualWidth - VolumeSlider.ActualWidth, LeftControls.MinWidth - ToolbarLayout.VolumeNarrow);
         double rightFixed = RightControls.ActualWidth - SearchBox.ActualWidth - (iconOnly ? 0 : names);
         double margins = NowPlayingDisplay.Margin.Left + NowPlayingDisplay.Margin.Right;
         double room = ToolbarGrid.ActualWidth - leftFixed - rightFixed - margins;
@@ -274,6 +300,7 @@ public partial class MainWindow : Window
         s.WindowWidth = bounds.Width;
         s.WindowHeight = bounds.Height;
         s.WindowMaximized = WindowState == WindowState.Maximized;
+        SaveColumnLayout();   // order, widths and shown columns
         _tick.Stop();
         _mediaKeys?.Dispose();
         _vm.SaveSettings();   // a Debug practice/theme run saves to its temp folder instead (see App.OnStartup)
@@ -284,6 +311,9 @@ public partial class MainWindow : Window
         if (e.PropertyName is nameof(MainViewModel.SortColumn) or nameof(MainViewModel.SortAscending)) UpdateSortArrows();
         if (e.PropertyName == nameof(MainViewModel.IsDarkTheme)) NativeMethods.SetDarkTitleBar(this, App.IsDark);
         if (e.PropertyName == nameof(MainViewModel.ShowUpNext)) ApplyPaneSizes();   // Up Next takes room from the list only while shown
+        if (e.PropertyName is nameof(MainViewModel.IsPlaying) or nameof(MainViewModel.CanPlayPause) or nameof(MainViewModel.HasNowPlaying))
+            UpdateThumbButtons();
+        if (e.PropertyName == nameof(MainViewModel.Taskbar)) UpdateTaskbarProgress();
     }
 
     // ---------- Keyboard shortcuts ----------
@@ -351,11 +381,50 @@ public partial class MainWindow : Window
 
     // ---------- Song list ----------
 
-    private void OnSongSelectionChanged(object sender, SelectionChangedEventArgs e) =>
+    private void OnSongSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_selectionBeforeStarPress is not null) return;   // a press on the stars: put back in OnSongGridPressDone
         _vm.SelectedRows = SongGrid.SelectedItems.Cast<object>().ToList();
+    }
+
+    // A press on a row's stars must not change the selection. StarRating marks the press handled, but DataGridCell
+    // selects its row on the bubbling MouseLeftButtonDown even when it is handled (a class handler with
+    // handledEventsToo; checked with a test window, Dec 11 2026), and a handled event can't be kept from it. So the
+    // selection is noted as the press starts (the grid sees the tunnelling press first) and put back when the same
+    // press bubbles back up to the grid (after the cell); nothing in between reaches the view model.
+    private List<object>? _selectionBeforeStarPress;
+
+    private void OnSongGridPress(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<StarRating>(e.OriginalSource as DependencyObject) is null) return;
+        _selectionBeforeStarPress = SongGrid.SelectedItems.Cast<object>().ToList();
+    }
+
+    private void OnSongGridPressDone(object sender, MouseButtonEventArgs e)
+    {
+        if (_selectionBeforeStarPress is not { } before) return;
+        try
+        {
+            if (Mouse.Captured is DependencyObject captured && (ReferenceEquals(captured, SongGrid) || FindAncestor<DataGrid>(captured) == SongGrid))
+                Mouse.Capture(null);   // the cell also began a drag-select; end it so moving the mouse selects nothing
+            if (!SongGrid.SelectedItems.Cast<object>().SequenceEqual(before))
+            {
+                SongGrid.SelectedItems.Clear();
+                foreach (var item in before) SongGrid.SelectedItems.Add(item);
+            }
+        }
+        finally { _selectionBeforeStarPress = null; }
+    }
+
+    private void OnStarClicked(object? sender, StarClickedEventArgs e)
+    {
+        e.Handled = true;
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is TrackRowViewModel row) _ = _vm.RateRowAsync(row, e.Stars);
+    }
 
     private void OnSongDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (FindAncestor<StarRating>(e.OriginalSource as DependencyObject) is not null) return;   // rating, not playing
         if (FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject) is { DataContext: TrackRowViewModel row })
         {
             _vm.PlayRowCommand.Execute(row);
@@ -377,6 +446,78 @@ public partial class MainWindow : Window
             else if (_vm.SelectedSource?.Kind == SourceKind.Playlist) _vm.RemoveFromPlaylistCommand.Execute(null);
             e.Handled = true;
         }
+    }
+
+    // ---------- Type to jump (song list and browser columns) ----------
+
+    private readonly TypeAhead _typeAhead = new();
+    private object? _typeAheadList;
+
+    /// <summary>The text typed so far in this list (letters within a second of each other add up), or null when the
+    /// key isn't for us: shortcuts with Ctrl/Alt, and Space, stay as they are (Space is play/pause in the window).</summary>
+    private string? TypedPrefix(object list, TextCompositionEventArgs e)
+    {
+        if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) != 0) return null;
+        if (Keyboard.FocusedElement is TextBox) return null;
+        if (!ReferenceEquals(list, _typeAheadList))
+        {
+            _typeAhead.Reset();
+            _typeAheadList = list;
+        }
+        return _typeAhead.Add(e.Text, DateTime.UtcNow);
+    }
+
+    private async void OnSongGridTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (TypedPrefix(SongGrid, e) is not { } prefix) return;
+        e.Handled = true;
+        ShowTypeJumpNote($"{_vm.TypeJumpColumnName}: {prefix}");
+        if (await _vm.JumpAsync(prefix) is not { } found) return;   // searched off the UI thread; null = a newer search
+        ShowTypeJumpNote(found.Note);
+        if (found.Row is not { } row) return;
+        SongGrid.SelectedItem = row;
+        SongGrid.ScrollIntoView(row);
+        if (SongGrid.Columns.Count > 0) SongGrid.CurrentCell = new DataGridCellInfo(row, SongGrid.Columns[0]);   // arrows carry on from here
+    }
+
+    private DispatcherTimer? _typeJumpTimer;
+
+    /// <summary>Shows the typed text and column over the song list; it fades once the typing window has passed.</summary>
+    private void ShowTypeJumpNote(string text)
+    {
+        TypeJumpText.Text = text;
+        TypeJumpNote.BeginAnimation(OpacityProperty, null);
+        TypeJumpNote.Opacity = 1;
+        TypeJumpNote.Visibility = Visibility.Visible;
+        if (_typeJumpTimer is null)
+        {
+            _typeJumpTimer = new DispatcherTimer { Interval = TypeAhead.Window };
+            _typeJumpTimer.Tick += (_, _) =>
+            {
+                _typeJumpTimer!.Stop();
+                if (!SystemParameters.ClientAreaAnimation)
+                {
+                    TypeJumpNote.Visibility = Visibility.Collapsed;
+                    return;
+                }
+                var fade = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(250));
+                fade.Completed += (_, _) => { if (TypeJumpNote.Opacity == 0) TypeJumpNote.Visibility = Visibility.Collapsed; };
+                TypeJumpNote.BeginAnimation(OpacityProperty, fade);
+            };
+        }
+        _typeJumpTimer.Stop();
+        _typeJumpTimer.Start();
+    }
+
+    private async void OnBrowserTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (sender is not ListBox { ItemsSource: IReadOnlyList<BrowserItem> items } list) return;
+        if (TypedPrefix(list, e) is not { } prefix) return;
+        e.Handled = true;
+        if (await _vm.FindBrowserItemAsync(items, prefix) is not { } item || !ReferenceEquals(list.ItemsSource, items)) return;
+        list.SelectedItem = item;
+        list.ScrollIntoView(item);
+        await Dispatcher.InvokeAsync(() => (list.ItemContainerGenerator.ContainerFromItem(item) as ListBoxItem)?.Focus(), DispatcherPriority.Loaded);
     }
 
     private void OnSongGridSorting(object sender, DataGridSortingEventArgs e)
@@ -410,6 +551,11 @@ public partial class MainWindow : Window
     {
         var menu = SongGrid.ContextMenu!;
         menu.Items.Clear();
+        if (IsOnColumnHeaders(e.OriginalSource))
+        {
+            FillColumnMenu(menu);   // the column chooser
+            return;
+        }
         if (!_vm.HasSelection)
         {
             e.Handled = true;
@@ -566,15 +712,7 @@ public partial class MainWindow : Window
         var item = _dragItem;
         _dragItem = null;
         DragDrop.DoDragDrop(UpNextList, new DataObject(typeof(QueueItemViewModel), item), DragDropEffects.Move);
-    }
-
-    private void OnUpNextDrop(object sender, DragEventArgs e)
-    {
-        if (e.Data.GetData(typeof(QueueItemViewModel)) is not QueueItemViewModel dragged) return;
-        var target = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext as QueueItemViewModel;
-        var to = target?.Index ?? (_vm.UpNext.Count - 1);
-        _vm.MoveUpNext(dragged.Index, to);
-        e.Handled = true;
+        ClearDropMarks();
     }
 
     private void OnUpNextDoubleClick(object sender, MouseButtonEventArgs e)
@@ -607,6 +745,30 @@ public partial class MainWindow : Window
     private void OnSeekStart(object sender, MouseButtonEventArgs e) => _vm.IsSeeking = true;
 
     private void OnSeekEnd(object sender, MouseButtonEventArgs e) => _vm.IsSeeking = false;
+
+    /// <summary>Hovering the seek bar: a small label above the mouse with the time a click would jump to.</summary>
+    private void OnSeekHover(object sender, MouseEventArgs e)
+    {
+        double seconds;
+        if (SeekSlider.Template?.FindName("PART_Track", SeekSlider) is Track { ActualWidth: > 0 } track)
+            seconds = track.ValueFromPoint(e.GetPosition(track));   // exactly where a click would put the thumb
+        else
+            seconds = Presentation.Services.NowPlayingDisplay.SecondsAt(e.GetPosition(SeekSlider).X / Math.Max(1, SeekSlider.ActualWidth), _vm.DurationSeconds);
+        var text = Presentation.Services.NowPlayingDisplay.SeekPreview(seconds, _vm.DurationSeconds);
+        if (text.Length == 0)
+        {
+            SeekPreviewPopup.IsOpen = false;
+            return;
+        }
+        SeekPreviewText.Text = text;
+        var label = (FrameworkElement)SeekPreviewPopup.Child;
+        label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        SeekPreviewPopup.HorizontalOffset = e.GetPosition(SeekSlider).X - label.DesiredSize.Width / 2;
+        SeekPreviewPopup.VerticalOffset = -label.DesiredSize.Height - 4;
+        SeekPreviewPopup.IsOpen = true;
+    }
+
+    private void OnSeekLeave(object sender, MouseEventArgs e) => SeekPreviewPopup.IsOpen = false;
 
     private void OnNowPlayingArtClick(object sender, MouseButtonEventArgs e) => _vm.FocusNowPlayingCommand.Execute(null);
 
@@ -656,6 +818,7 @@ public partial class MainWindow : Window
         "Ctrl+O\tAdd a music folder\n" +
         "F5\tCheck music folders for changes\n" +
         "Left / Right (in Cover Flow)\tPrevious / next album\n" +
+        "Type letters (song list, browser)\tJump to the first match in the sorted column\n" +
         "Alt\tThe menu bar (Alt+F for File, and so on)\n\n" +
         "Keyboard media keys work even when Wheelhouse is in the background" +
         (_mediaKeys?.IsGlobal == true ? "." : " (another app is using them right now, so they only work while Wheelhouse is active)."));
@@ -674,12 +837,16 @@ public partial class MainWindow : Window
     private void OnWindowDragOver(object sender, DragEventArgs e)
     {
         if (e.Data.GetDataPresent(typeof(QueueItemViewModel))) return; // Up Next reordering
-        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        // Songs dragged inside Wheelhouse carry their files too (for File Explorer): never add those to the library
+        // again. Places that take them (playlists, Up Next, a playlist's list) handle the drag before it gets here.
+        e.Effects = !e.Data.GetDataPresent(SongDragFormat) && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private async void OnWindowDrop(object sender, DragEventArgs e)
     {
+        ClearDropMarks();
+        if (e.Data.GetDataPresent(SongDragFormat)) return;
         if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && paths.Length > 0)
         {
             e.Handled = true;

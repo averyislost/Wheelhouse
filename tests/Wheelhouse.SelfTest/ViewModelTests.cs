@@ -21,14 +21,66 @@ internal sealed class FakePlayer : IAudioPlayer
     public long NextId { get; private set; }
     public List<long> Played { get; } = new();
 
-    public void Play(string path, long trackId)
+    /// <summary>The gain each song was started, loaded or queued with, by song id.</summary>
+    public Dictionary<long, float> Gains { get; } = new();
+
+    /// <summary>Songs opened paused with <see cref="Load"/>, with the position.</summary>
+    public List<(long Id, TimeSpan Position)> Loaded { get; } = new();
+
+    /// <summary>Ids <see cref="Load"/> refuses (as if the file couldn't be opened).</summary>
+    public HashSet<long> Unloadable { get; } = new();
+
+    /// <summary>The fade length of the last <see cref="Pause(int)"/>; -1 when Pause() was used.</summary>
+    public int LastPauseFadeMs { get; private set; } = -1;
+
+    /// <summary>How many times <see cref="Play"/> was called, whatever happened.</summary>
+    public int PlayCalls { get; private set; }
+
+    public void Play(string path, long trackId, float gain = 1f)
     {
+        PlayCalls++;
+        if (DeviceFails)
+        {
+            // As NAudioPlayer: nothing plays, the player stops and reports a device error.
+            CurrentTrackId = 0;
+            Position = TimeSpan.Zero;
+            State = PlayerState.Stopped;
+            Error?.Invoke(this, new PlaybackErrorEventArgs(trackId, "Couldn't open the audio device: test", deviceFailed: true));
+            return;
+        }
         var prev = CurrentTrackId;
         CurrentTrackId = trackId;
         Position = TimeSpan.Zero;
         State = PlayerState.Playing;
         Played.Add(trackId);
+        Gains[trackId] = gain;
         TrackStarted?.Invoke(this, new TrackStartedEventArgs(trackId, prev, false));
+    }
+
+    /// <summary>While true, <see cref="Load"/> fails as if the audio device couldn't be opened.</summary>
+    public bool DeviceFails { get; set; }
+
+    /// <summary>How many times <see cref="Load"/> was called, whatever it answered.</summary>
+    public int LoadCalls { get; private set; }
+
+    public LoadResult Load(string path, long trackId, TimeSpan position, float gain = 1f)
+    {
+        LoadCalls++;
+        if (Unloadable.Contains(trackId)) return LoadResult.FileFailed;
+        if (DeviceFails)
+        {
+            CurrentTrackId = 0;
+            Position = TimeSpan.Zero;
+            State = PlayerState.Stopped;
+            return LoadResult.DeviceFailed;
+        }
+        CurrentTrackId = trackId;
+        Position = position;
+        State = PlayerState.Paused;
+        NextId = 0;
+        Gains[trackId] = gain;
+        Loaded.Add((trackId, position));
+        return LoadResult.Ok;
     }
 
     public bool NextContinuous { get; private set; }
@@ -36,10 +88,11 @@ internal sealed class FakePlayer : IAudioPlayer
     public string? OutputDeviceId { get; set; }
     public IReadOnlyList<AudioDevice> GetOutputDevices() => new[] { new AudioDevice("dev-1", "Speakers") };
 
-    public void SetNext(string? path, long trackId, bool continuous = false)
+    public void SetNext(string? path, long trackId, bool continuous = false, float gain = 1f)
     {
         NextId = path is null ? 0 : trackId;
         NextContinuous = continuous;
+        if (path is not null) Gains[trackId] = gain;
     }
 
     /// <summary>Simulates the current song reaching its end.</summary>
@@ -62,7 +115,33 @@ internal sealed class FakePlayer : IAudioPlayer
     }
 
     public void RaiseError(long id) => Error?.Invoke(this, new PlaybackErrorEventArgs(id, "test"));
-    public void Pause() => State = PlayerState.Paused;
+
+    /// <summary>A device failure reported while the player keeps going (e.g. a failed device switch that fell back to
+    /// the old output): nothing is stopped.</summary>
+    public void RaiseDeviceError(long id) => Error?.Invoke(this, new PlaybackErrorEventArgs(id, "The audio device stopped: test", deviceFailed: true));
+
+    /// <summary>As NAudioPlayer when the output device drops out (or a device switch fails) under a loaded song: it
+    /// notes the song and spot, closes everything, stops and reports a device failure with them.</summary>
+    public void DropDevice()
+    {
+        var (id, at) = (CurrentTrackId, Position);
+        CurrentTrackId = 0;
+        Position = TimeSpan.Zero;
+        NextId = 0;
+        State = PlayerState.Stopped;
+        Error?.Invoke(this, new PlaybackErrorEventArgs(id, "The audio device stopped: test", deviceFailed: true, position: at));
+    }
+    public void Pause()
+    {
+        State = PlayerState.Paused;
+        LastPauseFadeMs = -1;
+    }
+
+    public void Pause(int fadeMs)
+    {
+        State = PlayerState.Paused;
+        LastPauseFadeMs = fadeMs;
+    }
     public void Resume() => State = PlayerState.Playing;
     public void Stop() => State = PlayerState.Stopped;
     public void Seek(TimeSpan position) => Position = position;

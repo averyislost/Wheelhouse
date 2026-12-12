@@ -23,6 +23,7 @@ public partial class App : Application
     private MainViewModel? _viewModel;
     private IpodWatcher? _ipodWatcher;
     private ShellFileRecycler? _recycler;
+    private PlaybackStateStore? _playbackStore;
 
     public static bool IsDark { get; private set; }
 
@@ -50,6 +51,10 @@ public partial class App : Application
 
         var settingsStore = new SettingsStore(DataFolder);
         var settings = settingsStore.Load();
+        // The queue and position from last time (playback-state.json). Read from the usual place; saved on exit to the
+        // same place, or to the debug runs' temp folder below.
+        var restoreStore = new PlaybackStateStore(DataFolder);
+        _playbackStore = restoreStore;
         // Where the library and the cover cache live (a temp copy in the practice-iPod mode below).
         var libraryFolder = DataFolder;
         var artworkFolder = Path.Combine(DataFolder, "ArtworkCache");
@@ -68,6 +73,7 @@ public partial class App : Application
             _debugFolder = Path.Combine(Path.GetTempPath(),
                 (IsPracticeMode ? "wheelhouse-practice-ipod-" : "wheelhouse-debug-") + Guid.NewGuid().ToString("N")[..8]);
             settingsStore = new SettingsStore(_debugFolder);
+            _playbackStore = new PlaybackStateStore(_debugFolder);
             if (themeOverride) settings.Theme = debugTheme;   // the theme menu ticks the theme shown
         }
         if (IsPracticeMode)
@@ -147,6 +153,9 @@ public partial class App : Application
         window.Show();
         if (_recycler is not null) _recycler.Owner = new System.Windows.Interop.WindowInteropHelper(window).Handle;
 
+        // Carry on where the last session left off: the song is loaded paused at the same place.
+        _ = _viewModel.RestorePlaybackAsync(restoreStore);
+
         if (_library.RecoveredFrom is { } recovered)
         {
             ui.ShowError("Library restored from a backup",
@@ -194,6 +203,8 @@ public partial class App : Application
         try
         {
             _ipodWatcher?.Dispose();   // before the view model, which disposes it too (harmless twice)
+            // The queue and position, while the player still knows where it is.
+            if (_viewModel is not null) _playbackStore?.Save(_viewModel.CapturePlaybackState());
             _viewModel?.Dispose();
             _watcher?.Dispose();
             _player?.Dispose();

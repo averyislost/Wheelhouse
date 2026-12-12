@@ -286,6 +286,39 @@ public sealed class MusicLibrary : IDisposable
         EditPlaylist(playlistId, p => p.TrackIds.RemoveAll(set.Contains));
     }
 
+    /// <summary>
+    /// Puts a regular playlist's songs in a new order (drag to reorder). Only applied when <paramref name="newOrder"/>
+    /// holds exactly the same songs as the playlist now (the same ids, as many times each), so a stale drop can't add
+    /// or lose songs. Returns whether the order was changed.
+    /// </summary>
+    public bool SetPlaylistOrder(long playlistId, IReadOnlyList<long> newOrder)
+    {
+        bool changed;
+        lock (_lock)
+        {
+            var p = _data.Playlists.FirstOrDefault(x => x.Id == playlistId);
+            if (p is null || p.IsSmart || !SameSongs(p.TrackIds, newOrder) || p.TrackIds.SequenceEqual(newOrder)) return false;
+            p.TrackIds = newOrder.ToList();
+            MarkChanged();
+            changed = true;
+        }
+        if (changed) Raise(LibraryChangeKind.PlaylistsChanged);
+        return changed;
+    }
+
+    private static bool SameSongs(IReadOnlyList<long> a, IReadOnlyList<long> b)
+    {
+        if (a.Count != b.Count) return false;
+        var counts = new Dictionary<long, int>();
+        foreach (var id in a) counts[id] = counts.GetValueOrDefault(id) + 1;
+        foreach (var id in b)
+        {
+            if (!counts.TryGetValue(id, out var n) || n == 0) return false;
+            counts[id] = n - 1;
+        }
+        return true;
+    }
+
     public void SetSmartRules(long playlistId, SmartRules rules) => EditPlaylist(playlistId, p => { p.IsSmart = true; p.Rules = rules; });
 
     /// <summary>Resolves a playlist to tracks (evaluating rules for smart playlists).</summary>

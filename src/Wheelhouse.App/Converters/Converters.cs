@@ -27,6 +27,15 @@ public sealed class NotEmptyToVisibilityConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+/// <summary>A number equal to the one in the parameter → true (ticks the chosen Sleep Timer menu item).</summary>
+public sealed class EqualsParameterConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is int n && int.TryParse(parameter as string, NumberStyles.Integer, CultureInfo.InvariantCulture, out var p) && n == p;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>Star rating (int or int?) + star number in the parameter → "★" or "☆".</summary>
 public sealed class StarGlyphConverter : IValueConverter
 {

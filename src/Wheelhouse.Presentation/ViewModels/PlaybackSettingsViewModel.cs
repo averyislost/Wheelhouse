@@ -76,6 +76,26 @@ public sealed class PlaybackSettingsViewModel : ObservableObject
         set { _settings.KeepAlbumsGapless = value; Apply(); }
     }
 
+    /// <summary>The Volume levelling choices, in the order the drop-down shows them.</summary>
+    public IReadOnlyList<LevellingChoice> LevellingChoices { get; } =
+    [
+        new(VolumeLevellingMode.Off, "Off"),
+        new(VolumeLevellingMode.BySong, "By song"),
+        new(VolumeLevellingMode.ByAlbum, "By album"),
+    ];
+
+    public LevellingChoice SelectedLevelling
+    {
+        get => LevellingChoices.FirstOrDefault(c => c.Mode == _settings.VolumeLevelling) ?? LevellingChoices[0];
+        set
+        {
+            var mode = value?.Mode ?? VolumeLevellingMode.Off;
+            if (_settings.VolumeLevelling == mode) return;
+            _settings.VolumeLevelling = mode;
+            OnPropertyChanged();
+        }
+    }
+
     public string SmoothTransportText => $"{_settings.SmoothTransportMs} ms";
     public string FadeInText => Seconds(_settings.FadeInMs, "Off");
     public string FadeOutText => Seconds(_settings.FadeOutMs, "Off");
@@ -98,6 +118,7 @@ public sealed class PlaybackSettingsViewModel : ObservableObject
         _settings.FadeOutMs = d.FadeOutMs;
         _settings.GapMs = d.GapMs;
         _settings.KeepAlbumsGapless = d.KeepAlbumsGapless;
+        _settings.VolumeLevelling = d.VolumeLevelling;
         Apply();
     }
 
@@ -111,3 +132,6 @@ public sealed class PlaybackSettingsViewModel : ObservableObject
     public static string Seconds(int ms, string zero) =>
         ms == 0 ? zero : ms % 1000 == 0 ? $"{ms / 1000} s" : $"{ms / 1000.0:0.0} s";
 }
+
+/// <summary>One Volume levelling choice in the Playback settings drop-down.</summary>
+public sealed record LevellingChoice(VolumeLevellingMode Mode, string Name);

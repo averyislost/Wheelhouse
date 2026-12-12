@@ -194,6 +194,14 @@ public sealed class CoverFlowView : FrameworkElement
         return i >= 0 && i < items.Count ? items[i] : null;
     }
 
+    /// <summary>The album whose cover <paramref name="originalSource"/> is on, or null when it isn't on a cover (drags).</summary>
+    public object? CoverAt(object? originalSource)
+    {
+        var items = ItemsSource;
+        if (items is null || originalSource is not Visual v || FindCover(v) is not { } cover) return null;
+        return cover.Index >= 0 && cover.Index < items.Count ? items[cover.Index] : null;
+    }
+
     private static CoverVisual? FindCover(DependencyObject d)
     {
         while (d is not null)

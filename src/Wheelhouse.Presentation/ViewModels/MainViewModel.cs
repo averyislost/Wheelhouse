@@ -20,6 +20,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly AppSettings _settings;
     private readonly SettingsStore _settingsStore;
     private readonly PlaybackQueue _queue = new();
+    private readonly SleepTimer _sleep = new();
     private readonly Dictionary<long, TrackRowViewModel> _rows = new();
     private readonly Timer _searchTimer;
     private readonly Timer _libraryRefreshTimer;
@@ -65,6 +66,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         InitDevices();
 
         CreateCommands();
+        CreateSleepTimerCommands();
         RebuildPlaylists();
         _selectedSource = MusicSource;
 
@@ -215,6 +217,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void ShowCenterAlbumTracks()
     {
         var album = CenterAlbum;
+        _tracksSortedByColumn = false;   // an album's songs are in album order, whatever the sort column
+        _tracksSortColumn = TrackSortColumn.None;   // so typing finds a song by name
+        _tracksSortAscending = true;
         Tracks = album is null ? Array.Empty<TrackRowViewModel>() : album.Group.Tracks.Select(Row).ToList();
         UpdateStatus();
     }
@@ -268,12 +273,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else
         {
             _settings.SortColumn = column;
-            _settings.SortAscending = column is not (TrackSortColumn.Rating or TrackSortColumn.Plays or TrackSortColumn.DateAdded or TrackSortColumn.LastPlayed);
+            _settings.SortAscending = column is not (TrackSortColumn.Rating or TrackSortColumn.Plays or TrackSortColumn.DateAdded or TrackSortColumn.LastPlayed or TrackSortColumn.Skips);
         }
         OnPropertyChanged(nameof(SortColumn));
         OnPropertyChanged(nameof(SortAscending));
         if (ShowCoverFlow) SetViewMode(LibraryViewMode.Browser); // Cover Flow always lists the album in order
         else Refresh();
+    }
+
+    /// <summary>
+    /// A column was hidden: if the list is sorted by it, the list goes back to its own order (a sort by a column that
+    /// isn't shown would be invisible). True when the sort was cleared.
+    /// </summary>
+    public bool ClearSortIfBy(TrackSortColumn column)
+    {
+        if (column == TrackSortColumn.None || _settings.SortColumn != column) return false;
+        _settings.SortColumn = TrackSortColumn.None;
+        _settings.SortAscending = true;
+        OnPropertyChanged(nameof(SortColumn));
+        OnPropertyChanged(nameof(SortAscending));
+        if (!ShowCoverFlow) Refresh();
+        return true;
     }
 
     private TrackRowViewModel Row(Track t)
@@ -393,6 +413,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 SelectedAlbumItem = Match(AlbumColumn, album);
                 _suppressBrowserRefresh = false;
             }
+            // Sorted by the column and direction read at the start (kept with the list, so a sort change still in
+            // flight can't make type-to-jump search this list the wrong way), unless a playlist is in its own order.
+            _tracksSortedByColumn = source.Kind == SourceKind.Music || sortColumn != TrackSortColumn.None;
+            _tracksSortColumn = sortColumn;
+            _tracksSortAscending = ascending;
             Tracks = result.Tracks.Select(Row).ToList();
             UpdateStatus();
         }
@@ -459,24 +484,33 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private string _statusBase = "";
+    private string? _sleepNote;
+
     private void UpdateStatus()
     {
-        if (_activity is not null)
-        {
-            StatusText = _activity;
-            return;
-        }
+        _statusBase = BaseStatus();
+        ComposeStatus();
+    }
+
+    private string BaseStatus()
+    {
+        if (_activity is not null) return _activity;
         var list = _tracks;
         if (list.Count == 0)
-        {
-            StatusText = _library.Count == 0 ? "Your library is empty. Choose Add Music Folder to get started." : "No songs";
-            return;
-        }
+            return _library.Count == 0 ? "Your library is empty. Choose Add Music Folder to get started." : "No songs";
         var duration = TimeSpan.FromMilliseconds(list.Sum(r => r.Track.DurationMs));
         var size = list.Sum(r => r.Track.FileSize);
         var prefix = ShowCoverFlow && CenterAlbum is { } a ? $"{a.Title} · " : "";
-        StatusText = $"{prefix}{TimeFormat.Count(list.Count, "song", "songs")}, {TimeFormat.Total(duration)} total, {TimeFormat.Size(size)}"
-                     + (ShowCoverFlow ? $"   ·   {TimeFormat.Count(_library.Count, "song", "songs")} in library" : "");
+        return $"{prefix}{TimeFormat.Count(list.Count, "song", "songs")}, {TimeFormat.Total(duration)} total, {TimeFormat.Size(size)}"
+               + (ShowCoverFlow ? $"   ·   {TimeFormat.Count(_library.Count, "song", "songs")} in library" : "");
+    }
+
+    /// <summary>The status line: the totals (or a temporary message), plus the sleep timer's note while it is set.</summary>
+    private void ComposeStatus()
+    {
+        _sleepNote = _sleep.Note;
+        StatusText = _sleepNote is null ? _statusBase : $"{_statusBase}   ·   {_sleepNote}";
     }
 
     public void Dispose()

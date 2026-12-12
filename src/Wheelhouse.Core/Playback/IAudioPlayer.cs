@@ -28,14 +28,35 @@ public sealed class TrackStartedEventArgs : EventArgs
 
 public sealed class PlaybackErrorEventArgs : EventArgs
 {
-    public PlaybackErrorEventArgs(long trackId, string message)
+    public PlaybackErrorEventArgs(long trackId, string message, bool deviceFailed = false, TimeSpan? position = null)
     {
         TrackId = trackId;
         Message = message;
+        DeviceFailed = deviceFailed;
+        Position = position;
     }
+
+    /// <summary>Where the song was when the device dropped out (null when not known, e.g. it never started).</summary>
+    public TimeSpan? Position { get; }
 
     public long TrackId { get; }
     public string Message { get; }
+
+    /// <summary>The audio device failed, not the song: another song wouldn't play either, so don't move on.</summary>
+    public bool DeviceFailed { get; }
+}
+
+/// <summary>What happened when a song was opened paused (<see cref="IAudioPlayer.Load"/>).</summary>
+public enum LoadResult
+{
+    /// <summary>Opened and ready; Resume plays it.</summary>
+    Ok,
+
+    /// <summary>The song's file couldn't be opened or read (another song may work).</summary>
+    FileFailed,
+
+    /// <summary>The audio device couldn't be opened (no other song would work either).</summary>
+    DeviceFailed,
 }
 
 /// <summary>An audio output device Windows can play to.</summary>
@@ -71,7 +92,16 @@ public interface IAudioPlayer : IDisposable
     /// <summary>0.0 – 1.0.</summary>
     float Volume { get; set; }
 
-    void Play(string path, long trackId);
+    /// <summary>Plays a song from the start. <paramref name="gain"/> is its volume-levelling multiplier (1 = as it
+    /// is), applied for the whole song.</summary>
+    void Play(string path, long trackId, float gain = 1f);
+
+    /// <summary>
+    /// Opens a song paused at <paramref name="position"/> without making a sound, so <see cref="Resume"/> carries on
+    /// from there (used to pick up where the last session left off). No <see cref="TrackStarted"/> is raised and no
+    /// error is shown; the result says whether the file or the audio device was the problem.
+    /// </summary>
+    LoadResult Load(string path, long trackId, TimeSpan position, float gain = 1f);
 
     /// <summary>Fades, gap/overlap and smooth transport. Can be changed while playing.</summary>
     PlaybackOptions Options { get; set; }
@@ -84,11 +114,15 @@ public interface IAudioPlayer : IDisposable
     /// <summary>
     /// Opens the following track ahead of time so it starts with no gap. Null clears it.
     /// <paramref name="continuous"/> = it directly follows the current track on the same album, so it is
-    /// joined seamlessly with no fades, gap or overlap.
+    /// joined seamlessly with no fades, gap or overlap. <paramref name="gain"/> is its volume-levelling multiplier.
     /// </summary>
-    void SetNext(string? path, long trackId, bool continuous = false);
+    void SetNext(string? path, long trackId, bool continuous = false, float gain = 1f);
 
     void Pause();
+
+    /// <summary>Pauses with a fade of the given length (the sleep timer's slow fade-out).</summary>
+    void Pause(int fadeMs);
+
     void Resume();
     void Stop();
     void Seek(TimeSpan position);

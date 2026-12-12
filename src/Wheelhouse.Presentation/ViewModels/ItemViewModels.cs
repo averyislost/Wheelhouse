@@ -29,6 +29,21 @@ public sealed class TrackRowViewModel : ObservableObject
     public string IpodFormat => FormatInfo.PlanForIpod(Track).Label;
     public bool IpodConverts => FormatInfo.PlanForIpod(Track).Action is not IpodAction.Copy;
 
+    // Columns the column chooser can add.
+    public string AlbumArtist => Track.AlbumArtist;
+    public string Composer => Track.Composer;
+    public string Disc => Track.DiscNumber <= 0 ? "" : Track.DiscCount > 1 ? $"{Track.DiscNumber} of {Track.DiscCount}" : Track.DiscNumber.ToString();
+    public string DateAdded => DateText(Track.DateAddedUtc == default ? null : Track.DateAddedUtc);
+    public string LastPlayed => DateText(Track.LastPlayedUtc);
+    public string Skips => Track.SkipCount > 0 ? Track.SkipCount.ToString("N0") : "";
+    public string BitRate => Track.Bitrate > 0 ? $"{Track.Bitrate:N0} kbps" : "";
+    public string SampleRate => Track.SampleRate > 0 ? $"{Track.SampleRate / 1000.0:0.#} kHz" : "";
+    public string Size => Track.FileSize > 0 ? TimeFormat.Size(Track.FileSize) : "";
+
+    /// <summary>A date and time in the PC's own short format, local time; empty when unknown.</summary>
+    public static string DateText(DateTime? utc) =>
+        utc is { } d && d != default ? DateTime.SpecifyKind(d, DateTimeKind.Utc).ToLocalTime().ToString("g") : "";
+
     public bool IsNowPlaying
     {
         get => _isNowPlaying;

@@ -20,7 +20,7 @@ public readonly record struct ToolbarFit(double SearchWidth, bool IconOnlyButton
 /// <item>the volume slider shortens from 96 to 60,</item>
 /// <item>only then does Now Playing go below its comfortable width, down to its minimum (300).</item>
 /// </list>
-/// In a wide window nothing changes (the usual sizes). No WPF here: MainWindow measures the fixed parts and applies the result.
+/// In a wide window nothing gives way, and Now Playing grows into the free space up to <see cref="NowPlayingMax"/>. No WPF here: MainWindow measures the fixed parts and applies the result.
 /// </summary>
 public static class ToolbarLayout
 {
@@ -30,7 +30,8 @@ public static class ToolbarLayout
     public const double NowPlayingMin = 300;
     /// <summary>Other parts give way before Now Playing gets narrower than this.</summary>
     public const double NowPlayingComfortable = 340;
-    public const double NowPlayingMax = 580;
+    /// <summary>On a wide window Now Playing grows into the free space up to this width (was 580 before Dec 11 2026).</summary>
+    public const double NowPlayingMax = 640;
 
     /// <param name="room">
     /// Width for Now Playing, the search box, the volume slider and the button names together: the bar's inner width

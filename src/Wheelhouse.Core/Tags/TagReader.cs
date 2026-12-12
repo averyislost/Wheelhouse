@@ -41,6 +41,9 @@ public static class TagReader
             track.HasEmbeddedArtwork = tag.Pictures is { Length: > 0 };
             track.Compilation = CompilationFlag.Read(file);
             track.SoundCheckDb = SoundCheck.FromTags(FileTagExtras.ReadReplayGainText(file), FileTagExtras.ReadITunNorm(file));
+            track.AlbumGainDb = SoundCheck.ParseGainDb(FileTagExtras.ReadReplayGainText(file, FileTagExtras.AlbumGainField));
+            track.TrackPeak = SoundCheck.ParsePeak(FileTagExtras.ReadReplayGainText(file, FileTagExtras.TrackPeakField));
+            track.AlbumPeak = SoundCheck.ParsePeak(FileTagExtras.ReadReplayGainText(file, FileTagExtras.AlbumPeakField));
             track.LyricsHash = FileTagExtras.LyricsHash(tag.Lyrics);
             track.Rating = FileTagExtras.ReadRating(file);
 

@@ -15,6 +15,19 @@ public static class ToolbarLayoutTests
         t.Equal("wide: volume at its usual width", ToolbarLayout.VolumeWide, wide.VolumeWidth);
         t.True("wide: buttons keep their names", !wide.IconOnlyButtons);
         t.Equal("wide: Now Playing at its largest", ToolbarLayout.NowPlayingMax, wide.NowPlayingWidth);
+        t.Equal("wider Now Playing: grows up to 640 on a wide window", 640.0, ToolbarLayout.NowPlayingMax);
+        double roomFor620 = ToolbarLayout.SearchWide + ToolbarLayout.VolumeWide + names + 620;
+        t.Equal("wider Now Playing: free room between 580 and 640 is used (620)", 620.0, ToolbarLayout.Fit(roomFor620, names).NowPlayingWidth);
+        bool grows = true;
+        double previous = 0;
+        for (double room = ToolbarLayout.MinRoom; room <= 2000; room += 5)
+        {
+            var w = ToolbarLayout.Fit(room, names).NowPlayingWidth;
+            if (w > ToolbarLayout.NowPlayingMax + 0.001) grows = false;
+            if (room > 1000 && w < previous - 0.001) grows = false;   // past the names step, more room never shrinks it
+            previous = w;
+        }
+        t.True("wider Now Playing: never past 640, never smaller with more room", grows);
 
         double justEnough = ToolbarLayout.SearchWide + ToolbarLayout.VolumeWide + names + ToolbarLayout.NowPlayingComfortable;
         var edge = ToolbarLayout.Fit(justEnough, names);

@@ -16,6 +16,7 @@
         <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
         <conv:SourceForListConverter x:Key="SourceForList" />
         <conv:NotEmptyToVisibilityConverter x:Key="NotEmptyToVis" />
+        <conv:EqualsParameterConverter x:Key="EqualsParameter" />
     </Window.Resources>
 
     <Grid>
@@ -27,8 +28,12 @@
         </Grid.RowDefinitions>
 
         <!-- ================= Menu bar =================
-             The shortcuts shown here are handled in OnWindowPreviewKeyDown (and Enter / Delete in OnSongGridKeyDown). -->
-        <Menu x:Name="MainMenu">
+             The shortcuts shown here are handled in OnWindowPreviewKeyDown (and Enter / Delete in OnSongGridKeyDown).
+             It sits on the toolbar (which spans its row too), above the playback buttons, so Now Playing starts just
+             under the title bar instead of under a separate menu strip. FitToolbar keeps the playback buttons below it
+             and the left column at least as wide as it. -->
+        <Menu x:Name="MainMenu" Panel.ZIndex="1" HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent"
+              SizeChanged="OnToolbarSizeChanged">
             <MenuItem Header="_File">
                 <MenuItem Header="New _Playlist" Command="{Binding NewPlaylistCommand}" InputGestureText="Ctrl+N" />
                 <MenuItem Header="New Playlist from _Selection" Command="{Binding NewPlaylistFromSelectionCommand}" InputGestureText="Ctrl+Shift+N"
@@ -85,6 +90,23 @@
                 <!-- "Repeat off" → "Repeat all" → "Repeat one", like the toolbar button -->
                 <MenuItem Header="{Binding RepeatLabel}" Command="{Binding CycleRepeatCommand}" IsChecked="{Binding IsRepeatOn, Mode=OneWay}" />
                 <Separator />
+                <!-- Clicking a ticked "Stop After…" item again turns it off. -->
+                <MenuItem Header="Stop After This S_ong" Command="{Binding StopAfterSongCommand}" IsChecked="{Binding IsStopAfterSong, Mode=OneWay}" IsEnabled="{Binding HasNowPlaying}" />
+                <MenuItem Header="Stop After This Al_bum" Command="{Binding StopAfterAlbumCommand}" IsChecked="{Binding IsStopAfterAlbum, Mode=OneWay}" IsEnabled="{Binding HasNowPlaying}" />
+                <MenuItem Header="Sleep _Timer">
+                    <MenuItem Header="15 minutes" Command="{Binding SleepTimerCommand}" CommandParameter="15"
+                              IsChecked="{Binding SleepTimerMinutes, Mode=OneWay, Converter={StaticResource EqualsParameter}, ConverterParameter=15}" />
+                    <MenuItem Header="30 minutes" Command="{Binding SleepTimerCommand}" CommandParameter="30"
+                              IsChecked="{Binding SleepTimerMinutes, Mode=OneWay, Converter={StaticResource EqualsParameter}, ConverterParameter=30}" />
+                    <MenuItem Header="45 minutes" Command="{Binding SleepTimerCommand}" CommandParameter="45"
+                              IsChecked="{Binding SleepTimerMinutes, Mode=OneWay, Converter={StaticResource EqualsParameter}, ConverterParameter=45}" />
+                    <MenuItem Header="60 minutes" Command="{Binding SleepTimerCommand}" CommandParameter="60"
+                              IsChecked="{Binding SleepTimerMinutes, Mode=OneWay, Converter={StaticResource EqualsParameter}, ConverterParameter=60}" />
+                    <Separator />
+                    <MenuItem Header="Off" Command="{Binding SleepTimerCommand}" CommandParameter="0"
+                              IsChecked="{Binding SleepTimerMinutes, Mode=OneWay, Converter={StaticResource EqualsParameter}, ConverterParameter=0}" />
+                </MenuItem>
+                <Separator />
                 <MenuItem Header="Volume _Up" Click="OnVolumeUpClick" InputGestureText="Ctrl+Up" />
                 <MenuItem Header="Volume _Down" Click="OnVolumeDownClick" InputGestureText="Ctrl+Down" />
             </MenuItem>
@@ -96,7 +118,7 @@
         </Menu>
 
         <!-- ================= Toolbar ================= -->
-        <Border Grid.Row="1" Background="{DynamicResource ToolbarBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+        <Border x:Name="ToolbarBorder" Grid.Row="0" Grid.RowSpan="2" Background="{DynamicResource ToolbarBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,4">
             <Grid x:Name="ToolbarGrid" SizeChanged="OnToolbarSizeChanged">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -105,7 +127,8 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Playback controls -->
-                <StackPanel x:Name="LeftControls" Orientation="Horizontal" VerticalAlignment="Center" SizeChanged="OnToolbarSizeChanged">
+                <!-- Under the menu (FitToolbar sets the top margin to the menu's height and MinWidth to its width). -->
+                <StackPanel x:Name="LeftControls" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,26,0,0" SizeChanged="OnToolbarSizeChanged">
                     <Button Style="{StaticResource RaisedRoundButton}" Command="{Binding PreviousCommand}" ToolTip="Previous (Ctrl+Left)">
                         <Path Data="{StaticResource IconPrevious}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="12" Height="12" Stretch="Uniform" />
                     </Button>
@@ -137,7 +160,9 @@
                 </StackPanel>
 
                 <!-- Now Playing display -->
-                <Border x:Name="NowPlayingDisplay" Grid.Column="1" MaxWidth="580" MinWidth="300" Margin="20,0" Height="70"
+                <!-- Grows with the window up to ToolbarLayout.NowPlayingMax (640; FitToolbar sets MaxWidth from it) and
+                     shrinks to 300 in a narrow window. -->
+                <Border x:Name="NowPlayingDisplay" Grid.Column="1" MaxWidth="640" MinWidth="300" Margin="20,0" Height="70"
                         Background="{DynamicResource LcdBackground}" BorderBrush="{DynamicResource LcdBorder}" BorderThickness="1" CornerRadius="8">
                     <Grid>
                         <!-- top inner shadow: the display looks set into the toolbar -->
@@ -172,20 +197,55 @@
                                 </Grid>
                             </Border>
                             <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding NowTitle}" FontWeight="SemiBold" Foreground="{DynamicResource LcdText}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding NowSubtitle}" FontSize="12" Foreground="{DynamicResource LcdSubtext}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <!-- Title and second line scroll slowly when too long (MarqueeText; not with Windows animations off). -->
+                                <c:MarqueeText Text="{Binding NowTitle}" FontWeight="SemiBold" Foreground="{DynamicResource LcdText}" />
+                                <!-- Click the second line: "Artist — Album" → "Album" → "Year · Genre" (remembered). -->
+                                <Border Background="Transparent">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasNowPlaying}" Value="True">
+                                                    <Setter Property="Cursor" Value="Hand" />
+                                                    <Setter Property="ToolTip" Value="Click to show the album, or the year and genre" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <c:MarqueeText Text="{Binding NowSubtitle}" FontSize="12" Foreground="{DynamicResource LcdSubtext}" />
+                                    <Border.InputBindings>
+                                        <MouseBinding Gesture="LeftClick" Command="{Binding CycleLineCommand}" />
+                                    </Border.InputBindings>
+                                </Border>
                                 <Grid Margin="0,2,0,0" Visibility="{Binding HasNowPlaying, Converter={StaticResource BoolToVis}}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="40" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="44" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding ElapsedText}" FontSize="11" Foreground="{DynamicResource LcdSubtext}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                                    <!-- Either time, clicked: the right-hand time shows elapsed → remaining → total (remembered). -->
+                                    <TextBlock Text="{Binding LeftTimeText}" FontSize="11" Foreground="{DynamicResource LcdSubtext}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
+                                               Background="Transparent" Cursor="Hand" ToolTip="Click to show the time played, left or in all">
+                                        <TextBlock.InputBindings>
+                                            <MouseBinding Gesture="LeftClick" Command="{Binding CycleTimeCommand}" />
+                                        </TextBlock.InputBindings>
+                                    </TextBlock>
+                                    <!-- Hovering shows the time a click would jump to (SeekPreviewPopup). -->
                                     <Slider x:Name="SeekSlider" Grid.Column="1" Style="{StaticResource SlimSlider}"
                                             Foreground="{DynamicResource LcdInk}" Background="{DynamicResource LcdTrack}"
                                             Minimum="0" Maximum="{Binding DurationSeconds}" Value="{Binding PositionSeconds}"
-                                            />
-                                    <TextBlock Grid.Column="2" Text="{Binding RemainingText}" FontSize="11" Foreground="{DynamicResource LcdSubtext}" HorizontalAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                                            MouseMove="OnSeekHover" MouseLeave="OnSeekLeave" />
+                                    <Popup x:Name="SeekPreviewPopup" Grid.Column="1" PlacementTarget="{Binding ElementName=SeekSlider}" Placement="Relative"
+                                           AllowsTransparency="True" IsHitTestVisible="False" Focusable="False">
+                                        <Border Background="{DynamicResource SeekPreviewBackground}" CornerRadius="4" Padding="6,2">
+                                            <TextBlock x:Name="SeekPreviewText" FontSize="11" Foreground="{DynamicResource SeekPreviewText}" Typography.NumeralAlignment="Tabular" />
+                                        </Border>
+                                    </Popup>
+                                    <TextBlock Grid.Column="2" Text="{Binding RightTimeText}" FontSize="11" Foreground="{DynamicResource LcdSubtext}" TextAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
+                                               Background="Transparent" Cursor="Hand" ToolTip="Click to show the time played, left or in all">
+                                        <TextBlock.InputBindings>
+                                            <MouseBinding Gesture="LeftClick" Command="{Binding CycleTimeCommand}" />
+                                        </TextBlock.InputBindings>
+                                    </TextBlock>
                                 </Grid>
                             </StackPanel>
                             <Border Grid.Column="2" Width="44" Height="44" CornerRadius="4" ClipToBounds="True" Background="{DynamicResource LcdTrack}" VerticalAlignment="Center"
@@ -250,7 +310,7 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
-                                        <Path Data="{StaticResource IconMusic}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" />
+                                        <Path Data="{StaticResource IconMusic}" Style="{StaticResource ListStrokeIcon}" Tag="{DynamicResource AccentBrush}" StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" />
                                         <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DataTemplate>
@@ -269,7 +329,7 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
-                                        <Path Data="{StaticResource IconDevice}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" />
+                                        <Path Data="{StaticResource IconDevice}" Style="{StaticResource ListStrokeIcon}" Tag="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" />
                                         <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </DataTemplate>
@@ -283,7 +343,8 @@
 
                         <TextBlock Text="PLAYLISTS" Style="{StaticResource SectionHeader}" />
                         <ListBox x:Name="PlaylistList" Style="{StaticResource SidebarList}" ItemsSource="{Binding Playlists}" SelectedItem="{Binding SelectedSource, Converter={StaticResource SourceForList}, ConverterParameter=Playlists}"
-                                 PreviewMouseRightButtonDown="OnPlaylistRightClick" ContextMenuOpening="OnPlaylistContextMenuOpening" MouseDoubleClick="OnPlaylistDoubleClick">
+                                 PreviewMouseRightButtonDown="OnPlaylistRightClick" ContextMenuOpening="OnPlaylistContextMenuOpening" MouseDoubleClick="OnPlaylistDoubleClick"
+                                 AllowDrop="True" DragOver="OnPlaylistDragOver" DragLeave="OnPlaylistDragLeave" Drop="OnPlaylistDrop">
                             <ListBox.ContextMenu>
                                 <ContextMenu />
                             </ListBox.ContextMenu>
@@ -291,9 +352,9 @@
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
                                         <Grid Width="15" Height="15" Margin="0,0,10,0">
-                                            <Path Data="{StaticResource IconPlaylist}" Stroke="{DynamicResource TextSubtle}" StrokeThickness="1.8" Stretch="Uniform"
+                                            <Path Data="{StaticResource IconPlaylist}" Style="{StaticResource ListStrokeIcon}" Tag="{DynamicResource TextSubtle}" StrokeThickness="1.8" Stretch="Uniform"
                                                   Visibility="{Binding IsSmart, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
-                                            <Path Data="{StaticResource IconSmart}" Fill="{DynamicResource TextSubtle}" Stretch="Uniform"
+                                            <Path Data="{StaticResource IconSmart}" Style="{StaticResource ListFillIcon}" Tag="{DynamicResource TextSubtle}" Stretch="Uniform"
                                                   Visibility="{Binding IsSmart, Converter={StaticResource BoolToVis}}" />
                                         </Grid>
                                         <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -322,7 +383,8 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <c:CoverFlowView x:Name="CoverFlow" ItemsSource="{Binding Albums}" SelectedIndex="{Binding CoverFlowIndex}" PlayCommand="{Binding PlayAlbumCommand}"
-                                         ContextMenuOpening="OnCoverFlowContextMenuOpening">
+                                         ContextMenuOpening="OnCoverFlowContextMenuOpening"
+                                         PreviewMouseLeftButtonDown="OnCoverFlowPress" PreviewMouseMove="OnCoverFlowMouseMove">
                             <c:CoverFlowView.ContextMenu>
                                 <ContextMenu />
                             </c:CoverFlowView.ContextMenu>
@@ -362,7 +424,7 @@
                                 <TextBlock Text="Genres" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSubtle}" />
                             </Border>
                             <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
-                                <ListBox Style="{StaticResource BrowserList}" ItemsSource="{Binding GenreColumn}" SelectedItem="{Binding SelectedGenre}" DisplayMemberPath="Label" />
+                                <ListBox Style="{StaticResource BrowserList}" PreviewTextInput="OnBrowserTextInput" ItemsSource="{Binding GenreColumn}" SelectedItem="{Binding SelectedGenre}" DisplayMemberPath="Label" />
                             </Border>
                         </DockPanel>
                         <DockPanel Grid.Column="1">
@@ -370,8 +432,9 @@
                                 <TextBlock Text="Artists" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSubtle}" />
                             </Border>
                             <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
-                                <ListBox x:Name="ArtistList" Style="{StaticResource BrowserList}" ItemsSource="{Binding ArtistColumn}" SelectedItem="{Binding SelectedArtist}" DisplayMemberPath="Label"
-                                         ContextMenuOpening="OnArtistListContextMenuOpening">
+                                <ListBox x:Name="ArtistList" Style="{StaticResource BrowserList}" PreviewTextInput="OnBrowserTextInput" ItemsSource="{Binding ArtistColumn}" SelectedItem="{Binding SelectedArtist}" DisplayMemberPath="Label"
+                                         ContextMenuOpening="OnArtistListContextMenuOpening"
+                                         PreviewMouseLeftButtonDown="OnBrowserPress" PreviewMouseMove="OnBrowserMouseMove">
                                     <ListBox.ContextMenu>
                                         <ContextMenu />
                                     </ListBox.ContextMenu>
@@ -382,8 +445,9 @@
                             <Border DockPanel.Dock="Top" Background="{DynamicResource HeaderBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,6">
                                 <TextBlock Text="Albums" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSubtle}" />
                             </Border>
-                            <ListBox x:Name="AlbumList" Style="{StaticResource BrowserList}" ItemsSource="{Binding AlbumColumn}" SelectedItem="{Binding SelectedAlbumItem}" DisplayMemberPath="Label"
-                                     ContextMenuOpening="OnAlbumListContextMenuOpening">
+                            <ListBox x:Name="AlbumList" Style="{StaticResource BrowserList}" PreviewTextInput="OnBrowserTextInput" ItemsSource="{Binding AlbumColumn}" SelectedItem="{Binding SelectedAlbumItem}" DisplayMemberPath="Label"
+                                     ContextMenuOpening="OnAlbumListContextMenuOpening"
+                                     PreviewMouseLeftButtonDown="OnBrowserPress" PreviewMouseMove="OnBrowserMouseMove">
                                 <ListBox.ContextMenu>
                                     <ContextMenu />
                                 </ListBox.ContextMenu>
@@ -401,7 +465,10 @@
                 <Grid Grid.Row="1" Visibility="{Binding ShowSongList, Converter={StaticResource BoolToVis}}">
                     <DataGrid x:Name="SongGrid" Style="{StaticResource SongGrid}" ItemsSource="{Binding Tracks}"
                               SelectionChanged="OnSongSelectionChanged" MouseDoubleClick="OnSongDoubleClick"
-                              Sorting="OnSongGridSorting" PreviewKeyDown="OnSongGridKeyDown" ContextMenuOpening="OnSongContextMenuOpening">
+                              Sorting="OnSongGridSorting" PreviewKeyDown="OnSongGridKeyDown" ContextMenuOpening="OnSongContextMenuOpening"
+                              PreviewTextInput="OnSongGridTextInput" ColumnReordered="OnSongColumnReordered"
+                              PreviewMouseMove="OnSongGridMouseMove" PreviewMouseLeftButtonUp="OnSongGridMouseUp"
+                              AllowDrop="True" DragOver="OnSongGridDragOver" DragLeave="OnSongGridDragLeave" Drop="OnSongGridDrop">
                         <DataGrid.ContextMenu>
                             <ContextMenu />
                         </DataGrid.ContextMenu>
@@ -409,29 +476,66 @@
                             <DataGridTemplateColumn Width="28" CanUserResize="False" CanUserSort="False" CanUserReorder="False">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="&#xE767;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{DynamicResource NowPlayingBrush}"
+                                        <TextBlock Text="&#xE767;" FontFamily="{StaticResource IconFont}" FontSize="12"
                                                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                                                   Visibility="{Binding IsNowPlaying, Converter={StaticResource BoolToVis}}" />
+                                                   Visibility="{Binding IsNowPlaying, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource NowPlayingBrush}" />
+                                                    <Style.Triggers>
+                                                        <Trigger Property="c:SelectionState.IsHighlighted" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource SelectionActiveText}" />
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="#" Binding="{Binding TrackNumber}" Width="40" MinWidth="40" SortMemberPath="None" ElementStyle="{StaticResource CellNumber}" />
-                            <DataGridTextColumn Header="Name" Binding="{Binding Title}" Width="2*" MinWidth="170" SortMemberPath="Title" ElementStyle="{StaticResource CellText}" />
-                            <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="58" MinWidth="58" SortMemberPath="Time" ElementStyle="{StaticResource CellNumber}" />
-                            <DataGridTextColumn Header="Artist" Binding="{Binding Artist}" Width="1.3*" MinWidth="120" SortMemberPath="Artist" ElementStyle="{StaticResource CellText}" />
-                            <DataGridTextColumn Header="Album" Binding="{Binding Album}" Width="1.5*" MinWidth="130" SortMemberPath="Album" ElementStyle="{StaticResource CellText}" />
-                            <DataGridTextColumn Header="Genre" Binding="{Binding Genre}" Width="0.8*" MinWidth="90" SortMemberPath="Genre" ElementStyle="{StaticResource CellMuted}" />
-                            <DataGridTextColumn Header="Year" Binding="{Binding Year}" Width="58" MinWidth="58" SortMemberPath="Year" ElementStyle="{StaticResource CellNumber}" />
-                            <DataGridTemplateColumn Header="Rating" Width="88" MinWidth="88" SortMemberPath="Rating">
+                            <!-- Columns: shown, hidden, moved and sized by the person (right-click the header to choose);
+                                 c:ColumnId.Id ties each to SongColumns' fixed list, and ApplyColumnLayout sets them from
+                                 settings.json. The now-playing mark above has no id: always first, never hidden.
+                                 Widths here are only placeholders: SetUpColumns puts SongColumns' usual pixel widths and
+                                 minimums on every column (no star widths, so resizing one pushes the rest over). -->
+                            <DataGridTextColumn c:ColumnId.Id="number" Header="#" Binding="{Binding TrackNumber}" Width="40" MinWidth="28" SortMemberPath="None" ElementStyle="{StaticResource CellNumber}" />
+                            <DataGridTextColumn c:ColumnId.Id="name" Header="Name" Binding="{Binding Title}" Width="260" MinWidth="60" SortMemberPath="Title" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn c:ColumnId.Id="time" Header="Time" Binding="{Binding Time}" Width="58" MinWidth="36" SortMemberPath="Time" ElementStyle="{StaticResource CellNumber}" />
+                            <DataGridTextColumn c:ColumnId.Id="artist" Header="Artist" Binding="{Binding Artist}" Width="190" MinWidth="48" SortMemberPath="Artist" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn c:ColumnId.Id="album" Header="Album" Binding="{Binding Album}" Width="210" MinWidth="48" SortMemberPath="Album" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn c:ColumnId.Id="genre" Header="Genre" Binding="{Binding Genre}" Width="110" MinWidth="40" SortMemberPath="Genre" ElementStyle="{StaticResource CellMuted}" />
+                            <DataGridTextColumn c:ColumnId.Id="year" Header="Year" Binding="{Binding Year}" Width="58" MinWidth="58" SortMemberPath="Year" ElementStyle="{StaticResource CellNumber}" />
+                            <DataGridTemplateColumn c:ColumnId.Id="rating" Header="Rating" Width="88" MinWidth="88" SortMemberPath="Rating">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding RatingText}" Foreground="{DynamicResource StarBrush}" VerticalAlignment="Center" />
+                                        <!-- Click a star to rate this song (the same edit as the Rating menu); click its rating
+                                             again to clear it. Dots show in the empty places on a hovered or selected row. -->
+                                        <c:StarRating Stars="{Binding Stars}" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                            <c:StarRating.Style>
+                                                <Style TargetType="c:StarRating">
+                                                    <Setter Property="StarBrush" Value="{DynamicResource StarBrush}" />
+                                                    <Setter Property="DotBrush" Value="{DynamicResource StarDotBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                                            <Setter Property="ShowDots" Value="True" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                                            <Setter Property="ShowDots" Value="True" />
+                                                        </DataTrigger>
+                                                        <Trigger Property="c:SelectionState.IsHighlighted" Value="True">
+                                                            <Setter Property="StarBrush" Value="{DynamicResource SelectionActiveStar}" />
+                                                            <Setter Property="DotBrush" Value="{DynamicResource SelectionActiveStarDot}" />
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </c:StarRating.Style>
+                                        </c:StarRating>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="Plays" Binding="{Binding Plays}" Width="60" MinWidth="60" SortMemberPath="Plays" ElementStyle="{StaticResource CellNumber}" />
-                            <DataGridTextColumn Header="Source file" Binding="{Binding SourceFormat}" Width="104" MinWidth="104" SortMemberPath="Format" ElementStyle="{StaticResource CellMuted}" />
-                            <DataGridTemplateColumn Header="On iPod as" Width="118" MinWidth="118" CanUserSort="False">
+                            <DataGridTextColumn c:ColumnId.Id="plays" Header="Plays" Binding="{Binding Plays}" Width="60" MinWidth="60" SortMemberPath="Plays" ElementStyle="{StaticResource CellNumber}" />
+                            <DataGridTextColumn c:ColumnId.Id="source" Header="Source file" Binding="{Binding SourceFormat}" Width="104" MinWidth="104" SortMemberPath="Format" ElementStyle="{StaticResource CellMuted}" />
+                            <DataGridTemplateColumn c:ColumnId.Id="ipod" Header="On iPod as" Width="118" MinWidth="118" CanUserSort="False">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Border x:Name="Badge" HorizontalAlignment="Left" VerticalAlignment="Center" CornerRadius="4" Padding="6,1"
@@ -449,8 +553,30 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
+                            <!-- Hidden until chosen in the column menu. -->
+                            <DataGridTextColumn c:ColumnId.Id="albumartist" Header="Album Artist" Binding="{Binding AlbumArtist}" Width="170" MinWidth="48" SortMemberPath="AlbumArtist" ElementStyle="{StaticResource CellText}" Visibility="Collapsed" />
+                            <DataGridTextColumn c:ColumnId.Id="composer" Header="Composer" Binding="{Binding Composer}" Width="150" MinWidth="48" SortMemberPath="Composer" ElementStyle="{StaticResource CellMuted}" Visibility="Collapsed" />
+                            <DataGridTextColumn c:ColumnId.Id="disc" Header="Disc #" Binding="{Binding Disc}" Width="56" MinWidth="56" SortMemberPath="Disc" ElementStyle="{StaticResource CellNumber}" Visibility="Collapsed" />
+                            <DataGridTextColumn c:ColumnId.Id="added" Header="Date Added" Binding="{Binding DateAdded}" Width="130" MinWidth="120" SortMemberPath="DateAdded" ElementStyle="{StaticResource CellMuted}" Visibility="Collapsed" />
+                            <DataGridTextColumn c:ColumnId.Id="lastplayed" Header="Last Played" Binding="{Binding LastPlayed}" Width="130" MinWidth="120" SortMemberPath="LastPlayed" ElementStyle="{StaticResource CellMuted}" Visibility="Collapsed" />
+                            <DataGridTextColumn c:ColumnId.Id="skips" Header="Skips" Binding="{Binding Skips}" Width="56" MinWidth="56" SortMemberPath="Skips" ElementStyle="{StaticResource CellNumber}" Visibility="Collapsed" />
+                            <DataGridTextColumn c:ColumnId.Id="bitrate" Header="Bit Rate" Binding="{Binding BitRate}" Width="80" MinWidth="76" SortMemberPath="BitRate" ElementStyle="{StaticResource CellNumber}" Visibility="Collapsed" />
+                            <DataGridTextColumn c:ColumnId.Id="samplerate" Header="Sample Rate" Binding="{Binding SampleRate}" Width="90" MinWidth="86" SortMemberPath="SampleRate" ElementStyle="{StaticResource CellNumber}" Visibility="Collapsed" />
+                            <DataGridTextColumn c:ColumnId.Id="size" Header="Size" Binding="{Binding Size}" Width="76" MinWidth="72" SortMemberPath="Size" ElementStyle="{StaticResource CellNumber}" Visibility="Collapsed" />
                         </DataGrid.Columns>
                     </DataGrid>
+
+                    <!-- Where dragged rows would go when reordering a playlist (MainWindow places it). -->
+                    <Canvas IsHitTestVisible="False" ClipToBounds="True">
+                        <Rectangle x:Name="SongDropLine" Height="2" Fill="{DynamicResource AccentBrush}" Visibility="Collapsed" />
+                    </Canvas>
+
+                    <!-- Type to jump: what was typed and the column it matched in ("Artist: lil"); fades after the 1 s window. -->
+                    <Border x:Name="TypeJumpNote" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,34,18,0"
+                            Background="{DynamicResource SeekPreviewBackground}" CornerRadius="4" Padding="8,3"
+                            IsHitTestVisible="False" Focusable="False" Visibility="Collapsed" Opacity="0">
+                        <TextBlock x:Name="TypeJumpText" FontSize="12" Foreground="{DynamicResource SeekPreviewText}" />
+                    </Border>
 
                     <!-- First run: empty library -->
                     <Border Background="{DynamicResource ContentBackground}" Visibility="{Binding IsLibraryEmpty, Converter={StaticResource BoolToVis}}">
@@ -512,12 +638,13 @@
                     <TextBlock DockPanel.Dock="Top" Text="{Binding UpNextHeader}" Style="{StaticResource SectionHeader}" Margin="16,16,10,6" TextTrimming="CharacterEllipsis" />
 
                     <TextBlock DockPanel.Dock="Bottom" Margin="16,8,16,12" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSubtle}"
-                               Text="Drag to reorder. Right-click songs in your library for Play Next or Add to Up Next." />
+                               Text="Drag to reorder, or drag songs here. Right-click songs in your library for Play Next or Add to Up Next." />
 
                     <Grid>
                         <ListBox x:Name="UpNextList" ItemsSource="{Binding UpNext}" Background="Transparent" BorderThickness="0" Margin="6,0"
                                  Foreground="{DynamicResource TextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                 AllowDrop="True" PreviewMouseLeftButtonDown="OnUpNextMouseDown" PreviewMouseMove="OnUpNextMouseMove" Drop="OnUpNextDrop"
+                                 AllowDrop="True" PreviewMouseLeftButtonDown="OnUpNextMouseDown" PreviewMouseMove="OnUpNextMouseMove"
+                                 DragOver="OnUpNextDragOver" DragLeave="OnUpNextDragLeave" Drop="OnUpNextDrop"
                                  MouseDoubleClick="OnUpNextDoubleClick" ContextMenuOpening="OnUpNextContextMenuOpening">
                             <ListBox.ContextMenu>
                                 <ContextMenu />
@@ -534,9 +661,19 @@
                                                     <Trigger Property="IsMouseOver" Value="True">
                                                         <Setter TargetName="Bg" Property="Background" Value="{DynamicResource RowHover}" />
                                                     </Trigger>
+                                                    <!-- Selected: pale grey, or strong blue with white text while Up Next has the focus -->
                                                     <Trigger Property="IsSelected" Value="True">
                                                         <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SelectionInactive}" />
                                                     </Trigger>
+                                                    <MultiTrigger>
+                                                        <MultiTrigger.Conditions>
+                                                            <Condition Property="IsSelected" Value="True" />
+                                                            <Condition Property="Selector.IsSelectionActive" Value="True" />
+                                                        </MultiTrigger.Conditions>
+                                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SelectionActive}" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource SelectionActiveText}" />
+                                                        <Setter Property="c:SelectionState.IsHighlighted" Value="True" />
+                                                    </MultiTrigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
                                         </Setter.Value>
@@ -551,19 +688,24 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="&#xE700;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="{DynamicResource TextSubtle}" VerticalAlignment="Center" Margin="0,0,10,0" Cursor="SizeAll" />
+                                        <TextBlock Text="&#xE700;" FontFamily="{StaticResource IconFont}" FontSize="11" Style="{StaticResource ListSubtleText}" VerticalAlignment="Center" Margin="0,0,10,0" Cursor="SizeAll" />
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding Artist}" FontSize="11" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Artist}" FontSize="11" Style="{StaticResource ListMutedText}" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
-                                        <TextBlock Grid.Column="2" Text="{Binding Time}" FontSize="12" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                        <TextBlock Grid.Column="2" Text="{Binding Time}" FontSize="12" Style="{StaticResource ListMutedText}" VerticalAlignment="Center" Margin="8,0,0,0" />
                                     </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                        <!-- Not hit-testable, so songs can be dropped on the empty list under it. -->
                         <TextBlock Text="Nothing queued. Double-click a song or album to start." TextWrapping="Wrap" Margin="16,8" FontSize="12"
-                                   Foreground="{DynamicResource TextSubtle}" VerticalAlignment="Top"
+                                   Foreground="{DynamicResource TextSubtle}" VerticalAlignment="Top" IsHitTestVisible="False"
                                    Visibility="{Binding HasUpNext, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                        <!-- Where dropped songs would go (MainWindow places it). -->
+                        <Canvas IsHitTestVisible="False" ClipToBounds="True">
+                            <Rectangle x:Name="UpNextDropLine" Height="2" Fill="{DynamicResource AccentBrush}" Visibility="Collapsed" />
+                        </Canvas>
                     </Grid>
                 </DockPanel>
             </Border>

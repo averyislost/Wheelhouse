@@ -15,7 +15,18 @@
     <SolidColorBrush x:Key="AccentHover" Color="#1A4C9E" />
     <SolidColorBrush x:Key="AccentText" Color="#FFFFFF" />
     <SolidColorBrush x:Key="SelectionBackground" Color="#DCE8FB" />
-    <SolidColorBrush x:Key="SelectionInactive" Color="#E7EDF6" />
+    <SolidColorBrush x:Key="SelectionInactive" Color="#DDE1E7" />
+    <!-- Selected rows in the list that has the keyboard focus: strong blue, white text (grey when the list isn't focused) -->
+    <SolidColorBrush x:Key="SelectionActive" Color="#2B68CF" />
+    <SolidColorBrush x:Key="SelectionActiveText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SelectionActiveMuted" Color="#E8EFFC" />
+    <SolidColorBrush x:Key="SelectionActiveStar" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SelectionActiveStarDot" Color="#A9C4EE" />
+    <!-- The faint dots in the empty places of the Rating column (hovered or selected row) -->
+    <SolidColorBrush x:Key="StarDotBrush" Color="#A7AFB9" />
+    <!-- The time shown while hovering the seek bar -->
+    <SolidColorBrush x:Key="SeekPreviewBackground" Color="#1B1F24" />
+    <SolidColorBrush x:Key="SeekPreviewText" Color="#FFFFFF" />
     <SolidColorBrush x:Key="RowAlt" Color="#F6F8FA" />
     <SolidColorBrush x:Key="RowHover" Color="#EEF3FB" />
     <SolidColorBrush x:Key="LcdBackground" Color="#EEF2E7" />

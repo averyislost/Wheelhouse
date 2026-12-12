@@ -14,6 +14,10 @@ public sealed partial class MainViewModel
     private bool _isSeeking;
     private bool _currentFinishedCounted;
 
+    // Where listening to the current song began (seconds): 0 normally, the saved spot for a song put back paused at
+    // start, so only time actually listened in this run counts towards a play or a skip.
+    private double _listenFromSeconds;
+
     public IAudioPlayer Player => _player;
 
     public Track? NowPlayingTrack => _nowPlaying;
@@ -22,7 +26,7 @@ public sealed partial class MainViewModel
     public string NowTitle => _nowPlaying?.DisplayTitle ?? "Wheelhouse";
     public string NowSubtitle => _nowPlaying is null
         ? (_library.Count == 0 ? "Add your music to get started" : "Double-click a song to play it")
-        : string.Join(" — ", new[] { _nowPlaying.Artist, _nowPlaying.Album }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        : NowPlayingDisplay.Line(_nowPlaying, _settings.NowPlayingLine);
     public string? NowArtworkPath => _nowPlaying?.Path;
 
     /// <summary>Format shown in place of the visualizer, e.g. "FLAC".</summary>
@@ -75,10 +79,19 @@ public sealed partial class MainViewModel
             if (!Set(ref _positionSeconds, value)) return;
             OnPropertyChanged(nameof(ElapsedText));
             OnPropertyChanged(nameof(RemainingText));
+            OnPropertyChanged(nameof(LeftTimeText));
+            OnPropertyChanged(nameof(RightTimeText));
         }
     }
 
-    public double DurationSeconds { get => _durationSeconds; private set => Set(ref _durationSeconds, value); }
+    public double DurationSeconds
+    {
+        get => _durationSeconds;
+        private set
+        {
+            if (Set(ref _durationSeconds, value)) OnPropertyChanged(nameof(RightTimeText));
+        }
+    }
 
     public string ElapsedText => TimeFormat.Clock(TimeSpan.FromSeconds(_positionSeconds));
     public string RemainingText => "-" + TimeFormat.Clock(TimeSpan.FromSeconds(Math.Max(0, _durationSeconds - _positionSeconds)));
@@ -142,12 +155,14 @@ public sealed partial class MainViewModel
     /// <summary>Called by the view about four times a second.</summary>
     public void Tick()
     {
+        TickSleepTimer();
+        UpdateTaskbar();   // the red "sync failed" bar goes after a while
         if (_nowPlaying is null) return;
         IsPlaying = _player.State == PlayerState.Playing;
         var duration = _player.Duration.TotalSeconds;
         if (duration <= 0) duration = _nowPlaying.Duration.TotalSeconds;
         DurationSeconds = duration;
-        if (_isSeeking) return;
+        if (_isSeeking || IsHeld) return;   // a held song keeps showing its saved spot
         var position = _player.Position.TotalSeconds;
         if (_seekTarget >= 0)
         {
@@ -164,6 +179,18 @@ public sealed partial class MainViewModel
 
     private void SeekPlayer(double seconds)
     {
+        seconds = Math.Max(0, seconds);
+        // Going back to before where listening began: the part heard again counts too.
+        if (seconds < _listenFromSeconds) _listenFromSeconds = seconds;
+        if (IsHeld)
+        {
+            // Nothing is loaded in the player: just move the spot Play will start from.
+            _heldPosition = TimeSpan.FromSeconds(seconds);
+            // Never later than before: listening already earned before the hold (e.g. a device that dropped out
+            // mid-song) still counts.
+            _listenFromSeconds = Math.Min(_listenFromSeconds, seconds);
+            return;
+        }
         _seekTarget = seconds;
         _seekHoldUntil = DateTime.UtcNow.AddMilliseconds(1500);
         _player.Seek(TimeSpan.FromSeconds(seconds));
@@ -191,6 +218,7 @@ public sealed partial class MainViewModel
     {
         if (list.Count == 0) return;
         CountCurrentListen(finished: false);
+        ClearHeldSong();   // a song picked from a list plays from the start, even the held one
         _queue.Start(list.Select(t => t.Id).ToList(), index, contextName);
         StartQueueCurrent();
     }
@@ -205,8 +233,10 @@ public sealed partial class MainViewModel
             var track = _library.Get(id);
             if (track is not null && File.Exists(track.Path))
             {
+                if (TryResumeHeld(track)) return;
                 _currentFinishedCounted = false;
-                _player.Play(track.Path, track.Id);
+                _listenFromSeconds = 0;
+                _player.Play(track.Path, track.Id, LevellingGain(track));
                 return;
             }
             if (_queue.MoveNext(userInitiated: true) == 0) break;
@@ -252,7 +282,8 @@ public sealed partial class MainViewModel
     public void Previous()
     {
         if (_queue.Current == 0) return;
-        if (_player.Position > TimeSpan.FromSeconds(3) || _queue.MovePrevious() == 0)
+        var position = IsHeld ? _heldPosition : _player.Position;
+        if (position > TimeSpan.FromSeconds(3) || _queue.MovePrevious() == 0)
         {
             PositionSeconds = 0;
             SeekPlayer(0);
@@ -265,9 +296,15 @@ public sealed partial class MainViewModel
     public void StopPlayback()
     {
         CountCurrentListen(finished: false);
+        ClearHeldSong();
         _player.Stop();
         _queue.Stop();
         SetNowPlaying(null);
+        if (_sleep.Mode is SleepTimerMode.AfterSong or SleepTimerMode.AfterAlbum)
+        {
+            _sleep.Cancel();   // nothing left to stop after
+            OnSleepTimerChanged();
+        }
     }
 
     public void SeekTo(double seconds)
@@ -282,10 +319,12 @@ public sealed partial class MainViewModel
     {
         if (e.PreviousFinished && e.PreviousTrackId != 0)
         {
-            _library.RecordPlay(e.PreviousTrackId);
+            if (FinishCountsAsPlay(e.PreviousTrackId)) _library.RecordPlay(e.PreviousTrackId);
             _queue.SyncTo(e.TrackId); // the player moved on by itself (gapless)
         }
         _currentFinishedCounted = false;
+        _listenFromSeconds = 0;
+        ClearHeldSong();
         SetNowPlaying(_library.Get(e.TrackId));
         IsPlaying = true;
         PreloadNext();
@@ -293,8 +332,9 @@ public sealed partial class MainViewModel
 
     private void OnQueueEnded(long finishedId)
     {
-        if (finishedId != 0 && !_currentFinishedCounted) _library.RecordPlay(finishedId);
+        if (finishedId != 0 && !_currentFinishedCounted && FinishCountsAsPlay(finishedId)) _library.RecordPlay(finishedId);
         _currentFinishedCounted = true;
+        if (StopForSleepTimer()) return;
         IsPlaying = false;
         _queue.Stop();
         SetNowPlaying(null);
@@ -302,6 +342,25 @@ public sealed partial class MainViewModel
 
     private void OnPlaybackError(PlaybackErrorEventArgs e)
     {
+        if (e.DeviceFailed)
+        {
+            // Every other song would fail too: never walk the queue. Keep the song to play showing, held where it was,
+            // so Play tries again once the device is back (and closing still saves the queue).
+            if (_player.State == PlayerState.Stopped && _library.Get(_queue.Current) is { } song)
+            {
+                // Where it was: the spot the player reported when it dropped out mid-song, else the held spot.
+                var at = e.Position is { } p && e.TrackId == song.Id ? p
+                    : IsHeld && _heldId == song.Id ? _heldPosition : TimeSpan.Zero;
+                HoldForDevice(song, at);
+            }
+            else if (_player.State == PlayerState.Stopped)
+            {
+                Activity = DeviceFailedMessage;
+                ClearActivityLater(8);
+            }
+            // Not stopped: the player is going again (music is playing), so there is nothing to tell.
+            return;
+        }
         var name = _library.Get(e.TrackId)?.DisplayTitle;
         Activity = (name is null ? "" : $"“{name}”: ") + e.Message;
         ClearActivityLater(8);
@@ -316,10 +375,24 @@ public sealed partial class MainViewModel
     private void CountCurrentListen(bool finished)
     {
         if (_nowPlaying is null || _currentFinishedCounted) return;
-        var outcome = ListenCounter.Classify(_player.Position, _player.Duration > TimeSpan.Zero ? _player.Duration : _nowPlaying.Duration, finished);
+        var listened = (IsHeld ? _heldPosition : _player.Position) - TimeSpan.FromSeconds(_listenFromSeconds);
+        if (listened < TimeSpan.Zero) listened = TimeSpan.Zero;
+        var outcome = ListenCounter.Classify(listened, _player.Duration > TimeSpan.Zero ? _player.Duration : _nowPlaying.Duration, finished);
         if (outcome == ListenOutcome.Play) _library.RecordPlay(_nowPlaying.Id);
         else if (outcome == ListenOutcome.Skip) _library.RecordSkip(_nowPlaying.Id);
         _currentFinishedCounted = true;
+    }
+
+    /// <summary>
+    /// Whether the song that just played to its end counts as a play. Always for a song played from the start; for one
+    /// put back part-way at start-up, only if the part listened in this run reaches the usual play threshold.
+    /// </summary>
+    private bool FinishCountsAsPlay(long finishedId)
+    {
+        if (_listenFromSeconds <= 0 || _nowPlaying is null || _nowPlaying.Id != finishedId) return true;
+        var duration = _nowPlaying.Duration;
+        var listened = duration - TimeSpan.FromSeconds(_listenFromSeconds);
+        return ListenCounter.Classify(listened, duration, finished: false) == ListenOutcome.Play;
     }
 
     private void PreloadNext()
@@ -327,9 +400,15 @@ public sealed partial class MainViewModel
         if (_nowPlaying is null) return;
         var nextId = _queue.PeekNext();
         var next = nextId == 0 ? null : _library.Get(nextId);
-        if (next is not null && File.Exists(next.Path)) _player.SetNext(next.Path, next.Id, _settings.KeepAlbumsGapless && IsAlbumContinuation(_nowPlaying, next));
+        // "Stop after this song / album": hold the next song back, so the player stops at the end of this one.
+        if (_sleep.StopsAfter(_nowPlaying, next, repeatOne: _queue.Repeat == RepeatMode.One)) _player.SetNext(null, 0);
+        else if (next is not null && File.Exists(next.Path))
+            _player.SetNext(next.Path, next.Id, _settings.KeepAlbumsGapless && IsAlbumContinuation(_nowPlaying, next), LevellingGain(next));
         else _player.SetNext(null, 0);
     }
+
+    /// <summary>The song's volume-levelling multiplier for the chosen setting (1 when levelling is off).</summary>
+    private float LevellingGain(Track track) => VolumeLevelling.Gain(track, _settings.VolumeLevelling);
 
     /// <summary>True when <paramref name="next"/> is the following track of the same album (same disc, next number).</summary>
     public static bool IsAlbumContinuation(Track current, Track next) =>

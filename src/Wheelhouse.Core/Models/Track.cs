@@ -57,6 +57,17 @@ public sealed class Track
     /// <summary>Volume-levelling gain in dB from ReplayGain or iTunNORM tags; null when the file has none.</summary>
     public double? SoundCheckDb { get; set; }
 
+    /// <summary>ReplayGain album gain in dB (REPLAYGAIN_ALBUM_GAIN); null when the file has none. Used by
+    /// "Volume levelling: By album".</summary>
+    public double? AlbumGainDb { get; set; }
+
+    /// <summary>Loudest sample of the song from REPLAYGAIN_TRACK_PEAK (1.0 = full scale); null when unknown.
+    /// Limits how much volume levelling may turn a quiet song up without clipping.</summary>
+    public double? TrackPeak { get; set; }
+
+    /// <summary>Loudest sample of the whole album from REPLAYGAIN_ALBUM_PEAK; null when unknown.</summary>
+    public double? AlbumPeak { get; set; }
+
     /// <summary>Lowercase SHA-256 hex of the lyrics text exactly as stored in the file; null when there are none.</summary>
     public string? LyricsHash { get; set; }
 
@@ -156,6 +167,9 @@ public sealed class Track
         Channels = scanned.Channels;
         Format = scanned.Format;
         SoundCheckDb = scanned.SoundCheckDb;
+        AlbumGainDb = scanned.AlbumGainDb;
+        TrackPeak = scanned.TrackPeak;
+        AlbumPeak = scanned.AlbumPeak;
         LyricsHash = scanned.LyricsHash;
         // Ratings are never imported from the file here: a file's rating is read only for songs newly added to the library.
     }

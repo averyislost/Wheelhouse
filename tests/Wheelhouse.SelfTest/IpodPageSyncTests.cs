@@ -74,9 +74,24 @@ public static class IpodPageSyncTests
         t.True("result: a new sync clears the mark, and a success leaves it off", !seenWhileSyncing && !page.ResultIsProblem);
 
         t.True("result: a runner that throws is a problem", await SyncWith(() => throw new InvalidOperationException("made up")));
+        await FailedIsNarrowerThanAProblem(t, SyncWith, page);
         t.True("result: a damaged record is a problem", await SyncWith(() => new IpodSyncResult(false,
             "Wheelhouse's notes about this iPod are damaged. Press Start fresh, then Sync. Nothing was changed.", 0, 0, 0, [], null, null,
             NeedsStartFresh: true)));
+        t.True("failed: a damaged record failed", page.LastSyncFailed);
+    }
+
+    private static async Task FailedIsNarrowerThanAProblem(Check t, Func<Func<IpodSyncResult>, Task<bool>> SyncWith, IpodPageViewModel page)
+    {
+        // "Failed" (the taskbar's red) is narrower than "a problem": only a sync that didn't happen, or crashed.
+        await SyncWith(() => Ok());
+        t.True("failed: a plain success didn't fail", !page.LastSyncFailed);
+        await SyncWith(() => new IpodSyncResult(true, "Your iPod was updated, but Wheelhouse hit a problem afterwards (made up).", 1, 0, 0, [], null, null));
+        t.True("failed: \"updated, but…\" is a problem but didn't fail", page.ResultIsProblem && !page.LastSyncFailed);
+        await SyncWith(() => new IpodSyncResult(false, "The sync was cancelled. Nothing was changed.", 0, 0, 0, [], null, null));
+        t.True("failed: a sync that didn't happen failed", page.LastSyncFailed);
+        await SyncWith(() => throw new InvalidOperationException("made up"));
+        t.True("failed: a runner that throws failed", page.LastSyncFailed);
     }
 
     /// <summary>Sync stays off while an eject runs, and after one that worked (the drive is going away).</summary>
@@ -486,6 +501,7 @@ public static class IpodPageSyncTests
         await sync;
         await page.WhenIdleAsync();
         t.True("sync: the runner saw the cancel", runner.Cancelled.SequenceEqual([true]));
+        t.True("sync: a sync stopped by the person isn't a failure (no red taskbar)", !page.LastSyncFailed);
         t.True("sync: a cancelled sync says so", page.ResultText == "The sync was cancelled. Nothing was changed." && !page.IsSyncing
             && !page.IsStopping && stopping, page.ResultText);
         t.True("sync: IsSyncing raised its change", seen.Contains(nameof(IpodPageViewModel.IsSyncing)));

@@ -99,6 +99,11 @@ public sealed partial class IpodPageViewModel
     /// but…" partial success; the page shows it in the error colour. Cleared when a new sync starts.</summary>
     public bool ResultIsProblem { get => _resultIsProblem; private set => Set(ref _resultIsProblem, value); }
 
+    private bool _lastSyncFailed;
+    /// <summary>The last sync didn't happen (the runner reported it not synced, or it crashed). Set before
+    /// <see cref="IsSyncing"/> turns off; cleared when a sync starts. The taskbar shows red for a while after one.</summary>
+    public bool LastSyncFailed { get => _lastSyncFailed; private set => Set(ref _lastSyncFailed, value); }
+
     /// <summary>Sets the result line and whether it reports a problem, together.</summary>
     private void ShowResult(string? text, bool problem)
     {
@@ -215,6 +220,7 @@ public sealed partial class IpodPageViewModel
         ProgressSong = null;
         ProgressValue = 0;
         ProgressIsIndeterminate = true;
+        LastSyncFailed = false;
         IsSyncing = true;
 
         SyncOutcome outcome;
@@ -236,6 +242,8 @@ public sealed partial class IpodPageViewModel
             _syncCts = null;
             IsStopping = false;
             if (!_disposed) load = ApplyOutcome(outcome, input, out eject);
+            // Stopped by the person: not a failure (the taskbar stays calm), unless the iPod changed since the preview.
+            if (cts.IsCancellationRequested && outcome.Shown is null) LastSyncFailed = false;
             // Last, so anything marked stale during the sync is planned again now (after a failure too).
             IsSyncing = false;
         }
@@ -281,6 +289,7 @@ public sealed partial class IpodPageViewModel
     private Task? ApplyOutcome(SyncOutcome outcome, IpodSyncInput input, out bool eject)
     {
         eject = false;
+        LastSyncFailed = outcome.Result is not { Synced: true };   // crashed, or the runner didn't sync
         if (outcome.Result is not { } result)
         {
             ShowResult(outcome.Crash, problem: true);

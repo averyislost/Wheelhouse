@@ -7,8 +7,8 @@ public sealed class LibraryData
 {
     /// <summary>1 = first format; 2 = songs carry Sound Check and a lyrics fingerprint; 3 = every artist, composer
     /// and genre in a file is kept, not just the first; 4 = tags made only of invisible characters read as blank
-    /// (older libraries are reread once).</summary>
-    public const int CurrentVersion = 4;
+    /// (older libraries are reread once); 5 = songs carry the ReplayGain album gain and peaks for volume levelling.</summary>
+    public const int CurrentVersion = 5;
 
     public int Version { get; set; } = CurrentVersion;
     public long NextId { get; set; } = 1;
