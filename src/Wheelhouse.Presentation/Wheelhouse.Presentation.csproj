@@ -7,5 +7,6 @@
     <InternalsVisibleTo Include="Wheelhouse.SelfTest" />
     <ProjectReference Include="../Wheelhouse.Core/Wheelhouse.Core.csproj" />
     <ProjectReference Include="../Wheelhouse.IPod/Wheelhouse.IPod.csproj" />
+    <ProjectReference Include="../Wheelhouse.Cd/Wheelhouse.Cd.csproj" />
   </ItemGroup>
 </Project>

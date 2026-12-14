@@ -1,0 +1,129 @@
+{
+  "generator": "tests/tools/make_cd_fixtures.py",
+  "tocs": [
+    {
+      "name": "plain",
+      "tracks": [
+        {
+          "number": 1,
+          "lba": 0,
+          "audio": true
+        },
+        {
+          "number": 2,
+          "lba": 15213,
+          "audio": true
+        },
+        {
+          "number": 3,
+          "lba": 32164,
+          "audio": true
+        },
+        {
+          "number": 4,
+          "lba": 46442,
+          "audio": true
+        },
+        {
+          "number": 5,
+          "lba": 63264,
+          "audio": true
+        },
+        {
+          "number": 6,
+          "lba": 80339,
+          "audio": true
+        }
+      ],
+      "leadout": 95312,
+      "musicbrainz": "49HHV7Eb8UKF3aQiNmu1GR8vKTY-",
+      "cddb": "3404f606",
+      "accuraterip_id1": "000513be",
+      "accuraterip_id2": "001b2231",
+      "accuraterip_count": 6
+    },
+    {
+      "name": "enhanced",
+      "tracks": [
+        {
+          "number": 1,
+          "lba": 0,
+          "audio": true
+        },
+        {
+          "number": 2,
+          "lba": 18000,
+          "audio": true
+        },
+        {
+          "number": 3,
+          "lba": 36500,
+          "audio": true
+        },
+        {
+          "number": 4,
+          "lba": 51000,
+          "audio": true
+        },
+        {
+          "number": 5,
+          "lba": 81000,
+          "audio": false
+        }
+      ],
+      "leadout": 120000,
+      "musicbrainz": "T2sw5uvX9vJ.ER0lc9GJkfS9C.0-",
+      "cddb": "39064005",
+      "accuraterip_id1": "000370dc",
+      "accuraterip_id2": "000e7cfd",
+      "accuraterip_count": 4
+    },
+    {
+      "name": "single",
+      "tracks": [
+        {
+          "number": 1,
+          "lba": 0,
+          "audio": true
+        }
+      ],
+      "leadout": 2000,
+      "musicbrainz": "0G8w4DsodtyL6TpmZjlMkrqLcQ4-",
+      "cddb": "02001a01",
+      "accuraterip_id1": "000007d0",
+      "accuraterip_id2": "00000fa1",
+      "accuraterip_count": 1
+    },
+    {
+      "name": "mixed",
+      "tracks": [
+        {
+          "number": 1,
+          "lba": 0,
+          "audio": false
+        },
+        {
+          "number": 2,
+          "lba": 21000,
+          "audio": true
+        },
+        {
+          "number": 3,
+          "lba": 40500,
+          "audio": true
+        },
+        {
+          "number": 4,
+          "lba": 52345,
+          "audio": true
+        }
+      ],
+      "leadout": 70000,
+      "musicbrainz": "C2LdIDubOQghUhRhXv683CmwPyk-",
+      "cddb": "3103a504",
+      "accuraterip_id1": "0002ce25",
+      "accuraterip_id2": "0009f650",
+      "accuraterip_count": 3
+    }
+  ]
+}

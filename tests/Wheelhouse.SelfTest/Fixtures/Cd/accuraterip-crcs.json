@@ -1,0 +1,99 @@
+{
+  "generator": "tests/tools/make_cd_fixtures.py",
+  "lcg": "state = state * 1664525 + 1013904223 mod 2^32, starting from the seed; each new state is one sample",
+  "tracks": [
+    {
+      "name": "a",
+      "seed": 1,
+      "sectors": 12,
+      "crcs": [
+        {
+          "index": 0,
+          "count": 3,
+          "v1": "e86aa9ac",
+          "v2": "e9053339"
+        },
+        {
+          "index": 1,
+          "count": 3,
+          "v1": "ca99e960",
+          "v2": "cb555e5d"
+        },
+        {
+          "index": 2,
+          "count": 3,
+          "v1": "137920d0",
+          "v2": "13b8f0af"
+        },
+        {
+          "index": 0,
+          "count": 1,
+          "v1": "3149e11c",
+          "v2": "3168c58b"
+        }
+      ]
+    },
+    {
+      "name": "b",
+      "seed": 2,
+      "sectors": 9,
+      "crcs": [
+        {
+          "index": 0,
+          "count": 3,
+          "v1": "a1ab2ba0",
+          "v2": "a1f63609"
+        },
+        {
+          "index": 1,
+          "count": 3,
+          "v1": "2a06ac86",
+          "v2": "2a726cda"
+        },
+        {
+          "index": 2,
+          "count": 3,
+          "v1": "42351a58",
+          "v2": "424a600d"
+        },
+        {
+          "index": 0,
+          "count": 1,
+          "v1": "00000000",
+          "v2": "00000000"
+        }
+      ]
+    },
+    {
+      "name": "c",
+      "seed": 3,
+      "sectors": 15,
+      "crcs": [
+        {
+          "index": 0,
+          "count": 3,
+          "v1": "35c2556c",
+          "v2": "36c8e5d8"
+        },
+        {
+          "index": 1,
+          "count": 3,
+          "v1": "644a1784",
+          "v2": "6570b9f9"
+        },
+        {
+          "index": 2,
+          "count": 3,
+          "v1": "bf96d848",
+          "v2": "c0198adb"
+        },
+        {
+          "index": 0,
+          "count": 1,
+          "v1": "910f1630",
+          "v2": "9171b6ba"
+        }
+      ]
+    }
+  ]
+}

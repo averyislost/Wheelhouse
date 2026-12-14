@@ -1,0 +1,47 @@
+namespace Wheelhouse.Cd;
+
+/// <summary>Which drive this is: vendor, model and firmware revision from SCSI INQUIRY. The serial number is never
+/// read or stored. <see cref="Key"/> names the drive in saved settings (its read offset).</summary>
+public sealed record DriveIdentity(string Vendor, string Model, string Revision)
+{
+    public string Key => $"{Vendor.Trim()}|{Model.Trim()}|{Revision.Trim()}";
+}
+
+/// <summary>A CD drive with a disc in it. The tests use a fake; <c>WindowsCdDrive</c> is the real one.</summary>
+public interface ICdDrive
+{
+    DriveIdentity Identity { get; }
+
+    CdToc ReadToc();
+
+    /// <summary>Reads <paramref name="count"/> raw audio sectors (2352 bytes each, at most 26 per call) starting at
+    /// <paramref name="lba"/> into <paramref name="into"/>. Throws <see cref="CdReadException"/> if the drive can't.</summary>
+    void ReadSectors(int lba, int count, Span<byte> into);
+
+    void Eject();
+}
+
+/// <summary>Why a read failed.</summary>
+public enum CdReadErrorKind
+{
+    /// <summary>These sectors couldn't be read (a scratch, a bad burn): the reader retries, then fills them with silence.</summary>
+    SectorError,
+    /// <summary>The disc was taken out (or the tray opened): reading stops.</summary>
+    NoDisc,
+    /// <summary>The drive itself went away (unplugged): reading stops.</summary>
+    DriveGone,
+}
+
+/// <summary>The drive couldn't read a sector (<see cref="CdReadErrorKind.SectorError"/>), or the disc or drive is gone.</summary>
+public class CdReadException : IOException
+{
+    public int Lba { get; }
+    public CdReadErrorKind Kind { get; }
+
+    public CdReadException(int lba, string message, CdReadErrorKind kind = CdReadErrorKind.SectorError, Exception? inner = null)
+        : base($"{message} (sector {lba})", inner)
+    {
+        Lba = lba;
+        Kind = kind;
+    }
+}

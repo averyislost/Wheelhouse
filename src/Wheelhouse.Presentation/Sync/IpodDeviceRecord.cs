@@ -172,8 +172,6 @@ public class IpodDeviceRecordStore
     /// <summary>The record file for an iPod.</summary>
     public string PathFor(string identity) => Path.Combine(_folder, IpodIdentity.FileKey(identity) + ".json");
 
-    private string BackupPath(string identity, int n) => Path.Combine(_folder, $"{IpodIdentity.FileKey(identity)}.bak{n}.json");
-
     /// <summary>
     /// Null = no record yet. A main file with bad or empty contents falls back to the newest good backup
     /// (<see cref="IpodDeviceRecord.LoadedFromBackup"/> is then set). A file that can't be opened right now (locked,
@@ -221,16 +219,54 @@ public class IpodDeviceRecordStore
 
     public virtual void Save(string identity, IpodDeviceRecord record)
     {
+        lock (_ioLock) SaveKey(IpodIdentity.FileKey(identity), record);
+    }
+
+    /// <summary><see cref="Save"/> by file key. Call inside <c>_ioLock</c>.</summary>
+    private void SaveKey(string key, IpodDeviceRecord record)
+    {
+        var path = Path.Combine(_folder, key + ".json");
+        var temp = path + ".tmp";
+        AtomicFile.WriteTemp(temp, stream => JsonSerializer.Serialize(stream, record, Json));
+        // Only a readable file is worth keeping as a backup; a damaged one must not push good backups out.
+        if (File.Exists(path) && TryRead(path) is not null) AtomicFile.RotateBackups(path, n => Path.Combine(_folder, $"{key}.bak{n}.json"), BackupCount);
+        AtomicFile.Swap(temp, path);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="edit"/> on every iPod this store remembers (read as <see cref="Load"/> does) and saves the
+    /// ones it changed (it returns true). Records that can't be read are skipped. Returns how many were saved. Used by
+    /// the CD import's "Add to iPod on next sync".
+    /// </summary>
+    public virtual int EditAll(Func<IpodDeviceRecord, bool> edit)
+    {
+        var saved = 0;
         lock (_ioLock)
         {
-            var path = PathFor(identity);
-            var temp = path + ".tmp";
-            AtomicFile.WriteTemp(temp, stream => JsonSerializer.Serialize(stream, record, Json));
-            // Only a readable file is worth keeping as a backup; a damaged one must not push good backups out.
-            if (File.Exists(path) && TryRead(path) is not null) AtomicFile.RotateBackups(path, n => BackupPath(identity, n), BackupCount);
-            AtomicFile.Swap(temp, path);
+            if (!Directory.Exists(_folder)) return 0;
+            foreach (var key in Keys())
+            {
+                IpodDeviceRecord? record;
+                try { record = LoadKey(key); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException) { continue; }
+                if (record is null || !edit(record)) continue;
+                try
+                {
+                    SaveKey(key, record);
+                    saved++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
         }
+        return saved;
     }
+
+    /// <summary>Every record's file key. Main files are "&lt;key&gt;.json"; backups are "&lt;key&gt;.bak&lt;n&gt;.json"
+    /// (a key may have only backups left).</summary>
+    private List<string> Keys() => Directory.EnumerateFiles(_folder, "*.json")
+        .Select(f => Path.GetFileNameWithoutExtension(f))
+        .Select(name => name.Contains('.') ? name[..name.IndexOf('.')] : name)
+        .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>
     /// Library song ids that are linked on any iPod this store remembers. Each iPod's record is read the same way as
@@ -243,12 +279,7 @@ public class IpodDeviceRecordStore
         lock (_ioLock)
         {
             if (!Directory.Exists(_folder)) return ids;
-            // Main files are "<key>.json"; backups are "<key>.bak<n>.json" (a key may have only backups left).
-            var keys = Directory.EnumerateFiles(_folder, "*.json")
-                .Select(f => Path.GetFileNameWithoutExtension(f))
-                .Select(name => name.Contains('.') ? name[..name.IndexOf('.')] : name)
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            foreach (var key in keys)
+            foreach (var key in Keys())
             {
                 IpodDeviceRecord? record;
                 try { record = LoadKey(key); }

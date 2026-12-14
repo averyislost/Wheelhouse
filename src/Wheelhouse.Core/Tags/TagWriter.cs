@@ -44,6 +44,43 @@ public static class TagWriter
         Refresh(t);
     }
 
+    /// <summary>
+    /// Writes an imported CD song's tags: names, numbers, year, genre, compilation, the front cover (if any) and the
+    /// MusicBrainz ids (if any). Used on the freshly converted file before it is moved into the library.
+    /// </summary>
+    public static void WriteImported(string path, ImportTags t)
+    {
+        using var file = TagLib.File.Create(path);
+        var tag = file.Tag;
+        tag.Title = NullIfEmpty(t.Title);
+        tag.Performers = ToArray(t.Artist);
+        tag.AlbumArtists = ToArray(t.AlbumArtist);
+        tag.Album = NullIfEmpty(t.Album);
+        tag.Genres = ToArray(t.Genre);
+        tag.Year = (uint)Math.Max(0, t.Year);
+        tag.Track = (uint)Math.Max(0, t.TrackNumber);
+        tag.TrackCount = (uint)Math.Max(0, t.TrackCount);
+        tag.Disc = (uint)Math.Max(0, t.DiscNumber);
+        tag.DiscCount = (uint)Math.Max(0, t.DiscCount);
+        CompilationFlag.Write(file, t.Compilation);
+        if (t.Cover is { Length: > 0 } cover)
+        {
+            var png = cover.Length > 3 && cover[0] == 0x89 && cover[1] == (byte)'P';
+            tag.Pictures = [new TagLib.Picture(new TagLib.ByteVector(cover))
+            {
+                Type = TagLib.PictureType.FrontCover,
+                MimeType = png ? "image/png" : "image/jpeg",
+            }];
+        }
+        if (t.MusicBrainzReleaseId is { } release) tag.MusicBrainzReleaseId = release;
+        if (t.MusicBrainzReleaseGroupId is { } group) tag.MusicBrainzReleaseGroupId = group;
+        if (t.MusicBrainzAlbumArtistId is { } albumArtist) tag.MusicBrainzReleaseArtistId = albumArtist;
+        if (t.MusicBrainzArtistId is { } artist) tag.MusicBrainzArtistId = artist;
+        if (t.MusicBrainzRecordingId is { } recording) tag.MusicBrainzTrackId = recording;
+        if (t.MusicBrainzDiscId is { } disc) tag.MusicBrainzDiscId = disc;
+        file.Save();
+    }
+
     private static void Refresh(Track t)
     {
         var info = new FileInfo(t.Path);

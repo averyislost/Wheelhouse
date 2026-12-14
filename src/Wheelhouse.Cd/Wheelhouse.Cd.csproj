@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Audio CD reading and checking: TOC, disc ids, careful reading, AccurateRip, file names.
+       Pure logic plus (later) one Windows drive class behind ICdDrive; Windows-only at run time, like Playback. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Wheelhouse.Cd</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Wheelhouse.SelfTest" />
+    <ProjectReference Include="../Wheelhouse.Core/Wheelhouse.Core.csproj" />
+  </ItemGroup>
+</Project>

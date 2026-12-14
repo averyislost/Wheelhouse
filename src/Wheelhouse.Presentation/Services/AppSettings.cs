@@ -74,6 +74,20 @@ public sealed class AppSettings
     /// from the next song.</summary>
     public Wheelhouse.Core.Playback.VolumeLevellingMode VolumeLevelling { get; set; } = Wheelhouse.Core.Playback.VolumeLevellingMode.Off;
 
+    // CD import (see Cd/RipSettings for the defaults). All optional: older settings files don't have them.
+    /// <summary>The import format; null = ALAC.</summary>
+    public Wheelhouse.Core.Conversion.RipCodec? RipFormat { get; set; }
+    /// <summary>AAC/MP3 bit rate in kbps (one of RipFormat.Bitrates); null or another value = 256.</summary>
+    public int? RipBitrate { get; set; }
+    /// <summary>null = Careful + checked.</summary>
+    public Wheelhouse.Cd.RipAccuracy? RipAccuracy { get; set; }
+    /// <summary>Where imported songs go; null = the first watched music folder.</summary>
+    public string? RipFolder { get; set; }
+    public bool? RipEjectWhenDone { get; set; }
+    public bool? RipAddToIpod { get; set; }
+    /// <summary>CD drives' read offsets in samples, by drive identity (vendor|model|revision; never a serial).</summary>
+    public Dictionary<string, int>? DriveOffsets { get; set; }
+
     public Wheelhouse.Core.Playback.PlaybackOptions ToPlaybackOptions() => new(
         SmoothTransport ? Math.Clamp(SmoothTransportMs, 20, 1000) : 0,
         Math.Clamp(FadeInMs, 0, 10000),
@@ -110,6 +124,7 @@ public sealed class SettingsStore
                 if (!Enum.IsDefined(settings.NowPlayingLine)) settings.NowPlayingLine = NowPlayingLineMode.ArtistAlbum;
                 if (!Enum.IsDefined(settings.SortColumn)) settings.SortColumn = TrackSortColumn.None;
                 if (settings.SongListColumns is not null) settings.SongListColumns = SongColumns.Normalize(settings.SongListColumns);
+                Cd.RipSettings.Normalize(settings);
                 return settings;
             }
         }

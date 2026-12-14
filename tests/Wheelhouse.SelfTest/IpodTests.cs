@@ -152,6 +152,7 @@ public static class IpodTests
         IpodFormatRulesTests.Run(t);
         ConversionQueueTests.Run(t);
         IpodWatcherTests.RunAsync(t).GetAwaiter().GetResult();
+        CdTests.Run(t);                   // CD ripping: TOC, disc ids, AccurateRip, careful reading, names
     }
 
     /// <summary>
