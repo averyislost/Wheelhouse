@@ -62,6 +62,10 @@ public sealed class IpodSelection
     /// <summary>Track.AlbumKey.</summary>
     public List<string> AlbumKeys { get; set; } = [];
 
+    /// <summary>The <paramref name="albumKeys"/> that aren't ticked yet, each once.</summary>
+    public List<string> MissingAlbums(IEnumerable<string> albumKeys) =>
+        albumKeys.Distinct(StringComparer.OrdinalIgnoreCase).Where(k => !AlbumKeys.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
+
     /// <summary>A deep copy (the page hands copies to background work and never changes a shared one).</summary>
     public IpodSelection Clone() => new()
     {
@@ -235,8 +239,10 @@ public class IpodDeviceRecordStore
 
     /// <summary>
     /// Runs <paramref name="edit"/> on every iPod this store remembers (read as <see cref="Load"/> does) and saves the
-    /// ones it changed (it returns true). Records that can't be read are skipped. Returns how many were saved. Used by
-    /// the CD import's "Add to iPod on next sync".
+    /// ones it changed (it returns true). Records that can't be read are skipped, and so are those that came from
+    /// a backup (<see cref="IpodDeviceRecord.LoadedFromBackup"/>): saving one would make the old copy look current, and
+    /// plays could be counted twice. Returns how many were saved. It doesn't know about a running sync or an open
+    /// page: use <see cref="IIpodAccess.AddAlbums"/> for choices.
     /// </summary>
     public virtual int EditAll(Func<IpodDeviceRecord, bool> edit)
     {
@@ -249,7 +255,7 @@ public class IpodDeviceRecordStore
                 IpodDeviceRecord? record;
                 try { record = LoadKey(key); }
                 catch (Exception ex) when (ex is IOException or InvalidDataException) { continue; }
-                if (record is null || !edit(record)) continue;
+                if (record is null || record.LoadedFromBackup || !edit(record)) continue;
                 try
                 {
                     SaveKey(key, record);

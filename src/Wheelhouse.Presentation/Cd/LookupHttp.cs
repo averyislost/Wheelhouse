@@ -58,6 +58,7 @@ internal sealed class LookupHttp : IDisposable
             if (_last is { } last)
             {
                 var wait = last + _options.Spacing - _options.Now();
+                if (wait > _options.Spacing) wait = _options.Spacing;   // the PC's clock was set back
                 if (wait > TimeSpan.Zero) await _options.Delay(wait, ct).ConfigureAwait(false);
             }
             _last = _options.Now();

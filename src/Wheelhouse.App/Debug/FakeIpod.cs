@@ -172,6 +172,10 @@ public sealed class PracticeIpodAccess : IIpodAccess
     public void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone, IpodFormatSettings? format = null) =>
         _inner.SaveChoices(identity, mode, selection, ejectWhenDone, format);
 
+    public int AddAlbums(IReadOnlyList<string> albumKeys) => _inner.AddAlbums(albumKeys);
+
+    public event EventHandler<IReadOnlyList<string>>? AlbumsAdded { add => _inner.AlbumsAdded += value; remove => _inner.AlbumsAdded -= value; }
+
     /// <summary>Scripted: a backup step, then 20 made-up copies 400 ms apart. Never calls the runner, never writes.</summary>
     public IpodSyncResult Sync(string root, IpodSyncPlan plan, IpodSyncInput input,
         IProgress<IpodSyncProgress>? progress, CancellationToken ct, bool startFresh)

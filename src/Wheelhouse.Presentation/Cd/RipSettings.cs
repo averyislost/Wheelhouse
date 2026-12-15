@@ -36,11 +36,15 @@ public static class RipSettings
 
     public static void SetOffset(AppSettings s, string driveKey, int offset)
     {
-        if (!IsUsable(offset)) return;
+        if (!IsUsable(offset) || !NamesADrive(driveKey)) return;
         (s.DriveOffsets ??= new Dictionary<string, int>())[driveKey] = offset;
     }
 
     public static bool IsUsable(int offset) => Math.Abs(offset) <= OffsetFinder.MaxOffset;
+
+    /// <summary>False for the key all drives share that wouldn't say what they are (<see cref="DriveIdentity.Unknown"/>):
+    /// an offset saved under it would be used for another drive.</summary>
+    private static bool NamesADrive(string? key) => !string.IsNullOrWhiteSpace(key) && key != DriveIdentity.Unknown.Key;
 
     /// <summary>Values a hand-edited settings file might hold that mean nothing are read as "not set".</summary>
     internal static void Normalize(AppSettings s)
@@ -50,6 +54,6 @@ public static class RipSettings
         if (s.RipBitrate is { } b && !RipFormat.Bitrates.Contains(b)) s.RipBitrate = null;
         if (s.DriveOffsets is { } map)
             foreach (var key in map.Keys.ToList())
-                if (string.IsNullOrWhiteSpace(key) || !IsUsable(map[key])) map.Remove(key);
+                if (!NamesADrive(key) ||!IsUsable(map[key])) map.Remove(key);
     }
 }

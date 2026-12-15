@@ -157,7 +157,7 @@ public static class CdTests
 
     /// <summary>A dBAR file by hand: per pressing a header (track count, id1, id2, CDDB id), then per track
     /// confidence (1 byte) + CRC + frame-450 CRC (all little-endian).</summary>
-    private static byte[] Dbar(params (uint Id1, uint Id2, uint Cddb, (byte Conf, uint Crc, uint F450)[] Tracks)[] pressings)
+    internal static byte[] Dbar(params (uint Id1, uint Id2, uint Cddb, (byte Conf, uint Crc, uint F450)[] Tracks)[] pressings)
     {
         var b = new List<byte>();
         foreach (var p in pressings)
@@ -222,14 +222,33 @@ public static class CdTests
         catch (T) { return true; }
     }
 
-    /// <summary>A 3-track disc of LCG samples; <see cref="ReadWithOffset"/> returns a track as a drive with that
-    /// read offset delivers it (true sample i at index margin + i + offset), zeros outside the disc.</summary>
-    private sealed class OffsetDisc
+    /// <summary>A disc of LCG samples (3 tracks unless told otherwise); <see cref="ReadWithOffset"/> returns a track as
+    /// a drive with that read offset delivers it (true sample i at index margin + i + offset), zeros outside the disc.
+    /// The ripper's checks (<see cref="CdRipperTests"/>) use it too.</summary>
+    internal sealed class OffsetDisc
     {
         public readonly uint[] Samples;
-        public readonly int[] StartSector = [0, 20, 45];
-        public readonly int[] Sectors = [20, 25, 22];
-        public OffsetDisc() => Samples = Lcg(99, 67 * 588);
+        public readonly int[] StartSector;
+        public readonly int[] Sectors;
+        public OffsetDisc(params int[] sectors)
+        {
+            Sectors = sectors.Length > 0 ? sectors : [20, 25, 22];
+            StartSector = Sectors.Select((_, i) => Sectors.Take(i).Sum()).ToArray();
+            Samples = Lcg(99, Sectors.Sum() * 588);
+        }
+
+        /// <summary>The track's samples as they are on the disc (what a drive corrected for its offset gives).</summary>
+        public byte[] TrueTrack(int track) => Bytes(Samples.AsSpan(StartSector[track] * 588, Sectors[track] * 588).ToArray());
+
+        /// <summary>One raw sector as a drive with this read offset delivers it.</summary>
+        public void ReadSector(int lba, int offset, Span<byte> into)
+        {
+            for (var i = 0; i < 588; i++)
+            {
+                var k = lba * 588 + i - offset;
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(into[(i * 4)..], k >= 0 && k < Samples.Length ? Samples[k] : 0);
+            }
+        }
 
         public byte[] ReadWithOffset(int track, int offset, int marginSectors = 10)
         {
@@ -245,8 +264,7 @@ public static class CdTests
             return Bytes(a);
         }
 
-        public ArCrc TrueCrc(int track) =>
-            AccurateRip.Crc(Bytes(Samples.AsSpan(StartSector[track] * 588, Sectors[track] * 588).ToArray()), track, 3);
+        public ArCrc TrueCrc(int track) => AccurateRip.Crc(TrueTrack(track), track, Sectors.Length);
     }
 
     private static void OffsetChecks(Check t)
@@ -275,7 +293,7 @@ public static class CdTests
 
         // Re-cutting: once the offset is known, the margins already read give the true track.
         var read = disc.ReadWithOffset(1, -1164);
-        var audio = new TrackAudio(read, 10, 0, 0);
+        var audio = new TrackAudio(read, 10);
         t.Equal("re-cut: the margins give the track at the found offset", crcs[1], AccurateRip.Crc(audio.Cut(-1164), 1, 3));
         t.Equal("re-cut: the track's sample count", 25 * 588, audio.TrackSamples);
 
@@ -295,6 +313,13 @@ public static class CdTests
         t.True("offset votes: two tracks in different pressings don't count", votes.Found is null);
         votes.Add(2, [new OffsetCandidate(-30, 3, false, 0), new OffsetCandidate(667, 2, false, 0)]);
         t.Equal("offset votes: confidence ≥ 2 on two tracks of one pressing = found", 667, votes.Found);
+        t.Equal("offset votes: … certain, as long as it is the only one", 667, votes.Certain);
+        votes.Add(0, [new OffsetCandidate(667, 5, false, 1)]);
+        t.Equal("offset votes: the same offset in another pressing is no doubt", 667, votes.Certain);
+        votes.Add(0, [new OffsetCandidate(767, 200, false, 2)]);
+        t.Equal("offset votes: another offset on one track is no doubt", 667, votes.Certain);
+        votes.Add(1, [new OffsetCandidate(767, 200, false, 2)]);
+        t.True("offset votes: another offset on two tracks = not certain", votes is { Certain: null, Found: not null });
     }
 
     // ---- Task 3: careful reading -------------------------------------------------------------------------------
@@ -511,6 +536,23 @@ public static class CdTests
         t.Equal("cache: one cache-defeat read between the passes and one per round", 1 + SecureReader.MaxRereads, runs.Count);
         t.True("cache: … consecutive ones read different sectors", runs.Zip(runs.Skip(1)).All(p => !p.First.Overlaps(p.Second)));
         t.True("cache: … each still ≥ 4 MB", runs.All(r => r.Count >= SecureReader.CacheDefeatSectors));
+
+        // A drive won't read a data track as audio, so it can't push anything out of the cache: only songs are used.
+        foreach (var (name, mixed, dataFrom, dataTo) in new[]
+                 {
+                     ("data first", Toc(20000, (1, 0, false), (2, 5000, true), (3, 9000, true)), 0, 5000),
+                     ("data in the middle", Toc(20000, (1, 0, true), (2, 5000, true), (3, 9000, false), (4, 12000, true)), 9000, 12000),
+                     ("data first, little room", Toc(5000, (1, 0, false), (2, 4000, true), (3, 4500, true)), 0, 4000),
+                 })
+        {
+            var drive = new FakeCdDrive(mixed);
+            drive.RandomSectors.Add(mixed.Track(2).StartLba + 100);   // never settles: every round runs
+            SecureReader.ReadTrack(drive, mixed, 2, RipAccuracy.CarefulChecked, null, CancellationToken.None);
+            t.True($"cache: {name}: the data track is never read", drive.Calls.All(x => x.Lba + x.Count <= dataFrom || x.Lba >= dataTo));
+            var (from, to) = (mixed.Track(2).StartLba - 10, mixed.Track(3).StartLba + 10);
+            var elsewhere = drive.Calls.Where(x => x.Lba + x.Count <= from || x.Lba >= to).Sum(x => x.Count);
+            t.True($"cache: {name}: each round still reads 4 MB of songs", elsewhere >= 17 * SecureReader.CacheDefeatSectors, elsewhere.ToString());
+        }
     }
 
     private static void ReadErrorChecks(Check t, CdToc toc)
@@ -534,8 +576,8 @@ public static class CdTests
         var deadCareful = new FakeCdDrive(toc);
         deadCareful.Failing[125] = _ => true;
         var c = SecureReader.ReadTrack(deadCareful, toc, 2, RipAccuracy.CarefulChecked, null, CancellationToken.None);
-        t.True("read error (careful): a sector that never reads is Unsure and silence",
-            c.Unsure == 1 && c.Unreadable == 1 && c.Fixed == 0 && Zeros(c, 125 - 90), $"unsure {c.Unsure}, unreadable {c.Unreadable}, fixed {c.Fixed}");
+        t.True("read error (careful): a sector that never reads is Unreadable and silence",
+            c.Unsure == 0 && c.Unreadable == 1 && !c.IsClean && c.FlawedSectors.SequenceEqual([new FlawedSector(125 - 90, SectorFlaw.Unreadable)]) && c.Fixed == 0 && Zeros(c, 125 - 90), $"unsure {c.Unsure}, unreadable {c.Unreadable}, fixed {c.Fixed}");
         t.True("read error (careful): … the rest is read", Enumerable.Range(0, 80).Where(i => i != 125 - 90).All(i => SectorIsGood(c, i, 90 + i)));
         // Each pass/round tries a dead sector 3 times (block, block again, alone). After MinRereads rounds a block with a
         // sector that never gave a value is left alone: 2 passes + 3 rounds, not 2 + 16.
@@ -550,7 +592,7 @@ public static class CdTests
         // Per pass/round: 3 blocks × (2 block tries + 26 single sectors) + the clean blocks; 2 passes + 3 rounds ≈ 430.
         var insideCalls = deadMany.Calls.Count(x => x.Lba < 170 && x.Lba + x.Count > 90);
         t.True("read error (careful): several dead sectors: attempts stay bounded",
-            insideCalls <= 450 && dm.Unreadable == 4 && dm.Unsure == 4, $"{insideCalls} calls on the track, unreadable {dm.Unreadable}, unsure {dm.Unsure}");
+            insideCalls <= 450 && dm.Unreadable == 4 && dm.Unsure == 0, $"{insideCalls} calls on the track, unreadable {dm.Unreadable}, unsure {dm.Unsure}");
 
         var onceCareful = new FakeCdDrive(toc);
         onceCareful.Failing[125] = n => n == 1;

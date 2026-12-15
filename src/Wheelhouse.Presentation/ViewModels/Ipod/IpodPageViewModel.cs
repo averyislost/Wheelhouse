@@ -97,6 +97,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         UntickAllCommand = new RelayCommand(p => SetListTicked(p, false), p => CanSetListTicked(p, false));
         PropertyChanged += OnOwnPropertyChanged;
         _library.Changed += OnLibraryChanged;
+        _access.AlbumsAdded += OnAlbumsAdded;
     }
 
     public string Root { get; }
@@ -262,6 +263,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
             SetFormatChoices(IpodFormatSettings.From(_record));
             _choicesLoaded = r.Damaged is null;
         }
+        TakeInAddedAlbums();
         if (_saveChoicesAfterLoad)
         {
             // Choices changed during a sync: now that the record the sync wrote has been read, store them in it.
@@ -427,7 +429,58 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         _damagedNotice = null;
         RebuildNotices();
         OnPropertyChanged(nameof(CanSync));
+        TakeInAddedAlbums();
         ScheduleReplan();
+    }
+
+    // ---------- Albums added by a CD import ----------
+
+    /// <summary>Albums added elsewhere that aren't in <see cref="_selection"/> yet (guarded by itself).</summary>
+    private readonly List<string> _addedAlbums = [];
+
+    private void OnAlbumsAdded(object? sender, IReadOnlyList<string> albumKeys)
+    {
+        lock (_addedAlbums) _addedAlbums.AddRange(albumKeys);
+        _ui.Post(() =>
+        {
+            lock (_applyGate)
+                if (!_disposed) TakeInAddedAlbums();
+        });
+    }
+
+    /// <summary>Ticks the added albums in the choices on screen and saves those, so a save of older choices can't undo
+    /// them. Until the choices have been read they wait for the next load. Only Selected mode needs them.</summary>
+    private void TakeInAddedAlbums()
+    {
+        if (!_choicesLoaded && !_startFresh) return;
+        List<string> missing;
+        lock (_addedAlbums)
+        {
+            missing = _mode == IpodSyncMode.Selected ? _selection.MissingAlbums(_addedAlbums) : [];
+            _addedAlbums.Clear();
+        }
+        if (missing.Count == 0) return;
+        var selection = _selection.Clone();
+        selection.AlbumKeys.AddRange(missing);
+        _selection = selection;
+        _selectionVersion++;
+        ScheduleSaveChoices();
+        if (IsSyncing) _saveChoicesAfterLoad = true;   // the save above may be skipped: the sync can be the first to write this record
+        if (!IsActive || IsSyncing) _rowsStale = true;
+        else
+        {
+            ScheduleRowsBuild();
+            ScheduleTotal();
+        }
+        ScheduleReplan();
+    }
+
+    /// <summary><paramref name="selection"/> with the added albums that this page hasn't taken in yet.</summary>
+    private IpodSelection WithAddedAlbums(IpodSyncMode mode, IpodSelection selection)
+    {
+        if (mode != IpodSyncMode.Selected) return selection;
+        lock (_addedAlbums) selection.AlbumKeys.AddRange(selection.MissingAlbums(_addedAlbums));
+        return selection;
     }
 
     // ---------- Sync music mode and "Eject when done" ----------
@@ -493,7 +546,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         if (_identity is not { } identity || RecordDamaged || RecordBusy || _record?.LoadedFromBackup == true || _startFresh) return;
         var version = Next(ref _saveVersion);
         var (mode, selection, eject, format) = (_mode, _selection.Clone(), _ejectWhenDone, CurrentFormat());
-        Volatile.Write(ref _pendingSave, new PendingSave(version, () => _access.SaveChoices(identity, mode, selection, eject, format)));
+        Volatile.Write(ref _pendingSave, new PendingSave(version, () => _access.SaveChoices(identity, mode, WithAddedAlbums(mode, selection), eject, format)));
         StartJob(Options.SaveDelay, () => Is(ref _saveVersion, version), () =>
             Interlocked.Exchange(ref _pendingSave, null) is { } save ? RunSave(save) : null);
     }
@@ -577,6 +630,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
             _disposed = true;
         }
         _library.Changed -= OnLibraryChanged;
+        _access.AlbumsAdded -= OnAlbumsAdded;
         // An open Formats window closes with its page (e.g. the iPod was unplugged).
         _formatsList?.Close();
         _cts.Cancel();

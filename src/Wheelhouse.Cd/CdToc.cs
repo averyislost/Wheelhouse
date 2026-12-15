@@ -31,6 +31,24 @@ public sealed record CdToc(IReadOnlyList<CdTrack> Tracks, int LeadOutLba)
     /// <summary>Where the audio ends: the lead-out, or on an enhanced CD the data track's start − 11400.</summary>
     public int AudioLeadOutLba => IsEnhanced ? Tracks[^1].StartLba - CdAudio.SessionGapSectors : LeadOutLba;
 
+    /// <summary>The same disc, as far as its table of contents tells (the record's own equality compares the lists' references).</summary>
+    public bool IsSameDisc(CdToc other) => LeadOutLba == other.LeadOutLba && Tracks.SequenceEqual(other.Tracks);
+
+    /// <summary>The stretches of neighbouring audio tracks, each up to the next data track or the end of the audio. The
+    /// first starts at sector 0 when the disc begins with a song (its track 1 may start a little later).</summary>
+    public IReadOnlyList<(int From, int To)> AudioStretches()
+    {
+        var stretches = new List<(int From, int To)>();
+        for (var i = 0; i < Tracks.Count; i++)
+        {
+            if (!Tracks[i].IsAudio) continue;
+            var from = i == 0 ? 0 : Tracks[i].StartLba;
+            while (i + 1 < Tracks.Count && Tracks[i + 1].IsAudio) i++;
+            stretches.Add((from, Tracks[i].StartLba + LengthSectors(Tracks[i].Number)));
+        }
+        return stretches;
+    }
+
     public CdTrack Track(int number) =>
         Tracks.FirstOrDefault(t => t.Number == number) ?? throw new ArgumentOutOfRangeException(nameof(number), $"No track {number} on this disc.");
 

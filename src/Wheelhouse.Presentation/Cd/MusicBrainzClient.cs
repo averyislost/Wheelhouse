@@ -25,8 +25,9 @@ public sealed class MusicBrainzClient(HttpMessageHandler handler, LookupOptions?
         var discId = DiscIds.MusicBrainz(toc);
         var audioCount = toc.AudioTracks.Count;
         var byId = await _http.GetAsync($"{Root}{Uri.EscapeDataString(discId)}?{Inc}", "application/json", ct).ConfigureAwait(false);
-        if (byId.Ok) return new ReleaseLookupResult(Parse(byId.Body!, discId, audioCount), false);
-        if (!byId.NotFound) return ReleaseLookupResult.Unavailable;
+        if (byId.Ok && Parse(byId.Body!, discId, audioCount) is { Count: > 0 } known) return new ReleaseLookupResult(known, false);
+        if (!byId.Ok && !byId.NotFound) return ReleaseLookupResult.Unavailable;
+        // Not known, or an answer without releases: MusicBrainz sends its "CD stub" (names someone typed in, not a release) when that is all it has.
 
         var tocText = DiscIds.MusicBrainzToc(toc).Replace(' ', '+');
         var fuzzy = await _http.GetAsync($"{Root}-?toc={tocText}&{Inc}", "application/json", ct).ConfigureAwait(false);
@@ -49,7 +50,8 @@ public sealed class MusicBrainzClient(HttpMessageHandler handler, LookupOptions?
                 if (ParseRelease(release, discId, audioCount) is { } choice) list.Add(choice);
             return list;
         }
-        catch (JsonException)
+        // InvalidOperationException: a text in it isn't valid Unicode, which only shows when it is taken out.
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
             return [];
         }

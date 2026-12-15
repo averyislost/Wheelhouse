@@ -23,6 +23,7 @@ public static class IpodAccessTests
         Choices(t, dir);
         Forwarding(t, dir);
         SaveDuringSync(t, dir);
+        AlbumsAddedDuringSync(t, dir);
         EjectChecksTheDrive(t, dir);
     }
 
@@ -195,5 +196,34 @@ public static class IpodAccessTests
         t.True("the sync worked", result.Synced, result.Message);
         t.True("afterwards the record has the sync's links and the new choices", record.Songs.Count == 12 && record.Fingerprint is not null
             && record.Mode == IpodSyncMode.Selected && record.EjectWhenDone && record.Selection.Genres.SequenceEqual(["Mid Sync"]));
+    }
+
+    /// <summary>Albums added during a sync (by a CD import) don't wait for it, and are in the record once it has ended.</summary>
+    private static void AlbumsAddedDuringSync(Check t, string dir)
+    {
+        using var r = IpodSyncRunnerTests.MakeRig(dir, Enumerable.Range(1, 12).ToList(), 0, withPlayCounts: false);
+        var scripted = new ScriptedRunner { Gate = new ManualResetEventSlim() };
+        // As the real runner does at the end: the record gets the choices the sync was given.
+        scripted.Next.Enqueue((_, _, _) =>
+        {
+            r.Records.Save(Identity, new IpodDeviceRecord { Mode = IpodSyncMode.Selected, Selection = new IpodSelection { Genres = ["Pop"] }, Fingerprint = "synced" });
+            return new IpodSyncResult(true, "Synced", 0, 0, 0, [], null, null);
+        });
+        var access = TestAccess.For(r, scripted, []);
+        access.SaveChoices(Identity, IpodSyncMode.Selected, new IpodSelection { Genres = ["Pop"] }, false);
+        var input = IpodSyncRunnerTests.Input(r, noRecord: true);
+        var plan = IpodSyncPlanner.Plan(input);
+        var sync = Task.Run(() => access.Sync(r.Root, plan, input, null, CancellationToken.None, false));
+        t.True("albums added mid-sync: the sync is running", SpinWait.SpinUntil(() => scripted.Calls.Count == 1, 5000));
+        var add = Task.Run(() => access.AddAlbums(["band\u001fone", "band\u001ftwo", "BAND\u001fONE"]));
+        var returned = add.Wait(TimeSpan.FromSeconds(30));
+        t.True("albums added mid-sync: doesn't wait for the sync, and counts the iPod", returned && add.Result == 1 && !sync.IsCompleted);
+        scripted.Gate.Set();
+        sync.GetAwaiter().GetResult();
+        add.GetAwaiter().GetResult();
+        var record = r.Records.Load(Identity)!;
+        t.True("albums added mid-sync: in the record the sync wrote, each once", record.Fingerprint == "synced" && record.Selection.Genres.SequenceEqual(["Pop"])
+            && record.Selection.AlbumKeys.SequenceEqual(["band\u001fone", "band\u001ftwo"]), string.Join(" | ", record.Selection.AlbumKeys));
+        t.True("albums added: again = nothing to do", access.AddAlbums(["Band\u001fOne"]) == 0 && r.Records.Load(Identity)!.Selection.AlbumKeys.Count == 2);
     }
 }

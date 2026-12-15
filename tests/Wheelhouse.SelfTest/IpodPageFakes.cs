@@ -101,6 +101,8 @@ internal sealed class WrappedAccess(IIpodAccess inner) : IIpodAccess
     }
     public IpodSyncResult Sync(string root, IpodSyncPlan plan, IpodSyncInput input,
         IProgress<IpodSyncProgress>? progress, CancellationToken ct, bool startFresh) => inner.Sync(root, plan, input, progress, ct, startFresh);
+    public int AddAlbums(IReadOnlyList<string> albumKeys) => inner.AddAlbums(albumKeys);
+    public event EventHandler<IReadOnlyList<string>>? AlbumsAdded { add => inner.AlbumsAdded += value; remove => inner.AlbumsAdded -= value; }
     public string? Eject(string root) => inner.Eject(root);
     public string? CoverHash(Wheelhouse.Core.Models.Track track) => inner.CoverHash(track);
     public bool IsPresent(string root) => inner.IsPresent(root);

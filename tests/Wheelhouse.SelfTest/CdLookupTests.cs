@@ -146,6 +146,18 @@ internal static class CdLookupTests
             t.True("musicbrainz: … and its releases are offered", r.Releases.Count == 1 && r.Releases[0].Album == "The Album" && !r.Offline);
         }
 
+        // MusicBrainz answers a disc id it only has a "CD stub" for with the stub: no releases in it, so that counts as
+        // not knowing the disc.
+        http.Requests.Clear();
+        http.Respond = (url, _) => Task.FromResult(url.Contains("toc=") ? FakeHttp.Json(TocAnswer(one))
+            : FakeHttp.Json($$"""{ "id": "{{ExampleId}}", "title": "A stub", "artist": "Someone", "track-count": 6, "tracks": [ { "title": "x" } ] }"""));
+        using (var mb = new MusicBrainzClient(http, Options(clock)))
+        {
+            var r = mb.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult();
+            t.True("musicbrainz: an answer without releases (a CD stub) falls back to the toc look-up too",
+                http.Requests.Count == 2 && r.Releases.Count == 1 && r.Releases[0].Album == "The Album", $"{http.Requests.Count} requests, {r.Releases.Count} releases");
+        }
+
         // Neither knows it.
         http.Requests.Clear();
         http.Respond = (url, _) => Task.FromResult(url.Contains("toc=") ? FakeHttp.Json(TocAnswer()) : new HttpResponseMessage(HttpStatusCode.NotFound));
@@ -205,6 +217,22 @@ internal static class CdLookupTests
             var r = mb.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult();
             t.True("musicbrainz: a damaged answer → no choices, no exception", r.Releases.Count == 0);
         }
+
+        // Well-formed JSON whose text isn't valid Unicode: the JSON reader only notices when the text is taken out.
+        var good = System.Text.Encoding.UTF8.GetBytes(DiscAnswer(Release(Guid1, "Al#bum", Credit("The Band", "a1"), "1991", Medium(1, 6, ExampleId))));
+        var badByte = good.ToArray();
+        badByte[Array.IndexOf(badByte, (byte)'#')] = 0xFF;
+        var surrogate = System.Text.Encoding.UTF8.GetBytes(System.Text.Encoding.UTF8.GetString(good).Replace("#", @"\ud800"));
+        foreach (var (name, bytes) in new[] { ("a byte that isn't UTF-8", badByte), ("half a surrogate pair", surrogate) })
+        {
+            http.Respond = (_, _) => Task.FromResult(FakeHttp.Bytes(bytes));
+            using var mb = new MusicBrainzClient(http, Options(clock));
+            Exception? thrown = null;
+            var count = -1;
+            try { count = mb.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult().Releases.Count; }
+            catch (Exception e) { thrown = e; }
+            t.True($"musicbrainz: {name} in a name → no choices, no exception", thrown is null && count == 0, thrown?.GetType().Name ?? count.ToString());
+        }
     }
 
     private static void PacingAndFailureChecks(Check t)
@@ -222,6 +250,10 @@ internal static class CdLookupTests
             var waits = clock.Waits.Count;
             mb.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult();
             t.Equal("musicbrainz: … no waiting when the last request was long ago", waits + 1, clock.Waits.Count);   // only the toc request waits
+            clock.Waits.Clear();
+            clock.Pass(TimeSpan.FromHours(-3));   // the PC's clock is set back
+            mb.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult();
+            t.True("musicbrainz: … a clock set back doesn't make it wait longer than 1 s", clock.Waits.Count == 2 && clock.Waits.All(w => w <= TimeSpan.FromSeconds(1)), string.Join(", ", clock.Waits));
         }
 
         // Offline (the request fails) → an empty result, not an exception.

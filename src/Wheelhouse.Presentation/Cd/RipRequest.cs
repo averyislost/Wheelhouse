@@ -9,8 +9,9 @@ public sealed record RipSong(int Number, string Title, string Artist);
 /// <summary>
 /// Everything one import needs: the drive and its TOC, the ticked songs, the album's names (as edited on the page),
 /// the cover and MusicBrainz release (for the ids in the tags; null when none was found), and the settings.
-/// <see cref="KnownOffset"/> is the drive's saved read offset, if any; when an import finds it,
-/// <see cref="OnOffsetFound"/> gets the drive key (<see cref="DriveIdentity.Key"/>) and the offset to save.
+/// <see cref="KnownOffset"/> is the drive's saved read offset, if any. When an import finds it, or finds that the saved
+/// one is wrong, <see cref="OnOffsetFound"/> gets the drive key (<see cref="DriveIdentity.Key"/>) and the offset to save,
+/// once, after the last song.
 /// </summary>
 public sealed record RipRequest(
     ICdDrive Drive,

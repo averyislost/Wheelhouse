@@ -26,6 +26,13 @@ public interface IIpodAccess
     /// <summary>Stores Sync music mode, selection, "Eject when done" and (when given) the format settings in the record,
     /// keeping everything else. Does nothing if the stored record came from a backup. Calls are serialised.</summary>
     void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone, IpodFormatSettings? format = null);
+    /// <summary>Ticks albums (Track.AlbumKey) on every iPod remembered in Selected mode, plugged in or not ("Add to iPod on
+    /// next sync" of a CD import). Records that can't be read or came from a backup are left alone. Never waits for a
+    /// sync: while one runs, the albums are kept and go into the records when it ends. Returns how many iPods get them.</summary>
+    int AddAlbums(IReadOnlyList<string> albumKeys);
+    /// <summary>Raised by <see cref="AddAlbums"/> (off the UI thread) with the albums, so that a page already showing an
+    /// iPod's choices takes them in too and doesn't save its own over them.</summary>
+    event EventHandler<IReadOnlyList<string>>? AlbumsAdded;
     IpodSyncResult Sync(string root, IpodSyncPlan plan, IpodSyncInput input,
         IProgress<IpodSyncProgress>? progress, CancellationToken ct, bool startFresh);
     /// <summary>Safely ejects. Null = done; otherwise a plain message saying what to do.</summary>

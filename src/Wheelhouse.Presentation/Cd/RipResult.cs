@@ -2,7 +2,7 @@ namespace Wheelhouse.Presentation.Cd;
 
 public enum RipStatusKind
 {
-    /// <summary>AccurateRip confirms the copy (with its confidence).</summary>
+    /// <summary>AccurateRip confirms the copy (with its confidence), however hard it was to read.</summary>
     Accurate,
     /// <summary>Some sectors disagreed and were settled by re-reading; nothing could confirm the result.</summary>
     Fixed,
@@ -10,9 +10,9 @@ public enum RipStatusKind
     NotInAccurateRip,
     /// <summary>Not checked: Fast only, offline, drive offset not known yet / not findable from this disc.</summary>
     NotChecked,
-    /// <summary>Unsure or unreadable sectors, or AccurateRip knows the disc and this copy doesn't match.</summary>
+    /// <summary>Unsure or unreadable sectors that AccurateRip doesn't confirm, or it knows the song and this copy doesn't match.</summary>
     CouldNotReadCleanly,
-    /// <summary>The song couldn't be converted or saved (it isn't in the library).</summary>
+    /// <summary>Nothing of the song could be read, or it couldn't be converted or saved (it isn't in the library).</summary>
     Failed,
 }
 
@@ -43,18 +43,21 @@ public sealed record RipStatus(RipStatusKind Kind, int Confidence = 0, string? R
     };
 }
 
-/// <summary>One imported (or failed) song: its file and library id when it was finished.</summary>
+/// <summary>One imported (or failed) song: its file and library id when it was finished. A failed song has a file only
+/// when it was saved but then couldn't be added to the library.</summary>
 public sealed record RipTrackResult(int Number, string? Path, RipStatus Status, long? LibraryId = null);
 
 /// <summary>Progress during an import: the song being worked on, what is happening, the whole import's progress
 /// (0 → 1), and a song's result when it has just finished (or is waiting for the drive offset).</summary>
-public sealed record RipUpdate(int Track, string Step, double Fraction, RipTrackResult? Finished = null);
+/// <param name="Step">One of <see cref="RipSteps"/>.</param>
+/// <param name="SongFraction">How far <paramref name="Step"/> has got with this song (0 → 1; only reading reports steps between).</param>
+public sealed record RipUpdate(int Track, string Step, double Fraction, RipTrackResult? Finished = null, double SongFraction = 0);
 
 /// <summary>
 /// What an import did. <see cref="Refused"/> = it didn't start (<see cref="Message"/> says why). <see cref="Stopped"/> =
 /// Stop, or the disc/drive went away (with a <see cref="Message"/>): finished songs are kept, the song being worked on
-/// is discarded. <see cref="FoundOffset"/> = the drive offset this import found (already handed to
-/// <see cref="RipRequest.OnOffsetFound"/>).
+/// is discarded. <see cref="FoundOffset"/> = the drive offset this import found and is sure of (already handed to
+/// <see cref="RipRequest.OnOffsetFound"/>); null when the saved one was right, none was found, or more than one fits.
 /// </summary>
 public sealed record RipResult(IReadOnlyList<RipTrackResult> Tracks, bool Stopped, string? Message, int? FoundOffset = null, bool Refused = false,
     int IpodsUpdated = 0, bool Ejected = false)

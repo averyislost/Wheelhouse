@@ -78,7 +78,10 @@ public static class OffsetFinder
 
 /// <summary>
 /// Collects offset candidates track by track. An offset is <see cref="Found"/> once it matched with confidence ≥ 2 on
-/// two different tracks of the same pressing; then it is saved for the drive (by <see cref="DriveIdentity.Key"/>).
+/// two different tracks of the same pressing; that is good enough for this disc, because its songs then match a real
+/// pressing. It is only sure to be the drive's own offset when no other one qualifies (<see cref="Certain"/>): pressings
+/// with the same table of contents often hold the same audio a few samples apart, and then a disc matches each of them
+/// at a different offset.
 /// </summary>
 public sealed class OffsetVotes
 {
@@ -103,4 +106,8 @@ public sealed class OffsetVotes
         .OrderByDescending(kv => kv.Value.Count).ThenByDescending(kv => kv.Value.Values.Sum()).ThenBy(kv => Math.Abs(kv.Key.Offset))
         .Select(kv => (int?)kv.Key.Offset)
         .FirstOrDefault();
+
+    /// <summary>The agreed offset if it is the only one, else null: what may be saved for the drive (by
+    /// <see cref="DriveIdentity.Key"/>) once every song read has voted.</summary>
+    public int? Certain => _votes.Where(kv => kv.Value.Count >= TracksNeeded).Select(kv => kv.Key.Offset).Distinct().Count() == 1 ? Found : null;
 }

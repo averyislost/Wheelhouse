@@ -24,6 +24,8 @@ if (args.Length == 1 && args[0] == "--ipod")
     IpodTests.Run(ipod);
     return ipod.Summary();
 }
+// `-- --cd-toc <X:>`: which CD drive that is, the CD's tracks and its disc ids. Read-only, no network, no serial number.
+if (args.Length >= 1 && args[0] == "--cd-toc") return CdCommands.Toc(args.Length == 2 ? args[1] : null, Console.Out);
 if (args.Length is 2 or 3 && args[0] == "--ipod-db") return IpodTests.Dump(args[1], args.Length == 3 ? args[2] : null);
 // `-- --ipod-roundtrip <iTunesDB>`: load and write back unchanged; must be byte-identical.
 if (args.Length == 2 && args[0] == "--ipod-roundtrip")

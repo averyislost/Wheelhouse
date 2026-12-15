@@ -79,16 +79,70 @@ public sealed class IpodAccess : IIpodAccess
 
     public void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone, IpodFormatSettings? format = null)
     {
-        lock (_choicesLock)
+        WithChoicesLock(() =>
         {
             var record = _records.Load(identity) ?? new IpodDeviceRecord();
             // Saving now would replace the damaged main file with the older backup copy (and lose the care taken with plays).
-            if (record.LoadedFromBackup) return;
+            if (record.LoadedFromBackup) return false;
             record.Mode = mode;
             record.Selection = selection.Clone();
             record.EjectWhenDone = ejectWhenDone;
             format?.ApplyTo(record);
             _records.Save(identity, record);
+            return true;
+        });
+    }
+
+    public event EventHandler<IReadOnlyList<string>>? AlbumsAdded;
+
+    /// <summary>Albums still to be ticked in the records (guarded by itself).</summary>
+    private readonly List<string> _albumsToAdd = [];
+
+    public int AddAlbums(IReadOnlyList<string> albumKeys)
+    {
+        if (albumKeys.Count == 0) return 0;
+        // Counted first: a page may save them before the records are edited here.
+        var iPods = 0;
+        _records.EditAll(record =>
+        {
+            if (Lacks(record, albumKeys).Count > 0) iPods++;
+            return false;   // only looking
+        });
+        lock (_albumsToAdd) _albumsToAdd.AddRange(albumKeys);
+        AlbumsAdded?.Invoke(this, albumKeys);
+        AddWaitingAlbums();
+        return iPods;
+    }
+
+    private static List<string> Lacks(IpodDeviceRecord record, IReadOnlyList<string> albumKeys) =>
+        record.Mode == IpodSyncMode.Selected ? record.Selection.MissingAlbums(albumKeys) : [];
+
+    /// <summary>Ticks the waiting albums, unless a sync or a choices save is running: that one does it when it ends (it
+    /// calls this after letting go of the lock, so none is ever left behind).</summary>
+    private void AddWaitingAlbums()
+    {
+        while (true)
+        {
+            lock (_albumsToAdd) if (_albumsToAdd.Count == 0) return;
+            if (!Monitor.TryEnter(_choicesLock)) return;
+            try
+            {
+                List<string> keys;
+                lock (_albumsToAdd)
+                {
+                    keys = [.. _albumsToAdd];
+                    _albumsToAdd.Clear();
+                }
+                _records.EditAll(record =>
+                {
+                    var missing = Lacks(record, keys);
+                    record.Selection.AlbumKeys.AddRange(missing);
+                    return missing.Count > 0;
+                });
+            }
+            // The folder can't be read: a page that is open still saves them. Never spoils the sync or save that just ended.
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            finally { Monitor.Exit(_choicesLock); }
         }
     }
 
@@ -99,7 +153,8 @@ public sealed class IpodAccess : IIpodAccess
 
     private T WithChoicesLock<T>(Func<T> work)
     {
-        lock (_choicesLock) return work();
+        try { lock (_choicesLock) return work(); }
+        finally { AddWaitingAlbums(); }
     }
 
     public const string NotTheSameIpod = "The drive isn't the iPod Wheelhouse was showing any more (it may have been unplugged, or another drive may have taken its letter). Nothing was changed.";

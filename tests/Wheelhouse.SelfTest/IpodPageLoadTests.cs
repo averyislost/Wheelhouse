@@ -23,6 +23,118 @@ public static class IpodPageLoadTests
         await UnexpectedLookError(t, dir);
         await FlushWaitsForRunningSave(t, dir);
         await Models(t, dir);
+        await AlbumsAdded(t, dir);
+        await AlbumsAddedDuringSync(t, dir);
+    }
+
+    private static int Ticks(IpodDeviceRecord? record, string album) => record!.Selection.AlbumKeys.Count(k => k == album);
+
+    /// <summary>A CD import ticks its album ("Add to iPod on next sync") while this iPod's page is open: the page takes it
+    /// in, so saving the page's own choices doesn't lose it.</summary>
+    private static async Task AlbumsAdded(Check t, string dir)
+    {
+        using (var r = IpodSyncRunnerTests.MakeRig(dir, Enumerable.Range(1, 12).ToList(), 2, withPlayCounts: false))
+        {
+            var album = r.Songs[1].AlbumKey;
+            var access = new WrappedAccess(TestAccess.For(r, r.Runner, []));
+            access.SaveChoices(Identity, IpodSyncMode.Selected, new IpodSelection { Artists = ["Nobody"] }, false);
+            var spy = new PlanSpy();
+            var ui = new FakeUi();
+            using var page = TestPage.For(r, access, spy, ui: ui);
+            await TestPage.LoadAsync(page);
+            t.True("album added: not ticked before", page.Albums.Any(x => x.Key == album && !x.IsTicked));
+            var count = access.AddAlbums([album]);
+            await page.WhenIdleAsync();
+            t.True("album added: ticked on the open page and in its preview", count == 1 && page.Albums.Single(x => x.Key == album).IsTicked
+                && spy.LastInput.Selection!.AlbumKeys.SequenceEqual([album]) && spy.LastInput.Chosen.Contains(r.Songs[1].Id));
+            page.EjectWhenDone = true;
+            await page.WhenIdleAsync();
+            var saved = r.Records.Load(Identity)!;
+            t.True("album added: saving the page's choices keeps it", saved.EjectWhenDone && Ticks(saved, album) == 1 && saved.Selection.Artists.SequenceEqual(["Nobody"]));
+            t.True("album added: again = nothing to do", access.AddAlbums([album]) == 0);
+            await page.WhenIdleAsync();
+            t.Equal("album added: never twice", 1, Ticks(r.Records.Load(Identity), album));
+
+            // The page saves before its UI thread got to the added album.
+            var other = r.Library.Snapshot().First(x => x.AlbumKey != album).AlbumKey;
+            ui.QueuePosts = true;
+            access.AddAlbums([other]);
+            page.EjectWhenDone = false;
+            SpinWait.SpinUntil(() => r.Records.Load(Identity) is { EjectWhenDone: false }, 10000);
+            saved = r.Records.Load(Identity)!;
+            t.True("album added: a save that comes before the page has taken it in keeps it too", !saved.EjectWhenDone && Ticks(saved, other) == 1 && Ticks(saved, album) == 1);
+            ui.QueuePosts = false;
+            ui.RunQueuedPosts();
+            await page.WhenIdleAsync();
+
+            page.IsEntireLibrary = true;
+            await page.WhenIdleAsync();
+            var third = "nobody\u001fnothing";
+            var saves = access.SaveChoicesCalls;
+            t.True("album added: an iPod that gets the entire library needs nothing", access.AddAlbums([third]) == 0);
+            await page.WhenIdleAsync();
+            t.True("album added: … nothing is saved", access.SaveChoicesCalls == saves && Ticks(r.Records.Load(Identity), third) == 0);
+        }
+
+        using (var r = IpodSyncRunnerTests.MakeRig(dir, [1, 2, 3], 0, withPlayCounts: false))
+        {
+            var album = r.Songs[1].AlbumKey;
+            var access = new WrappedAccess(TestAccess.For(r, r.Runner, []));
+            access.SaveChoices(Identity, IpodSyncMode.Selected, new IpodSelection(), false);
+            access.BusyLoads = 1;
+            using var page = TestPage.For(r, access, new PlanSpy());
+            await TestPage.LoadAsync(page);
+            access.AddAlbums([album]);
+            await page.WhenIdleAsync();
+            t.True("album added while the choices couldn't be read: in the record, the page changes nothing", Ticks(r.Records.Load(Identity), album) == 1 && !page.IsSelectedMode);
+            await TestPage.LoadAsync(page);
+            t.True("album added while the choices couldn't be read: ticked once they are", page.IsSelectedMode && page.Albums.Single(x => x.Key == album).IsTicked
+                && Ticks(r.Records.Load(Identity), album) == 1);
+        }
+
+        using (var r = IpodSyncRunnerTests.MakeRig(dir, Enumerable.Range(1, 12).ToList(), 0, withPlayCounts: false))
+        {
+            var album = r.Songs[1].AlbumKey;
+            var access = new WrappedAccess(TestAccess.For(r, r.Runner, []));
+            SyncedWithBackup(r, access);
+            access.SaveChoices(Identity, IpodSyncMode.Selected, new IpodSelection(), false);
+            access.SaveChoices(Identity, IpodSyncMode.Selected, new IpodSelection(), false);   // the backup copy is in Selected mode too
+            File.WriteAllText(r.Records.PathFor(Identity), "not json {{{");
+            using var page = TestPage.For(r, access, new PlanSpy());
+            await TestPage.LoadAsync(page);
+            var before = IpodSyncRunnerTests.TreeHash(r.RecordFolder);
+            access.AddAlbums([album]);
+            await page.WhenIdleAsync();
+            t.True("album added, record from a backup: ticked on screen for the next sync, no file changed", page.IsSelectedMode
+                && page.Albums.Single(x => x.Key == album).IsTicked && IpodSyncRunnerTests.TreeHash(r.RecordFolder) == before, page.IsSelectedMode.ToString());
+        }
+    }
+
+    private static async Task AlbumsAddedDuringSync(Check t, string dir)
+    {
+        using var r = IpodSyncRunnerTests.MakeRig(dir, Enumerable.Range(1, 12).ToList(), 2, withPlayCounts: false);
+        var album = r.Songs[1].AlbumKey;
+        var runner = new ScriptedRunner { Gate = new ManualResetEventSlim(false) };
+        // The scripted runner holds the sync on its gate, then does the real sync.
+        runner.Next.Enqueue((input, progress, ct) => r.Runner.Run(r.Root, runner.Plans[^1], input, progress, ct, runner.Calls[^1].StartFresh));
+        var access = TestAccess.For(r, runner, []);
+        var everyone = r.Library.Snapshot().Where(x => x.AlbumKey != album).Select(x => x.AlbumKey).Distinct().ToList();
+        access.SaveChoices(Identity, IpodSyncMode.Selected, new IpodSelection { AlbumKeys = everyone }, false);
+        var spy = new PlanSpy();
+        using var page = TestPage.For(r, access, spy);
+        await TestPage.LoadAsync(page);
+        var sync = page.SyncAsync();
+        t.True("album added during a sync: the sync is running", SpinWait.SpinUntil(() => runner.Calls.Count == 1, 5000), page.SyncOffReason);
+        var add = Task.Run(() => access.AddAlbums([album]));
+        t.True("album added during a sync: the import doesn't wait for it", add.Wait(TimeSpan.FromSeconds(30)) && add.Result == 1 && page.IsSyncing);
+        runner.Gate.Set();
+        await sync;
+        await page.WhenIdleAsync();
+        var saved = r.Records.Load(Identity)!;
+        t.True("album added during a sync: in the record afterwards, with what the sync wrote", saved.LastSyncedUtc is not null && Ticks(saved, album) == 1
+            && saved.Selection.AlbumKeys.Count == everyone.Count + 1, page.ResultText);
+        t.True("album added during a sync: ticked on the page, and in the next preview", page.Albums.Single(x => x.Key == album).IsTicked
+            && spy.LastInput.Selection!.AlbumKeys.Contains(album) && spy.LastInput.Chosen.Contains(r.Songs[1].Id));
     }
 
     /// <summary>The model line, and Sync kept off (with its reason) for a model Wheelhouse can't write yet.</summary>

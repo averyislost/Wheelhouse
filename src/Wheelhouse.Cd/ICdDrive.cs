@@ -5,6 +5,10 @@ namespace Wheelhouse.Cd;
 public sealed record DriveIdentity(string Vendor, string Model, string Revision)
 {
     public string Key => $"{Vendor.Trim()}|{Model.Trim()}|{Revision.Trim()}";
+
+    /// <summary>A drive that wouldn't say what it is. Every such drive has the same <see cref="Key"/>, so nothing may be
+    /// saved or looked up under it: another drive's read offset would be used.</summary>
+    public static DriveIdentity Unknown { get; } = new("", "", "");
 }
 
 /// <summary>A CD drive with a disc in it. The tests use a fake; <c>WindowsCdDrive</c> is the real one.</summary>
@@ -35,11 +39,12 @@ public enum CdReadErrorKind
 /// <summary>The drive couldn't read a sector (<see cref="CdReadErrorKind.SectorError"/>), or the disc or drive is gone.</summary>
 public class CdReadException : IOException
 {
+    /// <summary>The sector, or −1 when it isn't about one (opening the drive, the table of contents, ejecting).</summary>
     public int Lba { get; }
     public CdReadErrorKind Kind { get; }
 
     public CdReadException(int lba, string message, CdReadErrorKind kind = CdReadErrorKind.SectorError, Exception? inner = null)
-        : base($"{message} (sector {lba})", inner)
+        : base(lba < 0 ? message : $"{message} (sector {lba})", inner)
     {
         Lba = lba;
         Kind = kind;

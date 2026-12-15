@@ -1,18 +1,55 @@
 namespace Wheelhouse.Cd;
 
+/// <summary>What was wrong with a sector that wasn't simply read.</summary>
+public enum SectorFlaw
+{
+    /// <summary>Its reads disagreed; re-reading gave one value a clear majority.</summary>
+    Fixed,
+    /// <summary>Its reads disagreed and no value got a majority: the most common one is a guess.</summary>
+    Unsure,
+    /// <summary>It could never be read: silence stands in for it.</summary>
+    Unreadable,
+}
+
+/// <summary>A sector with something wrong. <paramref name="Index"/> is its place in <see cref="TrackAudio.SamplesWithMargin"/>
+/// (0 = the first margin sector).</summary>
+public readonly record struct FlawedSector(int Index, SectorFlaw Flaw)
+{
+    /// <summary>Unsure or unreadable: its samples may be wrong.</summary>
+    public bool IsBad => Flaw != SectorFlaw.Fixed;
+}
+
 /// <summary>
 /// One track as read: its samples with <paramref name="MarginSectors"/> extra sectors on each side (silence where
-/// they lie off the disc), how many sectors were <paramref name="Fixed"/> by re-reading or stayed
-/// <paramref name="Unsure"/>, and how many could not be read at all (<paramref name="Unreadable"/>, filled with
-/// silence; in Careful mode these are counted in <paramref name="Unsure"/> too). Only a track with no Unsure and no
-/// Unreadable sectors <see cref="IsClean"/>.
+/// they lie off the disc or in a data track), and which sectors had something wrong. Those may lie in the margins, so
+/// what they mean for the song depends on where it is cut: <see cref="FlawsIn"/>.
 /// </summary>
-public sealed record TrackAudio(byte[] SamplesWithMargin, int MarginSectors, int Fixed, int Unsure, int Unreadable = 0)
+public sealed record TrackAudio(byte[] SamplesWithMargin, int MarginSectors, IReadOnlyList<FlawedSector>? FlawedSectors = null)
 {
-    public bool IsClean => Unsure == 0 && Unreadable == 0;
+    public IReadOnlyList<FlawedSector> FlawedSectors { get; } = FlawedSectors ?? [];
+
+    // These count the margins too.
+    public int Fixed => FlawedSectors.Count(f => f.Flaw == SectorFlaw.Fixed);
+    public int Unsure => FlawedSectors.Count(f => f.Flaw == SectorFlaw.Unsure);
+    public int Unreadable => FlawedSectors.Count(f => f.Flaw == SectorFlaw.Unreadable);
+    public bool IsClean => !FlawedSectors.Any(f => f.IsBad);
 
     /// <summary>The track's own length in samples (without the margins).</summary>
     public int TrackSamples => SamplesWithMargin.Length / CdAudio.BytesPerSample - 2 * MarginSectors * CdAudio.SamplesPerSector;
+
+    /// <summary>Not one of the track's own sectors could be read.</summary>
+    public bool NothingRead => FlawedSectors.Count(f => f.Flaw == SectorFlaw.Unreadable && f.Index >= MarginSectors
+        && f.Index < MarginSectors + TrackSamples / CdAudio.SamplesPerSector) == TrackSamples / CdAudio.SamplesPerSector;
+
+    /// <summary>The flawed sectors that give at least one of the samples <paramref name="from"/> up to (not including)
+    /// <paramref name="to"/> of the track as <see cref="Cut"/> at <paramref name="offset"/>; the whole cut by default.</summary>
+    public IReadOnlyList<FlawedSector> FlawsIn(int offset, int from = 0, int to = int.MaxValue)
+    {
+        to = Math.Min(to, TrackSamples);
+        if (from >= to) return [];
+        var start = MarginSectors * CdAudio.SamplesPerSector + offset;
+        return FlawedSectors.Where(f => f.Index * CdAudio.SamplesPerSector < start + to && (f.Index + 1) * CdAudio.SamplesPerSector > start + from).ToList();
+    }
 
     /// <summary>The track's PCM corrected for a drive read offset (EAC's sign, see <see cref="OffsetFinder"/>): true
     /// sample i is at margin + i + <paramref name="offset"/>. The offset can't be larger than the margin.</summary>
@@ -26,7 +63,8 @@ public sealed record TrackAudio(byte[] SamplesWithMargin, int MarginSectors, int
 
 /// <summary>
 /// Reads one track plus <see cref="MarginSectors"/> sectors on each side (so the data can be re-cut at any drive offset
-/// up to ±5880 samples). Sectors before the disc's start or after the audio's end are not read: they are silence.
+/// up to ±5880 samples). Sectors before the disc's start, after the audio's end or in a data track are not read: they
+/// are silence.
 /// <list type="bullet">
 /// <item><b>Fast</b> (Fast + checked, Fast only): every block is read once.</item>
 /// <item><b>Careful</b> (Careful + checked): every block is read twice, in two passes, with a cache-defeat read of at
@@ -41,8 +79,10 @@ public sealed record TrackAudio(byte[] SamplesWithMargin, int MarginSectors, int
 /// </list>
 /// <b>Read errors.</b> A block that fails with <see cref="CdReadErrorKind.SectorError"/> is tried again once, then sector by
 /// sector; a sector that still fails is silence and counted Unreadable (in Careful mode it counts as no value for that
-/// read, and a sector with no value at all is Unsure too). A removed disc or drive (<see cref="CdReadErrorKind.NoDisc"/>,
-/// <see cref="CdReadErrorKind.DriveGone"/>) stops the read with its <see cref="CdReadException"/>.
+/// read). A removed disc or drive (<see cref="CdReadErrorKind.NoDisc"/>, <see cref="CdReadErrorKind.DriveGone"/>) stops
+/// the read with its <see cref="CdReadException"/>. Windows doesn't always say it that clearly, so when whole blocks in a
+/// row can't be read, or nothing of the track, the table of contents is read again: if that fails or it is another
+/// disc's, the read stops in the same way. A scratched disc passes, and is read on.
 /// <para>Blocks are <see cref="BlockSectors"/> sectors (the most Windows reads at once). Cancelling stops at the next
 /// block boundary with <see cref="OperationCanceledException"/>. Progress runs 0 → 1 (Careful: each pass is half).</para>
 /// </summary>
@@ -65,8 +105,11 @@ public static class SecureReader
         if (!t.IsAudio) throw new ArgumentException($"Track {track} is a data track.", nameof(track));
         var first = t.StartLba - MarginSectors;                       // first sector of the buffer
         var sectors = toc.LengthSectors(track) + 2 * MarginSectors;   // sectors in the buffer
-        var readFrom = Math.Max(first, 0);
-        var readTo = Math.Min(first + sectors, toc.AudioLeadOutLba);  // exclusive
+        var songs = toc.AudioStretches();
+        var around = songs.First(s => s.From <= t.StartLba && t.StartLba < s.To);
+        var readFrom = Math.Max(first, around.From);
+        var readTo = Math.Min(first + sectors, around.To);            // exclusive
+        var disc = new DiscCheck(drive, toc);
         var buffer = new byte[sectors * CdAudio.SectorBytes];
 
         Span<byte> Into(byte[] b, int lba, int count) => b.AsSpan((lba - first) * CdAudio.SectorBytes, count * CdAudio.SectorBytes);
@@ -74,19 +117,26 @@ public static class SecureReader
         var failed1 = new HashSet<int>();
         if (!accuracy.IsCareful())
         {
-            ReadPass(drive, readFrom, readTo, (lba, count) => Into(buffer, lba, count), failed1, progress, 0, 1, ct);
+            ReadPass(disc, readFrom, readTo, (lba, count) => Into(buffer, lba, count), failed1, progress, 0, 1, ct);
+            return Done(failed1.Order().Select(lba => new FlawedSector(lba - first, SectorFlaw.Unreadable)));
+        }
+
+        TrackAudio Done(IEnumerable<FlawedSector> flaws)
+        {
+            var audio = new TrackAudio(buffer, MarginSectors, flaws.ToList());
+            if (audio.NothingRead) disc.MustBeThere();
             progress?.Report(1.0);
-            return new TrackAudio(buffer, MarginSectors, 0, 0, failed1.Count);
+            return audio;
         }
 
         // Careful: pass 1, cache defeat, pass 2; then collect the blocks that disagree (or had sectors fail).
-        ReadPass(drive, readFrom, readTo, (lba, count) => Into(buffer, lba, count), failed1, progress, 0, 0.5, ct);
+        ReadPass(disc, readFrom, readTo, (lba, count) => Into(buffer, lba, count), failed1, progress, 0, 0.5, ct);
         ct.ThrowIfCancellationRequested();
         var defeats = 0;
-        DefeatCache(drive, toc, readFrom, readTo, defeats++, ct);
+        DefeatCache(drive, songs, readFrom, readTo, defeats++, ct);
         var second = new byte[buffer.Length];
         var failed2 = new HashSet<int>();
-        ReadPass(drive, readFrom, readTo, (lba, count) => Into(second, lba, count), failed2, progress, 0.5, 0.5, ct);
+        ReadPass(disc, readFrom, readTo, (lba, count) => Into(second, lba, count), failed2, progress, 0.5, 0.5, ct);
 
         var unsettled = new List<BadBlock>();
         for (var lba = readFrom; lba < readTo; lba += BlockSectors)
@@ -102,14 +152,14 @@ public static class SecureReader
         var bad = unsettled.ToList();
 
         // Re-read rounds: one cache-defeat read, then every block not yet settled. The first MinRereads rounds re-read
-        // whole blocks; after that a block with a sector that has never given a value is left alone (it stays Unsure and
+        // whole blocks; after that a block with a sector that has never given a value is left alone (it stays
         // Unreadable: a dead sector would only cost 3 attempts a round), and the other blocks re-read only their
         // undecided sectors, one at a time.
         var scratch = new byte[BlockSectors * CdAudio.SectorBytes];
         for (var round = 1; round <= MaxRereads && unsettled.Count > 0; round++)
         {
             ct.ThrowIfCancellationRequested();
-            DefeatCache(drive, toc, readFrom, readTo, defeats++, ct);
+            DefeatCache(drive, songs, readFrom, readTo, defeats++, ct);
             foreach (var block in unsettled)
             {
                 if (round <= MinRereads)
@@ -117,7 +167,7 @@ public static class SecureReader
                     ct.ThrowIfCancellationRequested();
                     var into = scratch.AsSpan(0, block.Count * CdAudio.SectorBytes);
                     var failed = new HashSet<int>();
-                    ReadSafely(drive, block.Lba, block.Count, into, failed);
+                    ReadSafely(disc, block.Lba, block.Count, into, failed);
                     block.TallyBlock(into, failed);
                     continue;
                 }
@@ -133,21 +183,50 @@ public static class SecureReader
             if (round >= MinRereads) unsettled.RemoveAll(b => b.Settled || b.HasDeadSector);
         }
 
-        int fixedCount = 0, unsure = 0, unreadable = 0;
-        foreach (var block in bad)
-        {
-            var (f, u, n) = block.Resolve(Into(buffer, block.Lba, block.Count));
-            fixedCount += f;
-            unsure += u;
-            unreadable += n;
-        }
-        progress?.Report(1.0);
-        return new TrackAudio(buffer, MarginSectors, fixedCount, unsure, unreadable);
+        var flaws = new List<FlawedSector>();
+        foreach (var block in bad) block.Resolve(Into(buffer, block.Lba, block.Count), (i, flaw) => flaws.Add(new FlawedSector(block.Lba + i - first, flaw)));
+        return Done(flaws);
     }
 
     private delegate Span<byte> Target(int lba, int count);
 
-    private static void ReadPass(ICdDrive drive, int from, int to, Target into, ISet<int> failed, IProgress<double>? progress, double start, double share,
+    /// <summary>Notices a disc or drive that went away while Windows only reports failed reads: after
+    /// <see cref="FirstLook"/> blocks in a row of which nothing could be read it looks whether the disc is still there,
+    /// then again each time the run has doubled.</summary>
+    private sealed class DiscCheck(ICdDrive drive, CdToc toc)
+    {
+        private const int FirstLook = 3;
+        private int _deadBlocks, _nextLook = FirstLook;
+
+        public ICdDrive Drive => drive;
+
+        public void BlockRead() => (_deadBlocks, _nextLook) = (0, FirstLook);
+
+        public void BlockDead()
+        {
+            if (++_deadBlocks < _nextLook) return;
+            _nextLook = 2 * _deadBlocks;
+            MustBeThere();
+        }
+
+        /// <summary>Reads the table of contents again (twice if it fails: a struggling drive may miss once).</summary>
+        /// <exception cref="CdReadException">NoDisc or DriveGone: it can't be read, or it is another disc's.</exception>
+        public void MustBeThere()
+        {
+            for (var attempt = 1; ; attempt++)
+                try
+                {
+                    if (drive.ReadToc().IsSameDisc(toc)) return;
+                    throw new CdReadException(-1, "Another disc is in the drive", CdReadErrorKind.NoDisc);
+                }
+                catch (CdReadException e) when (e.Kind == CdReadErrorKind.SectorError)
+                {
+                    if (attempt == 2) throw new CdReadException(-1, "The disc can't be read any more", CdReadErrorKind.NoDisc, e);
+                }
+        }
+    }
+
+    private static void ReadPass(DiscCheck disc,int from, int to, Target into, ISet<int> failed, IProgress<double>? progress, double start, double share,
         CancellationToken ct)
     {
         var total = Math.Max(to - from, 1);
@@ -155,19 +234,22 @@ public static class SecureReader
         {
             ct.ThrowIfCancellationRequested();
             var count = Math.Min(BlockSectors, to - lba);
-            ReadSafely(drive, lba, count, into(lba, count), failed);
+            ReadSafely(disc, lba, count, into(lba, count), failed);
             progress?.Report(start + share * (lba + count - from) / total);
         }
     }
 
     /// <summary>Reads a block; on a sector error tries the block once more, then sector by sector. Sectors that still
     /// fail are left as silence and added to <paramref name="failed"/>. A missing disc or drive throws.</summary>
-    private static void ReadSafely(ICdDrive drive, int lba, int count, Span<byte> into, ISet<int> failed)
+    private static void ReadSafely(DiscCheck disc, int lba, int count, Span<byte> into, ISet<int> failed)
     {
-        if (TryRead(drive, lba, count, into) || TryRead(drive, lba, count, into)) return;
-        for (var i = 0; i < count; i++)
-            if (!TryRead(drive, lba + i, 1, into.Slice(i * CdAudio.SectorBytes, CdAudio.SectorBytes)))
-                failed.Add(lba + i);
+        var ok = TryRead(disc.Drive, lba, count, into) || TryRead(disc.Drive, lba, count, into);
+        if (!ok)
+            for (var i = 0; i < count; i++)
+                if (TryRead(disc.Drive, lba + i, 1, into.Slice(i * CdAudio.SectorBytes, CdAudio.SectorBytes))) ok = true;
+                else failed.Add(lba + i);
+        if (ok) disc.BlockRead();
+        else disc.BlockDead();
     }
 
     private static bool TryRead(ICdDrive drive, int lba, int count, Span<byte> into)
@@ -184,37 +266,41 @@ public static class SecureReader
         }
     }
 
+    /// <summary>The songs' sectors before and after [from, to), in stretches. A data track's are no use: the drive won't
+    /// read them as audio.</summary>
+    private static (List<(int From, int To)> Before, List<(int From, int To)> After) AwayFrom(IReadOnlyList<(int From, int To)> songs, int from, int to) =>
+        (songs.Select(s => (s.From, To: Math.Min(s.To, from))).Where(s => s.To > s.From).ToList(),
+         songs.Select(s => (From: Math.Max(s.From, to), s.To)).Where(s => s.To > s.From).ToList());
+
     /// <summary>The 4 MB windows away from [from, to) that a cache-defeat read can use, none overlapping: the start of
-    /// the disc, its end, and the 4 MB just before the track (or just after it) when that is clear of the other two.</summary>
-    internal static List<(int From, int To)> DefeatWindows(int from, int to, int end)
+    /// the longest stretch of songs before the track, the end of the longest one after it, and the other end of the
+    /// first of them (or else of the second) when that is clear of the window already there. On a disc with only songs
+    /// those are the disc's start, its end, and the 4 MB next to the track.</summary>
+    private static List<(int From, int To)> DefeatWindows(List<(int From, int To)> before, List<(int From, int To)> after)
     {
         const int s = CacheDefeatSectors;
+        var b = before.OrderByDescending(x => x.To - x.From).FirstOrDefault();
+        var a = after.OrderByDescending(x => x.To - x.From).FirstOrDefault();
         var windows = new List<(int From, int To)>();
-        if (from >= s) windows.Add((0, s));
-        if (end - to >= s) windows.Add((end - s, end));
-        if (from >= 2 * s) windows.Add((from - s, from));
-        else if (end - to >= 2 * s) windows.Add((to, to + s));
+        if (b.To - b.From >= s) windows.Add((b.From, b.From + s));
+        if (a.To - a.From >= s) windows.Add((a.To - s, a.To));
+        if (b.To - b.From >= 2 * s) windows.Add((b.To - s, b.To));
+        else if (a.To - a.From >= 2 * s) windows.Add((a.From, a.From + s));
         return windows;
     }
 
     /// <summary>Reads at least <see cref="CacheDefeatSectors"/> sectors away from [from, to). Call number
     /// <paramref name="call"/> takes the next of <see cref="DefeatWindows"/> in turn, so consecutive reads use different
     /// sectors where the disc has room: a cache bigger than 4 MB might still hold the last one's, and reading those again
-    /// would evict nothing. On a disc too small for any window it reads whatever lies outside the track, round and
+    /// would evict nothing. On a disc too small for any window it reads whatever songs lie outside the track, round and
     /// round. Only sectors read successfully count, and it gives up after <see cref="CacheDefeatMaxAttempts"/> sectors
     /// tried. A missing disc or drive throws.</summary>
-    private static void DefeatCache(ICdDrive drive, CdToc toc, int from, int to, int call, CancellationToken ct)
+    private static void DefeatCache(ICdDrive drive, IReadOnlyList<(int From, int To)> songs, int from, int to, int call, CancellationToken ct)
     {
-        var end = toc.AudioLeadOutLba;
-        var regions = new List<(int From, int To)>();
-        var windows = DefeatWindows(from, to, end);
-        if (windows.Count > 0) regions.Add(windows[call % windows.Count]);
-        else
-        {
-            if (from > 0) regions.Add((0, from));
-            if (end > to) regions.Add((to, end));
-        }
-        if (regions.Count == 0) return;   // the track is the whole disc: nothing else to read
+        var (before, after) = AwayFrom(songs, from, to);
+        var windows = DefeatWindows(before, after);
+        var regions = windows.Count > 0 ? [windows[call % windows.Count]] : before.Concat(after).ToList();
+        if (regions.Count == 0) return;   // the track is the only song: nothing else to read
 
         var scratch = new byte[BlockSectors * CdAudio.SectorBytes];
         int read = 0, tried = 0;
@@ -266,22 +352,20 @@ public static class SecureReader
         /// <summary>Some sector has never given a value (every read of it failed).</summary>
         public bool HasDeadSector => _seen.Any(s => s.Count == 0);
 
-        /// <summary>Writes each sector's most common value (silence if none) and counts Fixed, Unsure and Unreadable.</summary>
-        public (int Fixed, int Unsure, int Unreadable) Resolve(Span<byte> into)
+        /// <summary>Writes each sector's most common value (silence if none) and tells which ones had something wrong
+        /// (by their place in the block).</summary>
+        public void Resolve(Span<byte> into, Action<int, SectorFlaw> flawed)
         {
-            int f = 0, u = 0, n = 0;
             for (var i = 0; i < Count; i++)
             {
                 var target = into.Slice(i * CdAudio.SectorBytes, CdAudio.SectorBytes);
                 var seen = _seen[i];
-                if (seen.Count == 0) { target.Clear(); u++; n++; continue; }
+                if (seen.Count == 0) { target.Clear(); flawed(i, SectorFlaw.Unreadable); continue; }
                 var best = Best(seen);
                 best.Value.CopyTo(target);
                 if (seen.Count == 1 && best.Count == _reads[i]) continue;   // every read agreed: clean
-                if (best.Count * 2 > _reads[i]) f++;
-                else u++;
+                flawed(i, best.Count * 2 > _reads[i] ? SectorFlaw.Fixed : SectorFlaw.Unsure);
             }
-            return (f, u, n);
         }
 
         /// <summary>The most common value; on a tie, the one seen first.</summary>
