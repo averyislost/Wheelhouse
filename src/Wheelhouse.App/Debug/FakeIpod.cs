@@ -24,8 +24,23 @@ public static class FakeIpod
     /// <summary>The WHEELHOUSE_DEBUG_OPEN values that run the practice mode (App and MainWindow both match through
     /// <see cref="ModeFor"/>). "music" runs it the same way (temp library copy and settings, no scan, no real iPod
     /// watcher, the practice iPod under DEVICES) but stays on the Music view, for screenshots of the main window.
-    /// "ipod-unsupported" shows the practice iPod as an iPod nano (4th generation), so Sync is off with its reason.</summary>
-    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-unsupported", "music"];
+    /// "ipod-unsupported" shows the practice iPod as an iPod nano (4th generation), so Sync is off with its reason.
+    /// "cd" and "cd-import" add a practice CD (<c>PracticeCd</c> in Presentation) and show its page; "cd-import" also
+    /// imports it, into the temp folder.</summary>
+    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-unsupported", "music", "cd", "cd-import"];
+
+    /// <summary>The practice CD's converter: the usual one, else the copy in the project's tools\ffmpeg (build.cmd puts
+    /// it beside the app, a Debug build doesn't). Null when neither is there: Import is then off with its reason.</summary>
+    public static Presentation.Cd.IRipEncoder? RipEncoder()
+    {
+        if (Presentation.Cd.FfmpegRipEncoder.TryCreate() is { } usual) return usual;
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            var ffmpeg = Path.Combine(folder.FullName, "tools", "ffmpeg", "ffmpeg.exe");
+            if (File.Exists(ffmpeg)) return new Presentation.Cd.FfmpegRipEncoder(ffmpeg);
+        }
+        return null;
+    }
 
     /// <summary>The model the practice iPod pretends to be (from a model number only; no serial number involved):
     /// WHEELHOUSE_DEBUG_IPOD_MODEL (e.g. "MA107") when it names a model in the catalog, else an iPod nano (4th

@@ -8,16 +8,22 @@ internal static class CdCommands
 {
     /// <summary><c>--cd-toc &lt;X:&gt;</c>: the drive's vendor, model and revision, the CD's tracks and its disc ids. Only
     /// reads; no network, no serial number. Returns the exit code.</summary>
-    public static int Toc(string? drive, TextWriter output)
+    /// <param name="open">Opens the drive; the checks pass a fake, so that no drive is opened.</param>
+    public static int Toc(string? drive, TextWriter output, Func<string?, ICdDrive>? open = null)
     {
-        try
+        if (open is null)
         {
             if (!OperatingSystem.IsWindows())
             {
                 output.WriteLine("--cd-toc only works on Windows.");
                 return 1;
             }
-            using var cd = WindowsCdDrive.Open(drive);
+            open = WindowsCdDrive.Open;
+        }
+        ICdDrive? cd = null;
+        try
+        {
+            cd = open(drive);
             var id = cd.Identity;
             output.WriteLine(id == DriveIdentity.Unknown ? "Drive: it didn't say what it is" : $"Drive: {id.Vendor} {id.Model}, revision {id.Revision}");
             Print(cd.ReadToc(), output);
@@ -28,15 +34,12 @@ internal static class CdCommands
             output.WriteLine(e.Message);
             output.WriteLine("Use: --cd-toc <CD drive>, for example --cd-toc D:");
         }
+        // A drive that can't be opened says why itself: "access denied" isn't "not connected".
         catch (CdReadException e)
         {
-            output.WriteLine(e.Kind switch
-            {
-                CdReadErrorKind.NoDisc => "There isn't a CD in the drive (or it isn't ready yet).",
-                CdReadErrorKind.DriveGone => "The CD drive isn't connected.",
-                _ => e.Message,
-            });
+            output.WriteLine(cd is not null && e.Kind == CdReadErrorKind.NoDisc ? "There isn't a CD in the drive (or it isn't ready yet)." : e.Message);
         }
+        finally { (cd as IDisposable)?.Dispose(); }
         return 1;
     }
 

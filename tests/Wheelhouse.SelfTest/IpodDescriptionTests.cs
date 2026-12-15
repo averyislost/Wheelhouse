@@ -126,6 +126,8 @@ public static class IpodDescriptionTests
 
     private static void Reader(Check t)
     {
+        t.True("finding iPods: a CD drive is never looked at (that would wake it, or disturb an import)", !IpodDevice.MayBeIpod(DriveType.CDRom));
+        t.True("finding iPods: … drives that can be an iPod are", IpodDevice.MayBeIpod(DriveType.Removable) && IpodDevice.MayBeIpod(DriveType.Fixed));
         t.Equal("reader: a removable drive root may be asked", "E",
             IpodDescriptionReader.DriveLetterToAsk(@"E:\", DriveType.Removable));
         t.Equal("reader: …also without the backslash", "F", IpodDescriptionReader.DriveLetterToAsk("F:", DriveType.Removable));

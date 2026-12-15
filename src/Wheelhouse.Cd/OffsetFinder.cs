@@ -79,9 +79,9 @@ public static class OffsetFinder
 /// <summary>
 /// Collects offset candidates track by track. An offset is <see cref="Found"/> once it matched with confidence ≥ 2 on
 /// two different tracks of the same pressing; that is good enough for this disc, because its songs then match a real
-/// pressing. It is only sure to be the drive's own offset when no other one qualifies (<see cref="Certain"/>): pressings
-/// with the same table of contents often hold the same audio a few samples apart, and then a disc matches each of them
-/// at a different offset.
+/// pressing. Whether it is also the drive's own offset is less sure: pressings with the same table of contents often hold
+/// the same audio a few samples apart, and then a disc matches each of them at a different offset
+/// (<see cref="Certain"/>).
 /// </summary>
 public sealed class OffsetVotes
 {
@@ -107,7 +107,9 @@ public sealed class OffsetVotes
         .Select(kv => (int?)kv.Key.Offset)
         .FirstOrDefault();
 
-    /// <summary>The agreed offset if it is the only one, else null: what may be saved for the drive (by
-    /// <see cref="DriveIdentity.Key"/>) once every song read has voted.</summary>
+    /// <summary>The agreed offset if it is the only one that fits this disc, else null; to be asked once every song read
+    /// has voted. One disc can't prove that it is the drive's: when AccurateRip knows a shifted pressing but not the
+    /// disc's own, the shifted offset is the only one that fits, and wrong for the drive. So it may be saved when the
+    /// drive has none yet, but it replaces a saved one only when a second, different disc agrees.</summary>
     public int? Certain => _votes.Where(kv => kv.Value.Count >= TracksNeeded).Select(kv => kv.Key.Offset).Distinct().Count() == 1 ? Found : null;
 }

@@ -17,13 +17,16 @@ using Wheelhouse.SelfTest;
 // (and, with a FireWire GUID, whether the stored HASH58 signature verifies).
 // The check runs (`--ipod`, or a media folder) get their own temp folder, so two runs at once don't share the iPod
 // writer lock. Commands that work on a real iPod keep the usual temp folder (and so the real lock).
-if (args.Length >= 1 && (args[0] == "--ipod" || !args[0].StartsWith("--", StringComparison.Ordinal))) TestTemp.Isolate();
+if (args.Length >= 1 && (args[0] is "--ipod" or "--cd-media" || !args[0].StartsWith("--", StringComparison.Ordinal))) TestTemp.Isolate();
 if (args.Length == 1 && args[0] == "--ipod")
 {
     var ipod = new Check();
     IpodTests.Run(ipod);
     return ipod.Summary();
 }
+// `-- --cd-media <ffmpeg.exe>`: imports a made-up CD of tones with the real converter, in a temp folder, and reads the
+// files back. No CD drive, no network.
+if (args.Length == 2 && args[0] == "--cd-media") return await CdMediaTests.RunAsync(args[1]);
 // `-- --cd-toc <X:>`: which CD drive that is, the CD's tracks and its disc ids. Read-only, no network, no serial number.
 if (args.Length >= 1 && args[0] == "--cd-toc") return CdCommands.Toc(args.Length == 2 ? args[1] : null, Console.Out);
 if (args.Length is 2 or 3 && args[0] == "--ipod-db") return IpodTests.Dump(args[1], args.Length == 3 ? args[2] : null);

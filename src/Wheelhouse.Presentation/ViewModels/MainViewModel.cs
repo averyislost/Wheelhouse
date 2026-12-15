@@ -99,8 +99,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(ShowBrowser));
             OnPropertyChanged(nameof(SourceTitle));
             OnSelectedSourceChangedForDevices(value);
-            // An iPod's page does its own work; the song list isn't shown for it.
-            if (!value.IsIpod) Refresh();
+            Refresh();
         }
     }
 
@@ -239,6 +238,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public bool IsLibraryEmpty => _library.Count == 0;
 
+    /// <summary>Announces everything that depends on whether the library is empty: the start page and, with nothing
+    /// playing, the Now Playing panel's line.</summary>
+    private void RaiseLibraryEmptyChanged()
+    {
+        OnPropertyChanged(nameof(IsLibraryEmpty));
+        OnPropertyChanged(nameof(NowSubtitle));
+    }
+
     /// <summary>The view keeps this in sync with the list's selection.</summary>
     public IList SelectedRows
     {
@@ -348,7 +355,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private async Task RefreshCore(int version)
     {
         var source = _selectedSource ?? MusicSource;
-        if (source.IsIpod) return;
+        if (source.IsDevice)
+        {
+            // An iPod's or CD's page does its own work and the song list isn't shown for it, but the status line still
+            // counts the library (a CD may be filling it).
+            var totals = await Task.Run(() => ListTotals.Of(_library.Snapshot()));
+            if (version != _refreshVersion) return;
+            _libraryTotals = totals;
+            RaiseLibraryEmptyChanged();
+            UpdateStatus();
+            return;
+        }
         var search = _searchText;
         var mode = _settings.ViewMode;
         var sortColumn = _settings.SortColumn;
@@ -389,7 +406,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (version != _refreshVersion) return; // a newer refresh is on its way
 
-        OnPropertyChanged(nameof(IsLibraryEmpty));
+        RaiseLibraryEmptyChanged();
         if (result.Albums is not null)
         {
             Albums = result.Albums.Select(a => new AlbumViewModel(a)).ToList();
@@ -496,15 +513,31 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string BaseStatus()
     {
         if (_activity is not null) return _activity;
-        var list = _tracks;
-        if (list.Count == 0)
+        var totals = _selectedSource?.IsDevice == true && _libraryTotals is { } library ? library : ListTotals.Of(_tracks.Select(r => r.Track));
+        if (totals.Songs == 0)
             return _library.Count == 0 ? "Your library is empty. Choose Add Music Folder to get started." : "No songs";
-        var duration = TimeSpan.FromMilliseconds(list.Sum(r => r.Track.DurationMs));
-        var size = list.Sum(r => r.Track.FileSize);
         var prefix = ShowCoverFlow && CenterAlbum is { } a ? $"{a.Title} · " : "";
-        return $"{prefix}{TimeFormat.Count(list.Count, "song", "songs")}, {TimeFormat.Total(duration)} total, {TimeFormat.Size(size)}"
+        return $"{prefix}{TimeFormat.Count(totals.Songs, "song", "songs")}, {TimeFormat.Total(TimeSpan.FromMilliseconds(totals.Ms))} total, {TimeFormat.Size(totals.Bytes)}"
                + (ShowCoverFlow ? $"   ·   {TimeFormat.Count(_library.Count, "song", "songs")} in library" : "");
     }
+
+    private readonly record struct ListTotals(int Songs, double Ms, long Bytes)
+    {
+        public static ListTotals Of(IEnumerable<Track> tracks)
+        {
+            var (songs, ms, bytes) = (0, 0.0, 0L);
+            foreach (var t in tracks)
+            {
+                songs++;
+                ms += t.DurationMs;
+                bytes += t.FileSize;
+            }
+            return new ListTotals(songs, ms, bytes);
+        }
+    }
+
+    /// <summary>The whole library's totals, for the status line while a device's page is showing (null = not counted yet).</summary>
+    private ListTotals? _libraryTotals;
 
     /// <summary>The status line: the totals (or a temporary message), plus the sleep timer's note while it is set.</summary>
     private void ComposeStatus()

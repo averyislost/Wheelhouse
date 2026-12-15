@@ -3,8 +3,8 @@ using Wheelhouse.Presentation.Services;
 namespace Wheelhouse.Presentation.ViewModels;
 
 /// <summary>
-/// The taskbar button (UI polish, Dec 2026): its progress bar during an iPod sync or a big library scan, red for a short
-/// time when a sync fails (<see cref="TaskbarStatus"/>). The Previous / Play-Pause / Next buttons under the thumbnail
+/// The taskbar button (UI polish, Dec 2026): its progress bar during an iPod sync, a CD import or a big library scan, red for
+/// a short time when a sync fails (<see cref="TaskbarStatus"/>). The Previous / Play-Pause / Next buttons under the thumbnail
 /// use the existing commands, <see cref="IsPlaying"/>, <see cref="CanPlayPause"/> and <see cref="HasNowPlaying"/>.
 /// </summary>
 public sealed partial class MainViewModel
@@ -34,8 +34,10 @@ public sealed partial class MainViewModel
     internal void UpdateTaskbar()
     {
         var syncing = _devices.FirstOrDefault(d => d.Page.IsSyncing)?.Page;
+        var importing = _cds.FirstOrDefault(c => c.Page.IsImporting)?.Page;
         Taskbar = TaskbarStatus.Compute(
             syncing is not null, syncing?.ProgressValue ?? 0, syncing?.ProgressIsIndeterminate ?? false,
-            _isScanning, _scanFound, _scanDone, _syncFailedAtUtc, UtcNow());
+            _isScanning, _scanFound, _scanDone, _syncFailedAtUtc, UtcNow(),
+            importing is not null, importing?.ProgressValue ?? 0, importing?.ProgressIsIndeterminate ?? false);
     }
 }

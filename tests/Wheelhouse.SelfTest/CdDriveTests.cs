@@ -157,5 +157,23 @@ internal static class CdDriveTests
         var data = new StringWriter();
         CdCommands.Print(CdDriveData.ParseToc(TocBytes(1, 1, (1, 4, 0), (0xAA, 4, 5000))), data);
         t.True("--cd-toc: a data disc has no ids", data.ToString().Contains("no audio"), data.ToString());
+
+        var denied = new StringWriter();
+        CdCommands.Toc("D:", denied, _ => throw new CdReadException(-1, "The CD drive D: couldn't be opened (Windows error 5)", CdReadErrorKind.DriveGone));
+        t.True("--cd-toc: a drive that can't be opened says why, not \"isn't connected\"", denied.ToString().Trim() == "The CD drive D: couldn't be opened (Windows error 5)", denied.ToString());
+        var empty = new EmptyDrive();
+        var noDisc = new StringWriter();
+        CdCommands.Toc("D:", noDisc, _ => empty);
+        t.True("--cd-toc: an open drive without a disc says so, and is closed", noDisc.ToString().Contains("There isn't a CD in the drive") && empty.Closed, noDisc.ToString());
+    }
+
+    private sealed class EmptyDrive : ICdDrive, IDisposable
+    {
+        public bool Closed;
+        public DriveIdentity Identity => DriveIdentity.Unknown;
+        public CdToc ReadToc() => throw new CdReadException(-1, "not ready", CdReadErrorKind.NoDisc);
+        public void ReadSectors(int lba, int count, Span<byte> into) => throw new NotSupportedException();
+        public void Eject() { }
+        public void Dispose() => Closed = true;
     }
 }

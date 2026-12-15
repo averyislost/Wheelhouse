@@ -16,7 +16,7 @@ public sealed partial class IpodDevice
 
     private IpodDevice(string root, string? label) { Root = root; VolumeLabel = label; }
 
-    /// <summary>Every ready drive that has an iPod_Control\iTunes\iTunesDB.</summary>
+    /// <summary>Every ready drive that has an iPod_Control\iTunes\iTunesDB. CD drives are left alone.</summary>
     public static IReadOnlyList<IpodDevice> FindAll()
     {
         var found = new List<IpodDevice>();
@@ -24,7 +24,8 @@ public sealed partial class IpodDevice
         {
             try
             {
-                if (!drive.IsReady) continue;
+                // The type first: it comes from Windows alone, while IsReady and the label go to the disc.
+                if (!MayBeIpod(drive.DriveType) || !drive.IsReady) continue;
                 if (TryOpen(drive.RootDirectory.FullName, drive.VolumeLabel) is { } d) found.Add(d);
             }
             catch (IOException) { }
@@ -32,6 +33,10 @@ public sealed partial class IpodDevice
         }
         return found;
     }
+
+    /// <summary>Whether a drive of this type is looked at for an iPod. CD drives never are: asking one whether it is
+    /// ready wakes it, and would get in the way of a CD that is being imported.</summary>
+    public static bool MayBeIpod(DriveType type) => type != DriveType.CDRom;
 
     /// <summary>Open a folder laid out like an iPod (a real drive root, or a backup copy).</summary>
     public static IpodDevice? TryOpen(string root, string? label = null) =>

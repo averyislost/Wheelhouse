@@ -33,9 +33,21 @@ The iTunesDB test fixtures in `tests/Wheelhouse.SelfTest/Fixtures/iTunesDB` are 
 | NAudio | MIT | Audio decoding and output |
 | TagLib# (TagLibSharp) | LGPL-2.1 | Reading and writing song tags |
 
+## Online services used for CDs
+
+When an audio CD is put in, Wheelhouse looks it up with numbers worked out from its table of contents. Nothing else is
+sent (no names, no account, no drive serial). None of these services' code is part of Wheelhouse.
+
+| Service | Use | Terms |
+|---|---|---|
+| MusicBrainz (<https://musicbrainz.org>) | Album, artist and song names | The core data is CC0 (public domain); genres come from its users' tags, which MusicBrainz offers under CC BY-NC-SA 3.0 |
+| Cover Art Archive (<https://coverartarchive.org>) | The front cover | The covers belong to their copyright holders; used under the Cover Art Archive's terms |
+| AccurateRip (<http://www.accuraterip.com>) | Checksums that tell whether a song was read perfectly | Only the look-up service is used; the checksum code is Wheelhouse's own |
+
 ## ffmpeg (shipped next to the app)
 
-Wheelhouse converts songs for the iPod (FLAC, Ogg, Opus, WMA, hi-res and so on → ALAC, AAC or MP3) by running
+Wheelhouse converts songs for the iPod (FLAC, Ogg, Opus, WMA, hi-res and so on → ALAC, AAC or MP3) and the songs it
+imports from CDs (→ ALAC, AAC or MP3) by running
 **ffmpeg** (<https://ffmpeg.org>) as a separate program, `ffmpeg.exe`, placed next to `Wheelhouse.exe` by `build.cmd`.
 
 - Build: **ffmpeg version 9.1-essentials_build-www.gyan.dev**, a Windows build by gyan.dev

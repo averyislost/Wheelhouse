@@ -49,6 +49,7 @@ public partial class MainWindow : Window
         // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback|smart|folders opens that dialog at startup, for screenshots and
         // checks ("folders" only shows the Music Folders window; it never removes anything by itself);
         // ipod, ipod-review, ipod-sync, ipod-selected and ipod-unsupported open the practice iPod's page (see App.AttachPracticeIpod);
+        // cd and cd-import open the practice CD's page (see App.AttachPracticeCd);
         // music runs the same practice mode but stays on the Music view.
         if (App.PracticeOpen is { } mode)   // matched once, in App (Practice.FakeIpod.ModeFor)
         {
@@ -91,7 +92,7 @@ public partial class MainWindow : Window
 
 #if DEBUG
     /// <summary>Debug hook: selects the practice iPod, then (by mode) opens Review, starts the scripted sync, or picks
-    /// a playlist and an artist in Selected mode.</summary>
+    /// a playlist and an artist in Selected mode. In the CD modes it selects the practice CD; "cd-import" imports it.</summary>
     private async Task OpenPracticeIpodAsync(string mode)
     {
         if (mode == "music")
@@ -100,9 +101,19 @@ public partial class MainWindow : Window
             _vm.SelectedSource = _vm.MusicSource;
             return;
         }
-        for (var i = 0; i < 100 && _vm.DeviceSources.Count == 0; i++) await Task.Delay(100);
-        if (_vm.DeviceSources.Count == 0) return;
-        _vm.SelectedSource = _vm.DeviceSources[0];
+        var cd = mode is "cd" or "cd-import";
+        SourceItem? Wanted() => _vm.DeviceSources.FirstOrDefault(s => s.IsCd == cd);
+        for (var i = 0; i < 100 && Wanted() is null; i++) await Task.Delay(100);
+        if (Wanted() is not { } device) return;
+        _vm.SelectedSource = device;
+        if (cd)
+        {
+            if (mode != "cd-import" || _vm.CurrentCdPage is not { } cdPage) return;
+            // The names first, then (started by them) the cover.
+            for (var i = 0; i < 100 && (cdPage.IsLookingUp || cdPage.IsGettingCover); i++) await Task.Delay(100);
+            if (cdPage.ImportCommand.CanExecute(null)) cdPage.ImportCommand.Execute(null);
+            return;
+        }
         if (_vm.CurrentIpodPage is not { } page) return;
         switch (mode)
         {
@@ -263,36 +274,49 @@ public partial class MainWindow : Window
         if (s.WindowMaximized) WindowState = WindowState.Maximized;
     }
 
-    private bool _closeConfirmed;
-
-    /// <summary>Closing during an iPod sync asks first (the view model decides); on yes the sync stops, then the window closes.</summary>
+    /// <summary>Closing during an iPod sync or a CD import asks first (the view model decides); on yes it stops, and the
+    /// window closes once the songs that were already read have been finished. <see cref="OnClosing"/> then looks again
+    /// whether anything is running.</summary>
     private async void StopSyncsThenClose()
     {
         _closePending = true;
         bool mayClose;
-        try { mayClose = await _vm.StopSyncsForCloseAsync(); }
+        try
+        {
+            // Out of the Closing event first: WPF refuses Close() inside it, and the sync or import may end by itself
+            // while the question is showing (then there is nothing to wait for).
+            await Dispatcher.Yield();
+            mayClose = await _vm.StopSyncsForCloseAsync();
+        }
         finally { _closePending = false; }
-        if (!mayClose) return;
-        _closeConfirmed = true;
-        Close();
+        if (mayClose) Close();
     }
 
-    /// <summary>A close is already waiting for the question or for the sync to stop: more close requests are ignored.</summary>
+    /// <summary>A close is already waiting for the question or for the sync or import to stop: more close requests are ignored.</summary>
     private bool _closePending;
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        // First, whatever happens next: when Windows logs off or shuts down, the window closes even if this is cancelled.
+        SaveWindowLayout();
         if (_closePending)
         {
             e.Cancel = true;
             return;
         }
-        if (!_closeConfirmed && _vm.IsSyncingAnyIpod)
+        if (_vm.IsBusyWithDevices)
         {
             e.Cancel = true;
             StopSyncsThenClose();
             return;
         }
+        _tick.Stop();
+        _mediaKeys?.Dispose();
+    }
+
+    /// <summary>Saves the window's place and size and the song list's columns (with the other settings).</summary>
+    private void SaveWindowLayout()
+    {
         var s = _vm.Settings;
         var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         s.WindowLeft = bounds.Left;
@@ -301,8 +325,6 @@ public partial class MainWindow : Window
         s.WindowHeight = bounds.Height;
         s.WindowMaximized = WindowState == WindowState.Maximized;
         SaveColumnLayout();   // order, widths and shown columns
-        _tick.Stop();
-        _mediaKeys?.Dispose();
         _vm.SaveSettings();   // a Debug practice/theme run saves to its temp folder instead (see App.OnStartup)
     }
 

@@ -350,7 +350,19 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
-                                        <Path Data="{StaticResource IconDevice}" Style="{StaticResource ListStrokeIcon}" Tag="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" />
+                                        <!-- A player for an iPod, a disc for an audio CD. -->
+                                        <Path Tag="{DynamicResource AccentBrush}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0">
+                                            <Path.Style>
+                                                <Style TargetType="Path" BasedOn="{StaticResource ListStrokeIcon}">
+                                                    <Setter Property="Data" Value="{StaticResource IconDevice}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsCd}" Value="True">
+                                                            <Setter Property="Data" Value="{StaticResource IconDisc}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Path.Style>
+                                        </Path>
                                         <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </DataTemplate>
@@ -359,7 +371,7 @@
                         <DockPanel Margin="12,2,8,0" Opacity="0.85"
                                    Visibility="{Binding HasDevices, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
                             <Path Data="{StaticResource IconDevice}" Stroke="{DynamicResource TextSubtle}" StrokeThickness="1.6" Width="15" Height="15" Stretch="Uniform" Margin="0,1,10,0" VerticalAlignment="Top" />
-                            <TextBlock Text="Plug in an iPod to sync it." TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSubtle}" />
+                            <TextBlock Text="Plug in an iPod to sync it, or put in an audio CD to import it." TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSubtle}" />
                         </DockPanel>
 
                         <TextBlock Text="PLAYLISTS" Style="{StaticResource SectionHeader}" />
@@ -621,6 +633,9 @@
                 <!-- The selected iPod's page -->
                 <v:IpodPage Grid.RowSpan="2" DataContext="{Binding CurrentIpodPage}"
                             Visibility="{Binding DataContext.IsIpodSource, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                <!-- The selected audio CD's page -->
+                <v:CdPage Grid.RowSpan="2" DataContext="{Binding CurrentCdPage}"
+                          Visibility="{Binding DataContext.IsCdSource, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
 
                 <!-- Dividers under Cover Flow and the browser: drag up or down. 6px grip: its 1px line is the panel's
                      bottom pixel, 4px above it are on the panel and only 1px reaches over the column headers. -->

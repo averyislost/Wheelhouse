@@ -226,7 +226,7 @@ public static class SecureReader
         }
     }
 
-    private static void ReadPass(DiscCheck disc,int from, int to, Target into, ISet<int> failed, IProgress<double>? progress, double start, double share,
+    private static void ReadPass(DiscCheck disc, int from, int to, Target into, ISet<int> failed, IProgress<double>? progress, double start, double share,
         CancellationToken ct)
     {
         var total = Math.Max(to - from, 1);

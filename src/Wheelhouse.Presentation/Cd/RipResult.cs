@@ -58,9 +58,10 @@ public sealed record RipUpdate(int Track, string Step, double Fraction, RipTrack
 /// Stop, or the disc/drive went away (with a <see cref="Message"/>): finished songs are kept, the song being worked on
 /// is discarded. <see cref="FoundOffset"/> = the drive offset this import found and is sure of (already handed to
 /// <see cref="RipRequest.OnOffsetFound"/>); null when the saved one was right, none was found, or more than one fits.
+/// <see cref="SavedOffsetFits"/> = a song matched AccurateRip at the saved offset.
 /// </summary>
 public sealed record RipResult(IReadOnlyList<RipTrackResult> Tracks, bool Stopped, string? Message, int? FoundOffset = null, bool Refused = false,
-    int IpodsUpdated = 0, bool Ejected = false)
+    int IpodsUpdated = 0, bool Ejected = false, bool SavedOffsetFits = false)
 {
     public static RipResult Refuse(string message) => new([], false, message, Refused: true);
 }

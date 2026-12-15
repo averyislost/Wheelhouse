@@ -44,8 +44,8 @@ public sealed partial class MainViewModel
 
     public bool IsIpodSource => _selectedSource?.IsIpod == true;
 
-    /// <summary>The song grid, Cover Flow and the browser are showing (an iPod's page replaces them).</summary>
-    public bool ShowSongList => !IsIpodSource;
+    /// <summary>The song grid, Cover Flow and the browser are showing (an iPod's or CD's page replaces them).</summary>
+    public bool ShowSongList => !IsIpodSource && !IsCdSource;
 
     /// <summary>Some iPod is being synced right now.</summary>
     public bool IsSyncingAnyIpod => _devices.Any(d => d.Page.IsSyncing);
@@ -145,6 +145,7 @@ public sealed partial class MainViewModel
                 if (!page.IsSyncing && page.LastSyncFailed) _syncFailedAtUtc = UtcNow();
                 UpdateTaskbar();
                 OnPropertyChanged(nameof(IsSyncingAnyIpod));
+                OnPropertyChanged(nameof(IsBusyWithDevices));
                 // A label change seen during the sync is dealt with now (an unplugged page goes through Finished instead).
                 if (!page.IsSyncing && !page.IsUnplugged) _ui.Post(SyncDevices);
             }
@@ -208,6 +209,7 @@ public sealed partial class MainViewModel
         _currentIpodPage = page;
         OnPropertyChanged(nameof(CurrentIpodPage));
         OnPropertyChanged(nameof(IsIpodSource));
+        OnSelectedSourceChangedForCds(value);
         OnPropertyChanged(nameof(ShowSongList));
         OnPropertyChanged(nameof(ShowCoverFlow));
         OnPropertyChanged(nameof(ShowBrowser));
@@ -218,31 +220,41 @@ public sealed partial class MainViewModel
     {
         var syncing = _devices.Where(d => d.Page.IsSyncing).Select(d => d.Page).ToList();
         foreach (var page in syncing) page.StopCommand.Execute(null);
-        return Task.WhenAll(syncing.Select(WhenSyncEndedAsync));
+        return Task.WhenAll(syncing.Select(p => WhenEndedAsync(p, nameof(IpodPageViewModel.IsSyncing), () => !p.IsSyncing)));
     }
 
-    /// <summary>Closing Wheelhouse: with no sync running, true. During a sync it asks "Stop the sync?"; on yes it stops
-    /// every sync at its next safe point and gives true once they have, on no it gives false (the window stays open).</summary>
+    /// <summary>Closing Wheelhouse: with no sync and no CD import running, true. During one it asks "Stop the sync?" or
+    /// "Stop the import?"; on yes it stops them all at the next safe point and gives true once they have, on no it gives
+    /// false (the window stays open) and nothing is stopped. An import that Stop already ended is only waited for. A sync
+    /// or import that was started during the wait is asked about in its turn.</summary>
     public async Task<bool> StopSyncsForCloseAsync()
     {
-        if (!IsSyncingAnyIpod) return true;
-        if (!_ui.Confirm("Stop the sync?", "Wheelhouse is syncing your iPod. Stop at the next safe point and close Wheelhouse? Nothing half-written is left on the iPod."))
-            return false;
-        await StopAllSyncsAsync().ConfigureAwait(true);
+        // Every round waits until all that was running has ended, so only something newly started brings another one.
+        while (IsBusyWithDevices)
+        {
+            if (IsSyncingAnyIpod
+                && !_ui.Confirm("Stop the sync?", "Wheelhouse is syncing your iPod. Stop at the next safe point and close Wheelhouse? Nothing half-written is left on the iPod."))
+                return false;
+            if (_cds.Any(c => c.Page.IsImporting && !c.Page.IsStopping)
+                && !_ui.Confirm("Stop the import?", "Wheelhouse is importing a CD. Stop and close Wheelhouse? Songs already imported stay in your library. Songs that were already read may take a moment to finish."))
+                return false;
+            await Task.WhenAll(StopAllSyncsAsync(), StopAllImportsAsync()).ConfigureAwait(true);
+        }
         return true;
     }
 
-    private static async Task WhenSyncEndedAsync(IpodPageViewModel page)
+    /// <summary>Waits until a page's sync or import has ended.</summary>
+    private static async Task WhenEndedAsync(INotifyPropertyChanged page, string property, Func<bool> hasEnded)
     {
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         PropertyChangedEventHandler handler = (_, e) =>
         {
-            if (e.PropertyName == nameof(IpodPageViewModel.IsSyncing) && !page.IsSyncing) ended.TrySetResult();
+            if (e.PropertyName == property && hasEnded()) ended.TrySetResult();
         };
         page.PropertyChanged += handler;
         try
         {
-            if (!page.IsSyncing) ended.TrySetResult();
+            if (hasEnded()) ended.TrySetResult();
             await ended.Task.ConfigureAwait(true);
         }
         finally { page.PropertyChanged -= handler; }
@@ -253,6 +265,7 @@ public sealed partial class MainViewModel
     {
         if (_devicesDisposed) return;
         _devicesDisposed = true;
+        DisposeCds();
         if (_ipodWatcher is { } watcher)
         {
             if (_onWatcherChanged is not null) watcher.Changed -= _onWatcherChanged;

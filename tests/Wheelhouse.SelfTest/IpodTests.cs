@@ -155,6 +155,8 @@ public static class IpodTests
         CdTests.Run(t);                   // CD ripping: TOC, disc ids, AccurateRip, careful reading, names
         CdRipperTests.Run(t);             // CD ripping: the whole import, on a fake drive and a fake converter
         CdDriveTests.Run(t);              // CD ripping: the Windows drive's byte parsing, error mapping and --cd-toc
+        CdWatcherTests.RunAsync(t).GetAwaiter().GetResult();    // CD ripping: discs arriving and leaving
+        CdPageTests.RunAsync(t).GetAwaiter().GetResult();       // CD ripping: the page, the sidebar entry, closing, the taskbar
     }
 
     /// <summary>

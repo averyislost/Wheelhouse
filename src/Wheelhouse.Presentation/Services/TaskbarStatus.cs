@@ -18,8 +18,8 @@ public readonly record struct TaskbarState(TaskbarProgressKind Kind, double Valu
 }
 
 /// <summary>
-/// The taskbar button's progress: an iPod sync (normal), a big library scan (normal), red for a short time after a
-/// sync failed. Pure; the window applies it.
+/// The taskbar button's progress: an iPod sync, a CD import or a big library scan (normal), red for a short time
+/// after a sync failed. Pure; the window applies it.
 /// </summary>
 public static class TaskbarStatus
 {
@@ -36,13 +36,19 @@ public static class TaskbarStatus
     /// <param name="scanFound">Files the scan has found.</param>
     /// <param name="scanDone">Files it has read so far (0 while still looking).</param>
     /// <param name="syncFailedAt">When a sync last ended in failure (UTC), or null.</param>
+    /// <param name="importing">A CD is being imported.</param>
+    /// <param name="importValue">Its progress over all the ticked songs, 0..1.</param>
+    /// <param name="importIndeterminate">It has only just started.</param>
     public static TaskbarState Compute(bool syncing, double syncValue, bool syncIndeterminate,
-        bool scanning, int scanFound, int scanDone, DateTime? syncFailedAt, DateTime now)
+        bool scanning, int scanFound, int scanDone, DateTime? syncFailedAt, DateTime now,
+        bool importing = false, double importValue = 0, bool importIndeterminate = false)
     {
         if (syncing)
             return syncIndeterminate ? new TaskbarState(TaskbarProgressKind.Indeterminate, 0) : new TaskbarState(TaskbarProgressKind.Normal, Clamp(syncValue));
         if (syncFailedAt is { } failed && now >= failed && now - failed < ErrorShownFor)
             return new TaskbarState(TaskbarProgressKind.Error, 1);
+        if (importing)
+            return importIndeterminate ? new TaskbarState(TaskbarProgressKind.Indeterminate, 0) : new TaskbarState(TaskbarProgressKind.Normal, Clamp(importValue));
         if (scanning && scanFound >= BigScanFiles && scanDone > 0)
             return new TaskbarState(TaskbarProgressKind.Normal, Clamp((double)scanDone / scanFound));
         return TaskbarState.Off;

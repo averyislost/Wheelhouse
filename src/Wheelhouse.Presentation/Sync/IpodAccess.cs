@@ -75,7 +75,16 @@ public sealed class IpodAccess : IIpodAccess
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException or NotSupportedException) { return ""; }
     }
 
-    public IpodDeviceRecord? LoadRecord(string identity) => _records.Load(identity);
+    /// <summary>The iPod's record, with the albums still waiting to be ticked in it (<see cref="AddAlbums"/> during a
+    /// sync): a page opened meanwhile would otherwise save its choices without them.</summary>
+    public IpodDeviceRecord? LoadRecord(string identity)
+    {
+        List<string> waiting;
+        lock (_albumsToAdd) waiting = [.. _albumsToAdd];   // before the record: they leave this list once the records have them
+        var record = _records.Load(identity);
+        if (record is { LoadedFromBackup: false }) record.Selection.AlbumKeys.AddRange(Lacks(record, waiting));
+        return record;
+    }
 
     public void SaveChoices(string identity, IpodSyncMode mode, IpodSelection selection, bool ejectWhenDone, IpodFormatSettings? format = null)
     {
@@ -128,17 +137,18 @@ public sealed class IpodAccess : IIpodAccess
             try
             {
                 List<string> keys;
-                lock (_albumsToAdd)
+                lock (_albumsToAdd) keys = [.. _albumsToAdd];
+                try
                 {
-                    keys = [.. _albumsToAdd];
-                    _albumsToAdd.Clear();
+                    _records.EditAll(record =>
+                    {
+                        var missing = Lacks(record, keys);
+                        record.Selection.AlbumKeys.AddRange(missing);
+                        return missing.Count > 0;
+                    });
                 }
-                _records.EditAll(record =>
-                {
-                    var missing = Lacks(record, keys);
-                    record.Selection.AlbumKeys.AddRange(missing);
-                    return missing.Count > 0;
-                });
+                // Only now: until the records have them, LoadRecord adds them itself. Others only add at the end.
+                finally { lock (_albumsToAdd) _albumsToAdd.RemoveRange(0, keys.Count); }
             }
             // The folder can't be read: a page that is open still saves them. Never spoils the sync or save that just ended.
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }

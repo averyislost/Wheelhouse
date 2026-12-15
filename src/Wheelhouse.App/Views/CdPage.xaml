@@ -1,0 +1,328 @@
+<UserControl x:Class="Wheelhouse.App.Views.CdPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:Wheelhouse.App.Converters"
+             xmlns:vm="clr-namespace:Wheelhouse.Presentation.ViewModels;assembly=Wheelhouse.Presentation"
+             Background="{DynamicResource ContentBackground}" Foreground="{DynamicResource TextBrush}">
+    <!-- An audio CD's page (layout only): CdPageViewModel holds all the logic. Shown in the main content area in place
+         of the song list while a CD is selected in DEVICES. -->
+    <UserControl.Resources>
+        <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+        <conv:NotEmptyToVisibilityConverter x:Key="NotEmptyToVis" />
+        <conv:HeaderButtonsBelowConverter x:Key="HeaderButtonsBelow" />
+        <conv:CoverImageConverter x:Key="CoverImage" />
+
+        <Style x:Key="Muted" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="FieldLabel" TargetType="TextBlock" BasedOn="{StaticResource Muted}">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Margin" Value="1,0,0,3" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+        </Style>
+        <Style x:Key="ColumnLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource PanelBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="18,14" />
+            <Setter Property="Margin" Value="0,0,0,16" />
+        </Style>
+        <!-- Names and settings that mustn't change while an import uses them. -->
+        <Style x:Key="OffWhileImporting" TargetType="FrameworkElement">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsEditable}" Value="False">
+                    <Setter Property="IsEnabled" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <!-- A name in the list: looks like text, and like a box once the mouse is over it or it is being typed in. During
+             an import it is plain text (not greyed, so it stays readable). -->
+        <Style x:Key="CellBox" TargetType="TextBox" BasedOn="{StaticResource FieldBox}">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="5,0" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource InputBackground}" />
+                </Trigger>
+                <DataTrigger Binding="{Binding DataContext.IsEditable, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="False">
+                    <Setter Property="IsReadOnly" Value="True" />
+                    <Setter Property="Focusable" Value="False" />
+                    <Setter Property="IsHitTestVisible" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <!-- The rows aren't selected; Tab goes to the tick and the names in them. -->
+        <Style x:Key="SongItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlainListItem}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+            <Setter Property="AutomationProperties.ItemStatus" Value="{Binding StatusText}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="5" Padding="8,2">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource RowHover}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- One song: tick, number, name, artist, time, status / progress. The widths match the heading row below. -->
+        <DataTemplate x:Key="SongRow" DataType="{x:Type vm:CdSongRowViewModel}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="30" />
+                    <ColumnDefinition Width="30" />
+                    <ColumnDefinition Width="3*" />
+                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition Width="52" />
+                    <ColumnDefinition Width="2*" MinWidth="120" />
+                </Grid.ColumnDefinitions>
+                <CheckBox IsChecked="{Binding IsTicked}" VerticalAlignment="Center" HorizontalAlignment="Left"
+                          IsEnabled="{Binding DataContext.IsEditable, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                          AutomationProperties.Name="{Binding Title}" />
+                <TextBlock Grid.Column="1" Text="{Binding Number}" Style="{StaticResource Muted}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0"
+                           Typography.NumeralAlignment="Tabular" />
+                <TextBox Grid.Column="2" Style="{StaticResource CellBox}" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Name" />
+                <TextBox Grid.Column="3" Style="{StaticResource CellBox}" Text="{Binding Artist, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Artist" />
+                <TextBlock Grid.Column="4" Text="{Binding Time}" Style="{StaticResource Muted}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0"
+                           Typography.NumeralAlignment="Tabular" />
+                <StackPanel Grid.Column="5" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding StatusText}" ToolTip="{Binding StatusText}" TextTrimming="CharacterEllipsis">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Tone}" Value="{x:Static vm:CdRowTone.Good}">
+                                        <Setter Property="Foreground" Value="{DynamicResource SyncedTagText}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Tone}" Value="{x:Static vm:CdRowTone.Warning}">
+                                        <Setter Property="Foreground" Value="{DynamicResource WarningText}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Tone}" Value="{x:Static vm:CdRowTone.Bad}">
+                                        <Setter Property="Foreground" Value="{DynamicResource ErrorText}" />
+                                    </DataTrigger>
+                                    <Trigger Property="Text" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <ProgressBar Style="{StaticResource SlimProgress}" Height="4" Maximum="1" Value="{Binding Progress, Mode=OneWay}" Margin="0,3,0,0"
+                                 Visibility="{Binding IsReading, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Reading" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24" RequestBringIntoView="OnContentRequestBringIntoView">
+
+            <!-- ================= Header: cover, name, buttons, the album's details ================= -->
+            <Grid x:Name="Header" Margin="0,0,0,18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Width="172" Height="172" CornerRadius="8" VerticalAlignment="Top" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                    <Grid>
+                        <Path Data="{StaticResource IconDisc}" Stroke="{DynamicResource TextSubtle}" StrokeThickness="1.6" Width="72" Height="72" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Image Source="{Binding Cover, Converter={StaticResource CoverImage}}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Album cover" />
+                    </Grid>
+                </Border>
+
+                <StackPanel Grid.Column="1" Margin="20,0,0,0">
+                    <!-- On a narrow page the buttons go under the name. -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Margin="0,0,12,0">
+                            <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding DetailLine}" Style="{StaticResource Muted}" Margin="0,2,0,0" />
+                            <TextBlock Text="{x:Static vm:CdPageViewModel.DiscOut}" Style="{StaticResource Muted}" Margin="0,2,0,0"
+                                       Visibility="{Binding IsDiscOut, Converter={StaticResource BoolToVis}}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Grid.Column" Value="1" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ActualWidth, ElementName=Header, Converter={StaticResource HeaderButtonsBelow}}" Value="True">
+                                            <Setter Property="Grid.Column" Value="0" />
+                                            <Setter Property="Grid.Row" Value="1" />
+                                            <Setter Property="HorizontalAlignment" Value="Left" />
+                                            <Setter Property="Margin" Value="0,10,0,0" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <Button Style="{StaticResource RaisedButton}" Content="Eject" Command="{Binding EjectCommand}" MinWidth="80" Margin="0,0,10,0" ToolTip="Eject the CD" />
+                            <Button Style="{StaticResource AccentButton}" Content="Import" Command="{Binding ImportCommand}" MinWidth="96"
+                                    ToolTip="{Binding ImportOffReason}" ToolTipService.ShowOnDisabled="True"
+                                    Visibility="{Binding IsImporting, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                            <Button Style="{StaticResource RaisedButton}" Content="Stop" Command="{Binding StopCommand}" MinWidth="96"
+                                    ToolTip="Stop after the song that is being converted"
+                                    Visibility="{Binding IsImporting, Converter={StaticResource BoolToVis}}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Margin="0,12,0,0" Style="{StaticResource OffWhileImporting}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Artist" Style="{StaticResource FieldLabel}" />
+                            <TextBox Style="{StaticResource FieldBox}" Text="{Binding AlbumArtist, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Album artist" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Album" Style="{StaticResource FieldLabel}" />
+                            <TextBox Style="{StaticResource FieldBox}" Text="{Binding Album, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Album" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                            <TextBlock Text="Genre" Style="{StaticResource FieldLabel}" />
+                            <TextBox Style="{StaticResource FieldBox}" Text="{Binding Genre, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Genre" />
+                        </StackPanel>
+                        <!-- On a narrow page Compilation goes under the year. -->
+                        <WrapPanel Grid.Row="1" Grid.Column="2" Margin="0,8,0,0">
+                            <StackPanel Width="76" Margin="0,0,14,0">
+                                <TextBlock Text="Year" Style="{StaticResource FieldLabel}" />
+                                <TextBox Style="{StaticResource FieldBox}" Text="{Binding YearText, UpdateSourceTrigger=PropertyChanged}" MaxLength="4" AutomationProperties.Name="Year" />
+                            </StackPanel>
+                            <CheckBox Content="Compilation" IsChecked="{Binding Compilation}" VerticalAlignment="Bottom" Margin="0,8,0,8"
+                                      ToolTip="An album of songs by different artists" />
+                        </WrapPanel>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+
+            <!-- ================= The look-up ================= -->
+            <StackPanel Margin="0,0,0,14" Visibility="{Binding IsLookingUp, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="{x:Static vm:CdPageViewModel.LookingUp}" Style="{StaticResource Muted}" />
+            </StackPanel>
+            <StackPanel Margin="0,0,0,14" Style="{StaticResource OffWhileImporting}" Visibility="{Binding LookupNote, Converter={StaticResource NotEmptyToVis}}">
+                <WrapPanel>
+                    <TextBlock Text="{Binding LookupNote}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,10,4" />
+                    <Button Style="{StaticResource LinkButton}" Content="Try again" Command="{Binding LookUpAgainCommand}" Padding="6,3" Margin="0,0,0,4"
+                            Visibility="{Binding CanLookUpAgain, Converter={StaticResource BoolToVis}}" />
+                </WrapPanel>
+                <WrapPanel Visibility="{Binding ShowReleases, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="Choose release…" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <ComboBox ItemsSource="{Binding Releases}" SelectedItem="{Binding SelectedRelease}" DisplayMemberPath="Description" MinWidth="320" MaxWidth="520"
+                              AutomationProperties.Name="Choose release" ToolTip="{Binding SelectedRelease.Description}" />
+                </WrapPanel>
+            </StackPanel>
+
+            <!-- ================= While importing ================= -->
+            <Border Style="{StaticResource Card}" Visibility="{Binding IsImporting, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding ProgressStep}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8" />
+                    <ProgressBar Style="{StaticResource SlimProgress}" Maximum="1" Value="{Binding ProgressValue, Mode=OneWay}"
+                                 IsIndeterminate="{Binding ProgressIsIndeterminate, Mode=OneWay}" AutomationProperties.Name="Import progress" />
+                    <TextBlock Text="{Binding ProgressSong}" Style="{StaticResource Muted}" FontSize="12" Margin="0,8,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                               Visibility="{Binding ProgressSong, Converter={StaticResource NotEmptyToVis}}" />
+                </StackPanel>
+            </Border>
+
+            <!-- ================= After an import ================= -->
+            <TextBlock Text="{Binding ResultText}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,16"
+                       Visibility="{Binding ResultText, Converter={StaticResource NotEmptyToVis}}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ResultIsProblem}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource ErrorText}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+
+            <!-- ================= Import settings ================= -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel Style="{StaticResource OffWhileImporting}">
+                    <WrapPanel>
+                        <StackPanel Margin="0,0,20,10">
+                            <TextBlock Text="Format" Style="{StaticResource FieldLabel}" />
+                            <ComboBox ItemsSource="{Binding Formats}" SelectedItem="{Binding SelectedFormat}" DisplayMemberPath="Label" Width="170" AutomationProperties.Name="Format" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,20,10">
+                            <TextBlock Text="Accuracy" Style="{StaticResource FieldLabel}" />
+                            <ComboBox ItemsSource="{Binding Accuracies}" SelectedItem="{Binding SelectedAccuracy}" DisplayMemberPath="Label" Width="180"
+                                      ToolTip="{Binding SelectedAccuracy.Description}" AutomationProperties.Name="Accuracy" />
+                        </StackPanel>
+                        <StackPanel Margin="0,2,0,10" VerticalAlignment="Center">
+                            <CheckBox Style="{StaticResource SwitchBox}" IsChecked="{Binding EjectWhenDone}" Content="Eject when done" Margin="0,0,0,6" />
+                            <CheckBox Style="{StaticResource SwitchBox}" IsChecked="{Binding AddToIpod}" Content="Add to iPod on next sync"
+                                      ToolTip="Ticks the album for every iPod that gets selected music. An iPod that gets your entire library gets it anyway." />
+                        </StackPanel>
+                    </WrapPanel>
+                    <DockPanel>
+                        <TextBlock Text="Import into:" VerticalAlignment="Center" Margin="1,0,6,0" />
+                        <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Change…" Command="{Binding ChangeFolderCommand}" Padding="8,3" AutomationProperties.Name="Change the import folder" />
+                        <TextBlock Text="{Binding FolderText}" ToolTip="{Binding FolderText}" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <TextBlock Text="{Binding ImportProblem}" Foreground="{DynamicResource ErrorText}" TextWrapping="Wrap" Margin="1,8,0,0"
+                               Visibility="{Binding ImportProblem, Converter={StaticResource NotEmptyToVis}}" />
+                </StackPanel>
+            </Border>
+
+            <!-- ================= Songs ================= -->
+            <!-- As wide as the rows (OnSongsScrollChanged), so the headings stay over their columns beside a scroll bar. -->
+            <Grid x:Name="SongHeadings" HorizontalAlignment="Left" Margin="11,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="30" />
+                    <ColumnDefinition Width="30" />
+                    <ColumnDefinition Width="3*" />
+                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition Width="52" />
+                    <ColumnDefinition Width="2*" MinWidth="120" />
+                </Grid.ColumnDefinitions>
+                <CheckBox IsThreeState="False" IsChecked="{Binding AllTicked}" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                          ToolTip="Tick or untick every song" AutomationProperties.Name="All songs" />
+                <TextBlock Grid.Column="1" Text="#" Style="{StaticResource ColumnLabel}" HorizontalAlignment="Right" Margin="0,0,8,0" />
+                <TextBlock Grid.Column="2" Text="Name" Style="{StaticResource ColumnLabel}" Margin="13,0,0,0" />
+                <TextBlock Grid.Column="3" Text="Artist" Style="{StaticResource ColumnLabel}" Margin="13,0,0,0" />
+                <TextBlock Grid.Column="4" Text="Time" Style="{StaticResource ColumnLabel}" HorizontalAlignment="Right" Margin="0,0,12,0" />
+                <TextBlock Grid.Column="5" Text="Status" Style="{StaticResource ColumnLabel}" />
+            </Grid>
+            <!-- A limited height, so the list stays virtualised inside the page's scroll viewer. -->
+            <ListBox Style="{StaticResource PlainList}" MaxHeight="460" ItemsSource="{Binding Songs}" ItemTemplate="{StaticResource SongRow}" ItemContainerStyle="{StaticResource SongItem}"
+                     IsTextSearchEnabled="False" Focusable="False" KeyboardNavigation.TabNavigation="Continue" ScrollViewer.ScrollChanged="OnSongsScrollChanged" AutomationProperties.Name="Songs" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

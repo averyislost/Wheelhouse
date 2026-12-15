@@ -1,0 +1,695 @@
+using System.Globalization;
+using Wheelhouse.Cd;
+using Wheelhouse.Core.Conversion;
+using Wheelhouse.Presentation.Cd;
+using Wheelhouse.Presentation.Mvvm;
+using Wheelhouse.Presentation.Services;
+
+namespace Wheelhouse.Presentation.ViewModels;
+
+/// <summary>A row of the Format drop-down.</summary>
+public sealed record CdFormatOption(RipFormat Format, string Label);
+
+/// <summary>A row of the Accuracy drop-down.</summary>
+public sealed record CdAccuracyOption(RipAccuracy Accuracy, string Label, string Description);
+
+/// <summary>
+/// The page of an audio CD: its names and cover (looked up online, editable), which songs to import, the import settings,
+/// and the import with its progress and each song's result. Everything public runs on the UI thread; the look-ups, the
+/// drive and the import run in the background and report back through <c>IUiServices.Post</c>.
+/// <para>The drive is only open while it is needed (an import, Eject) and closed right after. One import at a time: the
+/// page doesn't start another, and the sidebar never has two pages for one drive.</para>
+/// </summary>
+public sealed class CdPageViewModel : ObservableObject, IDisposable
+{
+    public const string DefaultName = "Audio CD";
+    public const string UnknownAlbum = "Unknown Album";
+    public const string UnknownArtist = "Unknown Artist";
+    public const string LookingUp = "Looking up the names…";
+    public const string GettingCover = "Getting the cover…";
+    public const string OfflineNote = "The names couldn't be looked up (no answer from MusicBrainz). You can type them in, or try again.";
+    public const string NotFoundNote = "MusicBrainz doesn't know this CD. You can type the names in.";
+    public const string SeveralNote = "Several releases match this CD. Check that the right one is chosen.";
+    public const string DiscOut = "The CD was taken out.";
+    public const string Crashed = "Something went wrong, so the import stopped. Songs already imported stay in your library.";
+
+    public static IReadOnlyList<CdFormatOption> AllFormats { get; } =
+    [
+        new(RipFormat.Default, "ALAC (lossless)"),
+        .. RipFormat.Bitrates.Select(b => new CdFormatOption(new RipFormat(RipCodec.Aac, b), $"AAC {b} kbps")),
+        .. RipFormat.Bitrates.Select(b => new CdFormatOption(new RipFormat(RipCodec.Mp3, b), $"MP3 {b} kbps")),
+    ];
+
+    public static IReadOnlyList<CdAccuracyOption> AllAccuracies { get; } =
+    [
+        new(RipAccuracy.CarefulChecked, "Careful + checked", "Reads everything twice and checks each song with AccurateRip"),
+        new(RipAccuracy.FastChecked, "Fast + checked", "Reads once and checks each song with AccurateRip"),
+        new(RipAccuracy.Fast, "Fast only", "Reads once, without checking"),
+    ];
+
+    private readonly CdImportServices _services;
+    private readonly IUiServices _ui;
+    private readonly CancellationTokenSource _cts = new();
+    private readonly List<Task> _pending = [];
+    /// <summary>Posted work runs under this, so nothing is applied to a disposed page.</summary>
+    private readonly object _applyGate = new();
+    private bool _disposed;
+
+    private CancellationTokenSource? _lookupCts;
+    private int _lookupVersion;
+    private bool _isLookingUp;
+    private bool _isGettingCover;
+    private string? _lookupNote;
+    private bool _canLookUpAgain;
+    /// <summary>The page itself is filling in names (not the person typing).</summary>
+    private bool _filling;
+    /// <summary>The person typed something: a look-up that answers later doesn't write over it.</summary>
+    private bool _edited;
+
+    private string _albumArtist = "";
+    private string _album = "";
+    private string _yearText = "";
+    private string _genre = "";
+    private bool _compilation;
+    private byte[]? _cover;
+    private IReadOnlyList<ReleaseChoice> _releases = [];
+    private ReleaseChoice? _selectedRelease;
+
+    private bool _isDiscOut;
+    private bool _isEjecting;
+    private CancellationTokenSource? _importCts;
+    private bool _isImporting;
+    private bool _isStopping;
+    private bool _isFinishing;
+    private int _lastSong;
+    private string _progressStep = "";
+    private string? _progressSong;
+    private double _progressValue;
+    private bool _progressIsIndeterminate;
+    private string? _resultText;
+    private bool _resultIsProblem;
+
+    public CdPageViewModel(CdSeen cd, CdImportServices services)
+    {
+        (Drive, Toc) = (cd.Drive, cd.Toc);
+        _services = services;
+        _ui = services.Ui;
+        Songs = cd.Toc.AudioTracks.Select(t => new CdSongRowViewModel(t.Number, cd.Toc.LengthSectors(t.Number))).ToList();
+        foreach (var song in Songs) song.PropertyChanged += OnSongChanged;
+        var sectors = cd.Toc.AudioTracks.Sum(t => (long)cd.Toc.LengthSectors(t.Number));
+        var minutes = Math.Max(1, (int)Math.Round(sectors / 75.0 / 60));
+        DetailLine = $"{Count(Songs.Count, "song")}, {Count(minutes, "minute")} · Drive {cd.Drive.TrimEnd('\\')}";
+        ImportCommand = new RelayCommand(Import, () => CanImport);
+        StopCommand = new RelayCommand(Stop, () => IsImporting && !IsStopping);
+        EjectCommand = new RelayCommand(Eject, () => CanEject);
+        ChangeFolderCommand = new RelayCommand(ChangeFolder, () => IsEditable);
+        LookUpAgainCommand = new RelayCommand(() => _ = LoadAsync(), () => CanLookUpAgain && IsEditable);
+    }
+
+    /// <summary>The drive's root, "D:\".</summary>
+    public string Drive { get; }
+    public CdToc Toc { get; }
+    public IReadOnlyList<CdSongRowViewModel> Songs { get; }
+    /// <summary>"12 songs, 48 minutes · Drive D:"</summary>
+    public string DetailLine { get; }
+
+    public RelayCommand ImportCommand { get; }
+    public RelayCommand StopCommand { get; }
+    public RelayCommand EjectCommand { get; }
+    public RelayCommand ChangeFolderCommand { get; }
+    public RelayCommand LookUpAgainCommand { get; }
+
+    /// <summary>The person ejected the CD from the page, or the import did.</summary>
+    public event EventHandler? Ejected;
+
+    private static string Count(int n, string what) => n == 1 ? $"1 {what}" : $"{n} {what}s";
+
+    // ---------- Background jobs ----------
+
+    /// <summary>Runs <paramref name="apply"/> on the UI thread, unless the page has been closed by then.</summary>
+    private void Post(Action apply) => _ui.Post(() =>
+    {
+        lock (_applyGate) if (!_disposed) apply();
+    });
+
+    /// <summary>As <see cref="Post"/>; completes once it ran.</summary>
+    private Task PostAsync(Action apply)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ui.Post(() =>
+        {
+            try { lock (_applyGate) if (!_disposed) apply(); }
+            finally { done.TrySetResult(); }
+        });
+        return done.Task;
+    }
+
+    private Task Track(Task task)
+    {
+        lock (_pending)
+        {
+            _pending.RemoveAll(t => t.IsCompleted);
+            _pending.Add(task);
+        }
+        return task;
+    }
+
+    /// <summary>Waits until no background job is running (jobs started by finished jobs included).</summary>
+    public async Task WhenIdleAsync()
+    {
+        while (true)
+        {
+            Task[] tasks;
+            lock (_pending)
+            {
+                _pending.RemoveAll(t => t.IsCompleted);
+                tasks = [.. _pending];
+            }
+            if (tasks.Length == 0) return;
+            try { await Task.WhenAll(tasks).ConfigureAwait(false); }
+            catch (Exception) { /* a failed job has nothing left to wait for */ }
+        }
+    }
+
+    private void Report(string what, Exception e)
+    {
+        try { _services.OnError?.Invoke(what, e); }
+        catch (Exception) { /* logging must not break the page */ }
+    }
+
+    // ---------- Names and cover ----------
+
+    /// <summary>The names are being looked up.</summary>
+    public bool IsLookingUp { get => _isLookingUp; private set { if (Set(ref _isLookingUp, value)) ImportMayHaveChanged(); OnPropertyChanged(nameof(Name)); } }
+    public bool IsGettingCover { get => _isGettingCover; private set { if (Set(ref _isGettingCover, value)) ImportMayHaveChanged(); } }
+
+    /// <summary>What the look-up came to, when there is something to say.</summary>
+    public string? LookupNote { get => _lookupNote; private set => Set(ref _lookupNote, value); }
+
+    /// <summary>The last look-up got no answer.</summary>
+    public bool CanLookUpAgain { get => _canLookUpAgain; private set { if (Set(ref _canLookUpAgain, value)) LookUpAgainCommand.RaiseCanExecuteChanged(); } }
+
+    /// <summary>The sidebar's name for this CD: the album, or "Audio CD" while that isn't known.</summary>
+    public string Name => IsLookingUp || string.IsNullOrWhiteSpace(Album) || Album == UnknownAlbum ? DefaultName : Album.Trim();
+
+    public string AlbumArtist
+    {
+        get => _albumArtist;
+        set
+        {
+            var before = _albumArtist;
+            if (!Edit(ref _albumArtist, value ?? "", nameof(AlbumArtist))) return;
+            // Songs that had the album's artist follow it, so that on an unknown CD the artist is typed only once.
+            if (_filling) return;
+            foreach (var song in Songs) if (song.Artist == before) song.Artist = _albumArtist;
+        }
+    }
+
+    public string Album
+    {
+        get => _album;
+        set { if (Edit(ref _album, value ?? "", nameof(Album))) OnPropertyChanged(nameof(Name)); }
+    }
+
+    /// <summary>The year as typed; anything that isn't a year is imported as "no year".</summary>
+    public string YearText { get => _yearText; set => Edit(ref _yearText, value ?? "", nameof(YearText)); }
+    public string Genre { get => _genre; set => Edit(ref _genre, value ?? "", nameof(Genre)); }
+    public bool Compilation { get => _compilation; set => Edit(ref _compilation, value, nameof(Compilation)); }
+
+    private int Year => int.TryParse(YearText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var y) && y is >= 1000 and <= 9999 ? y : 0;
+
+    private bool Edit<T>(ref T field, T value, string name)
+    {
+        if (!Set(ref field, value, name)) return false;
+        if (!_filling) _edited = true;
+        return true;
+    }
+
+    private void OnSongChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CdSongRowViewModel.IsTicked))
+        {
+            OnPropertyChanged(nameof(AllTicked));
+            ImportMayHaveChanged();
+        }
+        else if (!_filling && e.PropertyName is nameof(CdSongRowViewModel.Title) or nameof(CdSongRowViewModel.Artist)) _edited = true;
+    }
+
+    /// <summary>The front cover (JPEG or PNG), or null.</summary>
+    public byte[]? Cover { get => _cover; private set => Set(ref _cover, value); }
+
+    /// <summary>The releases that match the CD.</summary>
+    public IReadOnlyList<ReleaseChoice> Releases
+    {
+        get => _releases;
+        private set { if (Set(ref _releases, value)) OnPropertyChanged(nameof(ShowReleases)); }
+    }
+
+    /// <summary>"Choose release…" shows: several match, or one does but the names typed meanwhile were kept.</summary>
+    public bool ShowReleases => Releases.Count > 1 || (Releases.Count == 1 && SelectedRelease is null);
+
+    /// <summary>Picking a release fills in its names (over anything typed) and gets its cover.</summary>
+    public ReleaseChoice? SelectedRelease
+    {
+        get => _selectedRelease;
+        set
+        {
+            if (value is null || !IsEditable || ReferenceEquals(value, _selectedRelease)) return;
+            _selectedRelease = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ShowReleases));
+            if (!ShowReleases) LookupNote = null;   // "Choose it…" has been done
+            Fill(value);
+            _edited = false;
+            _ = GetCoverAsync(value);
+        }
+    }
+
+    /// <summary>Looks up the names and the cover in the background. Called when the CD appears, and by "Try again".</summary>
+    public Task LoadAsync()
+    {
+        var ct = NewLookup(out var version);
+        IsLookingUp = true;
+        IsGettingCover = false;
+        (LookupNote, CanLookUpAgain) = (null, false);
+        // Without names the boxes say so, and can be typed over while the look-up runs.
+        if (!_edited && SelectedRelease is null) Fill(null);
+        return Track(Task.Run(async () =>
+        {
+            ReleaseLookupResult result;
+            try { result = await _services.Releases.LookupAsync(Toc, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            catch (Exception e)   // anything unforeseen must not leave the page "looking up" forever
+            {
+                Report("Looking up a CD's names failed", e);
+                result = ReleaseLookupResult.Unavailable;
+            }
+            await PostAsync(() => { if (version == _lookupVersion) ApplyLookup(result); }).ConfigureAwait(false);
+        }));
+    }
+
+    private CancellationToken NewLookup(out int version)
+    {
+        _lookupCts?.Cancel();
+        _lookupCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        version = ++_lookupVersion;
+        return _lookupCts.Token;
+    }
+
+    private void ApplyLookup(ReleaseLookupResult result)
+    {
+        Releases = result.Releases;
+        if (result.Releases.Count > 0 && !_edited) SelectedRelease = result.Releases[0];
+        LookupNote = result.Releases.Count > 1 || ShowReleases ? SeveralNoteFor(result.Releases.Count)
+            : result.Releases.Count == 1 ? null
+            : result.Offline ? OfflineNote : NotFoundNote;
+        CanLookUpAgain = result.Releases.Count == 0 && result.Offline;
+        IsLookingUp = false;
+    }
+
+    private static string SeveralNoteFor(int count) => count > 1 ? SeveralNote : "A release matches this CD. Choose it to use its names instead of yours.";
+
+    /// <summary>Fills the header and the songs from a release (null = the names of an unknown CD).</summary>
+    private void Fill(ReleaseChoice? release)
+    {
+        _filling = true;
+        try
+        {
+            Album = release?.Album ?? UnknownAlbum;
+            AlbumArtist = release?.AlbumArtist ?? UnknownArtist;
+            YearText = release is { Year: > 0 } ? release.Year.ToString(CultureInfo.InvariantCulture) : "";
+            Genre = release?.Genre ?? "";
+            Compilation = release?.Compilation ?? false;
+            foreach (var song in Songs)
+            {
+                var track = release?.TrackFor(song.Number);
+                song.Title = track?.Title is { Length: > 0 } title ? title : song.DefaultTitle;
+                song.Artist = track?.Artist is { Length: > 0 } artist ? artist : AlbumArtist;
+            }
+        }
+        finally { _filling = false; }
+    }
+
+    private Task GetCoverAsync(ReleaseChoice release)
+    {
+        var ct = NewLookup(out var version);
+        Cover = null;
+        IsGettingCover = true;
+        return Track(Task.Run(async () =>
+        {
+            byte[]? cover = null;
+            try { cover = await _services.Covers.FrontCoverAsync(release.ReleaseId, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            catch (Exception e) { Report("Getting a CD's cover failed", e); }
+            await PostAsync(() =>
+            {
+                if (version != _lookupVersion) return;
+                Cover = cover;
+                IsGettingCover = false;
+            }).ConfigureAwait(false);
+        }));
+    }
+
+    // ---------- Songs and settings ----------
+
+    /// <summary>The tick box in the list's heading: all, none, or (null) some.</summary>
+    public bool? AllTicked
+    {
+        get => Songs.All(s => s.IsTicked) ? true : Songs.Any(s => s.IsTicked) ? null : false;
+        set
+        {
+            if (!IsEditable) return;
+            foreach (var song in Songs) song.IsTicked = value ?? true;
+        }
+    }
+
+    public IReadOnlyList<CdFormatOption> Formats => AllFormats;
+    public CdFormatOption? SelectedFormat
+    {
+        get => AllFormats.First(o => o.Format == RipSettings.Format(_services.Settings));
+        set
+        {
+            if (value is null || value == SelectedFormat) return;
+            RipSettings.SetFormat(_services.Settings, value.Format);
+            Saved(nameof(SelectedFormat));
+        }
+    }
+
+    public IReadOnlyList<CdAccuracyOption> Accuracies => AllAccuracies;
+    public CdAccuracyOption? SelectedAccuracy
+    {
+        get => AllAccuracies.First(o => o.Accuracy == RipSettings.Accuracy(_services.Settings));
+        set
+        {
+            if (value is null || value == SelectedAccuracy) return;
+            _services.Settings.RipAccuracy = value.Accuracy;
+            Saved(nameof(SelectedAccuracy));
+        }
+    }
+
+    public bool EjectWhenDone
+    {
+        get => RipSettings.EjectWhenDone(_services.Settings);
+        set
+        {
+            if (value == EjectWhenDone) return;
+            _services.Settings.RipEjectWhenDone = value;
+            Saved(nameof(EjectWhenDone));
+        }
+    }
+
+    public bool AddToIpod
+    {
+        get => RipSettings.AddToIpod(_services.Settings);
+        set
+        {
+            if (value == AddToIpod) return;
+            _services.Settings.RipAddToIpod = value;
+            Saved(nameof(AddToIpod));
+        }
+    }
+
+    /// <summary>Where the songs go, or null when no folder is known yet.</summary>
+    public string? Folder => RipSettings.Folder(_services.Settings, _services.WatchFolders());
+    public string FolderText => Folder ?? "no folder chosen yet";
+
+    private void ChangeFolder()
+    {
+        if ((_services.PickFolder ?? _ui.PickFolder)("Choose the folder to import CDs into") is not { Length: > 0 } folder) return;
+        _services.Settings.RipFolder = folder;
+        Saved(nameof(Folder));
+    }
+
+    private void Saved(string name)
+    {
+        _services.SaveSettings();
+        OnPropertyChanged(name);
+        if (name == nameof(Folder)) OnPropertyChanged(nameof(FolderText));
+        ImportMayHaveChanged();
+    }
+
+    /// <summary>The page comes into view: another CD's page (or Music Folders) may have changed the settings.</summary>
+    internal void RefreshSettings()
+    {
+        foreach (var name in new[] { nameof(SelectedFormat), nameof(SelectedAccuracy), nameof(EjectWhenDone), nameof(AddToIpod), nameof(Folder), nameof(FolderText) })
+            OnPropertyChanged(name);
+        ImportMayHaveChanged();
+    }
+
+    // ---------- Import ----------
+
+    public bool IsImporting
+    {
+        get => _isImporting;
+        private set
+        {
+            if (!Set(ref _isImporting, value)) return;
+            OnPropertyChanged(nameof(IsEditable));
+            ImportMayHaveChanged();
+            StopCommand.RaiseCanExecuteChanged();
+            ChangeFolderCommand.RaiseCanExecuteChanged();
+            LookUpAgainCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    /// <summary>The names, ticks and settings can be changed (not while an import uses them).</summary>
+    public bool IsEditable => !IsImporting;
+
+    /// <summary>Stop was pressed; songs already read may still be finishing.</summary>
+    public bool IsStopping { get => _isStopping; private set { if (Set(ref _isStopping, value)) StopCommand.RaiseCanExecuteChanged(); } }
+
+    /// <summary>Nothing more is being read, but songs that were read are still being converted ("Finishing…").</summary>
+    public bool IsFinishing { get => _isFinishing; private set => Set(ref _isFinishing, value); }
+
+    public string ProgressStep { get => _progressStep; private set => Set(ref _progressStep, value); }
+    public string? ProgressSong { get => _progressSong; private set => Set(ref _progressSong, value); }
+    /// <summary>The whole import's progress (0 → 1), over all the ticked songs.</summary>
+    public double ProgressValue { get => _progressValue; private set => Set(ref _progressValue, value); }
+    public bool ProgressIsIndeterminate { get => _progressIsIndeterminate; private set => Set(ref _progressIsIndeterminate, value); }
+
+    /// <summary>What the last import (or Eject) came to; null when there is nothing to say.</summary>
+    public string? ResultText { get => _resultText; private set => Set(ref _resultText, value); }
+    public bool ResultIsProblem { get => _resultIsProblem; private set => Set(ref _resultIsProblem, value); }
+
+    /// <summary>An import ran: the Status column says how each song went.</summary>
+    public bool HasResults { get; private set; }
+
+    /// <summary>The CD is no longer in the drive; the page is only still there to show how the songs went.</summary>
+    public bool IsDiscOut { get => _isDiscOut; internal set { if (Set(ref _isDiscOut, value)) ImportMayHaveChanged(); } }
+
+    /// <summary>Why Import can't be used now, or null. Shown as its tooltip; see also <see cref="ImportProblem"/>.</summary>
+    public string? ImportOffReason =>
+        !_services.Ripper.CanConvert ? CdRipper.ConverterMissing
+        : IsImporting ? "The CD is being imported."
+        : IsDiscOut ? DiscOut
+        : IsEjecting ? "The CD is being ejected."
+        : IsLookingUp ? LookingUp
+        : IsGettingCover ? GettingCover
+        : !Songs.Any(s => s.IsTicked) ? "No songs are ticked."
+        : Folder is null ? "Choose a folder to import into."
+        : null;
+
+    /// <summary>A reason that the person should read without hovering: no converter, or no folder to import into.</summary>
+    public string? ImportProblem => !_services.Ripper.CanConvert ? CdRipper.ConverterMissing
+        : Folder is null ? "Choose a folder to import into with Change…" : null;
+
+    public bool CanImport => ImportOffReason is null;
+
+    private void ImportMayHaveChanged()
+    {
+        OnPropertyChanged(nameof(ImportOffReason));
+        OnPropertyChanged(nameof(ImportProblem));
+        OnPropertyChanged(nameof(CanImport));
+        OnPropertyChanged(nameof(CanEject));
+        ImportCommand.RaiseCanExecuteChanged();
+        EjectCommand.RaiseCanExecuteChanged();
+    }
+
+    private void Import()
+    {
+        if (!CanImport) return;
+        var ticked = Songs.Where(s => s.IsTicked).ToList();
+        _lastSong = ticked[^1].Number;
+        var s = _services.Settings;
+        // A copy: the drive says what it is in the background, while this page or another may save a new offset.
+        var offsets = new AppSettings { DriveOffsets = s.DriveOffsets is { } map ? new(map) : null };
+        var discId = DiscIds.MusicBrainz(Toc);
+        // Everything is taken now, as the page shows it.
+        var (songs, albumArtist, album, year, genre, compilation, cover, release) =
+            (ticked.Select(x => new RipSong(x.Number, x.Title, x.Artist)).ToList(), AlbumArtist, Album, Year, Genre, Compilation, Cover, SelectedRelease);
+        var (format, accuracy, folder, eject, addToIpod) = (RipSettings.Format(s), RipSettings.Accuracy(s), Folder!, EjectWhenDone, AddToIpod);
+        RipRequest Request(ICdDrive drive) => new(drive, Toc, songs, albumArtist, album, year, genre, compilation, release?.DiscNumber ?? 0, release?.DiscCount ?? 0,
+            cover, release, format, accuracy, folder, eject, addToIpod, RipSettings.OffsetFor(offsets, drive.Identity),
+            // On a background thread; the settings belong to the UI thread. Also when the page is closing meanwhile.
+            (driveKey, offset) => _ui.Post(() =>
+            {
+                RipSettings.OffsetFound(s, driveKey, offset, discId);
+                _services.SaveSettings();
+            }));
+
+        foreach (var song in Songs) song.Reset();
+        (ResultText, ResultIsProblem) = (null, false);
+        (IsStopping, IsFinishing) = (false, false);
+        (ProgressStep, ProgressSong, ProgressValue, ProgressIsIndeterminate) = ("Opening the CD…", null, 0, true);
+        _importCts = new CancellationTokenSource();
+        var ct = _importCts.Token;
+        IsImporting = true;
+        Track(Task.Run(() => RunImportAsync(Request, ct)));
+    }
+
+    private async Task RunImportAsync(Func<ICdDrive, RipRequest> request, CancellationToken ct)
+    {
+        RipResult? result = null;
+        string? driveKey = null;
+        ICdDrive? drive = null;
+        try
+        {
+            drive = _services.OpenDrive(Drive);
+            driveKey = drive.Identity.Key;
+            result = await _services.Ripper.RunAsync(request(drive), new Updates(this), ct).ConfigureAwait(false);
+        }
+        // It couldn't be opened: what Windows said ("access denied" isn't "not connected").
+        catch (Exception e) when (drive is null && e is CdReadException or ArgumentException) { result = RipResult.Refuse(Sentence(e.Message)); }
+        catch (Exception e) { Report("Importing a CD failed", e); }   // the songs already imported stay
+        finally { Close(drive); }
+        await PostAsync(() => EndImport(result, driveKey)).ConfigureAwait(false);
+    }
+
+    private void Close(ICdDrive? drive)
+    {
+        try { (drive as IDisposable)?.Dispose(); }
+        catch (Exception e) { Report("Closing the CD drive failed", e); }
+    }
+
+    private static string Sentence(string text) => text.TrimEnd('.', ' ') + ".";
+
+    /// <summary>The importer reports on its own threads.</summary>
+    private sealed class Updates(CdPageViewModel page) : IProgress<RipUpdate>
+    {
+        public void Report(RipUpdate value) => page.Post(() => page.Apply(value));
+    }
+
+    private void Apply(RipUpdate update)
+    {
+        if (!IsImporting) return;
+        Songs.FirstOrDefault(s => s.Number == update.Track)?.Apply(update);
+        ProgressIsIndeterminate = false;
+        ProgressValue = update.Fraction;
+        // The last song has been read: what is left is converting, which can take a while if songs waited for the offset.
+        if (update.Track == _lastSong && (update.Step != RipSteps.Reading || update.SongFraction >= 1)) Finishing();
+        else if (update.Step == RipSteps.Reading && !IsFinishing)
+        {
+            var ticked = Songs.Where(s => s.IsTicked).ToList();
+            var song = ticked.FirstOrDefault(s => s.Number == update.Track);
+            ProgressStep = $"Reading song {(song is null ? 1 : ticked.IndexOf(song) + 1)} of {ticked.Count}";
+            ProgressSong = song?.Title;
+        }
+    }
+
+    private void Finishing()
+    {
+        IsFinishing = true;
+        ProgressStep = "Finishing…";
+        ProgressSong = "Songs that were already read are still being converted.";
+    }
+
+    private void Stop()
+    {
+        if (!IsImporting || IsStopping) return;
+        IsStopping = true;
+        Finishing();
+        _importCts?.Cancel();
+    }
+
+    private void EndImport(RipResult? result, string? driveKey)
+    {
+        // In the result too, in case a report didn't make it.
+        if (result is not null) foreach (var r in result.Tracks) Songs.FirstOrDefault(s => s.Number == r.Number)?.Finish(r);
+        HasResults = true;
+        foreach (var song in Songs) song.NotImported();
+        var asked = Songs.Count(s => s.IsTicked);
+        // An imported song loses its tick, so that Import after a Stop carries on instead of importing it twice.
+        var imported = result?.Tracks.Where(r => r.LibraryId is not null).Select(r => r.Number).ToHashSet() ?? [];
+        foreach (var song in Songs) if (imported.Contains(song.Number)) song.IsTicked = false;
+
+        if (result is { SavedOffsetFits: true } && driveKey is not null && _services.Settings.DriveOffsetDoubts?.ContainsKey(driveKey) == true)
+        {
+            RipSettings.OffsetConfirmed(_services.Settings, driveKey);
+            _services.SaveSettings();
+        }
+        (ResultText, ResultIsProblem) = result is null ? (Crashed, true) : Describe(result, asked);
+        (IsStopping, IsFinishing, ProgressSong, ProgressIsIndeterminate) = (false, false, null, false);
+        _importCts?.Dispose();
+        _importCts = null;
+        IsImporting = false;
+        if (result is { Ejected: true }) Ejected?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The line under the header after an import.</summary>
+    internal static (string Text, bool IsProblem) Describe(RipResult result, int asked)
+    {
+        if (result.Refused) return (result.Message ?? "Nothing was imported.", true);
+        var imported = result.Tracks.Count(r => r.LibraryId is not null);
+        var failed = result.Tracks.Count(r => r.LibraryId is null);
+        var doubtful = result.Tracks.Count(r => r.LibraryId is not null && r.Status.Kind == RipStatusKind.CouldNotReadCleanly);
+        var parts = new List<string>();
+        if (result.Message is not null) parts.Add(result.Message);
+        else if (result.Stopped) parts.Add("Stopped.");
+        parts.Add(imported == asked ? $"{Count(imported, "song")} imported." : $"{imported} of {Count(asked, "song")} imported.");
+        if (failed > 0) parts.Add($"{Count(failed, "song")} couldn't be imported (see Status).");
+        if (doubtful > 0) parts.Add($"{Count(doubtful, "song")} couldn't be read cleanly (see Status).");
+        if (result.FoundOffset is { } offset) parts.Add($"This disc showed the CD drive's read offset: {offset.ToString("+0;-0;0", CultureInfo.InvariantCulture)}.");
+        if (result.IpodsUpdated > 0) parts.Add($"The album goes to your {(result.IpodsUpdated == 1 ? "iPod" : "iPods")} on the next sync.");
+        if (result.Ejected) parts.Add("You can take the CD out.");
+        return (string.Join(" ", parts), result.Message is not null || failed > 0);
+    }
+
+    // ---------- Eject ----------
+
+    private bool IsEjecting { get => _isEjecting; set { _isEjecting = value; ImportMayHaveChanged(); } }
+
+    public bool CanEject => !IsImporting && !IsEjecting && !IsDiscOut;
+
+    private void Eject()
+    {
+        if (!CanEject) return;
+        IsEjecting = true;
+        if (!HasResults) (ResultText, ResultIsProblem) = (null, false);
+        Track(Task.Run(async () =>
+        {
+            string? problem = null;
+            ICdDrive? drive = null;
+            try
+            {
+                drive = _services.OpenDrive(Drive);
+                drive.Eject();
+            }
+            catch (Exception e) when (e is CdReadException or ArgumentException) { problem = Sentence(e.Message); }
+            catch (Exception e)
+            {
+                Report("Ejecting a CD failed", e);
+                problem = "The CD couldn't be ejected.";
+            }
+            finally { Close(drive); }
+            await PostAsync(() =>
+            {
+                IsEjecting = false;
+                if (problem is not null) (ResultText, ResultIsProblem) = (problem, true);
+                else Ejected?.Invoke(this, EventArgs.Empty);
+            }).ConfigureAwait(false);
+        }));
+    }
+
+    /// <summary>The CD has gone. An import still running stops by itself (closing the app asks and waits first).</summary>
+    public void Dispose()
+    {
+        lock (_applyGate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
+        _cts.Cancel();
+        _importCts?.Cancel();
+        foreach (var song in Songs) song.PropertyChanged -= OnSongChanged;
+    }
+}

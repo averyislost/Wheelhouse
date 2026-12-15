@@ -29,7 +29,8 @@ public static class RipSteps
 /// offset is in doubt until a song matches at it: songs that don't match wait in the same way. If two of them agree on
 /// another offset first, that one is used instead; if a song matches at the saved one after all, or the disc ends, the
 /// waiting songs are finished at the saved offset. Every song read goes on voting, and only at the end is an offset
-/// handed over to be saved: when it is the only one that fits and no song matched at the saved one.</para>
+/// handed over: when it is the only one that fits and no song matched at the saved one. Whether it is saved for the
+/// drive is decided by <see cref="RipSettings.OffsetFound"/>.</para>
 /// <para><b>Stop</b> (and a disc or drive that goes away) discards the song being read or converted and those read
 /// ahead. Songs that were only waiting for the offset are finished, as if the disc had ended: reading them was the slow
 /// part. An offset already certain is still handed over.</para>
@@ -43,6 +44,9 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
     public const string DriveUnplugged = "The CD drive was disconnected, so the import stopped. Finished songs are kept.";
     public const string OtherDisc = "The CD in the drive has changed. Nothing was imported.";
     public const string CouldNotEject = "The songs were imported, but the CD couldn't be ejected.";
+
+    /// <summary>False: ffmpeg isn't there, and every import is refused with <see cref="ConverterMissing"/>.</summary>
+    public bool CanConvert => encoder is not null;
 
     public const string NothingReadable = "nothing of it could be read from the CD";
 
@@ -354,7 +358,7 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
 
             var foundOffset = HandOverOffset();
             var results = _results.OrderBy(r => r.Number).ToList();
-            if (_stop.IsCancellationRequested) return new RipResult(results, true, _message, foundOffset);
+            if (_stop.IsCancellationRequested) return new RipResult(results, true, _message, foundOffset, SavedOffsetFits: _savedFits);
             var updated = 0;
             var ejected = false;
             if (results.Any(r => r.LibraryId is not null))
@@ -363,7 +367,7 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
                 if (_request.EjectWhenDone) ejected = Eject();
             }
             _meter.End();
-            return new RipResult(results, false, _message, foundOffset, false, updated, ejected);
+            return new RipResult(results, false, _message, foundOffset, false, updated, ejected, _savedFits);
         }
 
         /// <summary>Gives the page the offset to save, once every song has voted. Not while there is any doubt: a wrong
@@ -641,5 +645,5 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
 
     private MusicLibrary Library => library;
     private IAccurateRipLookup AccurateRipLookup => accurateRip;
-    private IIpodAccess? Ipods => ipods;
+    internal IIpodAccess? Ipods => ipods;
 }

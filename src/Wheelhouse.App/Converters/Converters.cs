@@ -27,6 +27,38 @@ public sealed class NotEmptyToVisibilityConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+/// <summary>A picture's bytes (a CD's cover, JPEG or PNG) → the image, or nothing when there is none or it can't be shown.</summary>
+public sealed class CoverImageConverter : IValueConverter
+{
+    /// <summary>Twice the size it is shown at, for high-DPI screens.</summary>
+    private const int DecodeWidth = 344;
+
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is not byte[] { Length: > 0 } bytes) return null;
+        try
+        {
+            var image = new System.Windows.Media.Imaging.BitmapImage();
+            image.BeginInit();
+            image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            image.CreateOptions = System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreColorProfile;
+            image.DecodePixelWidth = DecodeWidth;
+            image.StreamSource = new System.IO.MemoryStream(bytes);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        // As in ArtworkCache: a damaged picture can fail in many ways (some as COM errors), and none of them matter here.
+        catch (Exception e)
+        {
+            Services.Log.Error("Showing a CD's cover", e);
+            return null;
+        }
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>A number equal to the one in the parameter → true (ticks the chosen Sleep Timer menu item).</summary>
 public sealed class EqualsParameterConverter : IValueConverter
 {

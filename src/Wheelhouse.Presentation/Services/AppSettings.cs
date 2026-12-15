@@ -87,6 +87,9 @@ public sealed class AppSettings
     public bool? RipAddToIpod { get; set; }
     /// <summary>CD drives' read offsets in samples, by drive identity (vendor|model|revision; never a serial).</summary>
     public Dictionary<string, int>? DriveOffsets { get; set; }
+    /// <summary>Other offsets that one disc gave for a drive with a saved one, by drive identity: a second, different
+    /// disc must agree before the saved one is replaced (see Cd/RipSettings.OffsetFound).</summary>
+    public Dictionary<string, Wheelhouse.Presentation.Cd.DoubtedOffset>? DriveOffsetDoubts { get; set; }
 
     public Wheelhouse.Core.Playback.PlaybackOptions ToPlaybackOptions() => new(
         SmoothTransport ? Math.Clamp(SmoothTransportMs, 20, 1000) : 0,

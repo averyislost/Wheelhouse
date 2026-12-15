@@ -40,6 +40,29 @@ public static class RipSettings
         (s.DriveOffsets ??= new Dictionary<string, int>())[driveKey] = offset;
     }
 
+    /// <summary>
+    /// A disc gave this offset for the drive. With nothing saved yet it is saved at once. A saved one is replaced only
+    /// when two different discs agree on the new one: AccurateRip may know a shifted pressing of a disc but not the disc's
+    /// own, and one such disc would replace a right offset. Until then the new one is only noted; the import that found it
+    /// used it for that disc.
+    /// </summary>
+    /// <param name="discId">Which disc, from its table of contents (<see cref="DiscIds.MusicBrainz"/>).</param>
+    public static void OffsetFound(AppSettings s, string driveKey, int offset, string discId)
+    {
+        if (!IsUsable(offset) || !NamesADrive(driveKey)) return;
+        var saved = s.DriveOffsets is { } map && map.TryGetValue(driveKey, out var o) && IsUsable(o) ? o : (int?)null;
+        var noted = s.DriveOffsetDoubts?.GetValueOrDefault(driveKey);
+        if (saved is null || saved == offset || (noted?.Offset == offset && noted.DiscId != discId))
+        {
+            SetOffset(s, driveKey, offset);
+            s.DriveOffsetDoubts?.Remove(driveKey);
+        }
+        else if (noted?.Offset != offset) (s.DriveOffsetDoubts ??= new())[driveKey] = new DoubtedOffset(offset, discId);
+    }
+
+    /// <summary>A song matched AccurateRip at the saved offset: what another disc said against it no longer counts.</summary>
+    public static void OffsetConfirmed(AppSettings s, string driveKey) => s.DriveOffsetDoubts?.Remove(driveKey);
+
     public static bool IsUsable(int offset) => Math.Abs(offset) <= OffsetFinder.MaxOffset;
 
     /// <summary>False for the key all drives share that wouldn't say what they are (<see cref="DriveIdentity.Unknown"/>):
@@ -54,6 +77,12 @@ public static class RipSettings
         if (s.RipBitrate is { } b && !RipFormat.Bitrates.Contains(b)) s.RipBitrate = null;
         if (s.DriveOffsets is { } map)
             foreach (var key in map.Keys.ToList())
-                if (!NamesADrive(key) ||!IsUsable(map[key])) map.Remove(key);
+                if (!NamesADrive(key) || !IsUsable(map[key])) map.Remove(key);
+        if (s.DriveOffsetDoubts is { } doubts)
+            foreach (var (key, doubt) in doubts.ToList())
+                if (!NamesADrive(key) || doubt is null || !IsUsable(doubt.Offset) || string.IsNullOrWhiteSpace(doubt.DiscId)) doubts.Remove(key);
     }
 }
+
+/// <summary>An offset that one disc gave for a drive whose saved one is different, and which disc that was.</summary>
+public sealed record DoubtedOffset(int Offset, string DiscId);

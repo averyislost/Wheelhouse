@@ -218,6 +218,10 @@ public static class IpodAccessTests
         var add = Task.Run(() => access.AddAlbums(["band\u001fone", "band\u001ftwo", "BAND\u001fONE"]));
         var returned = add.Wait(TimeSpan.FromSeconds(30));
         t.True("albums added mid-sync: doesn't wait for the sync, and counts the iPod", returned && add.Result == 1 && !sync.IsCompleted);
+        var opened = access.LoadRecord(Identity)!;
+        t.True("albums added mid-sync: a page opened meanwhile already has them", !sync.IsCompleted && opened.Selection.AlbumKeys.SequenceEqual(["band\u001fone", "band\u001ftwo"])
+            && opened.Selection.Genres.SequenceEqual(["Pop"]), string.Join(" | ", opened.Selection.AlbumKeys));
+        t.Equal("albums added mid-sync: … though they aren't saved yet", 0, r.Records.Load(Identity)!.Selection.AlbumKeys.Count);
         scripted.Gate.Set();
         sync.GetAwaiter().GetResult();
         add.GetAwaiter().GetResult();

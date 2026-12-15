@@ -93,6 +93,8 @@ public enum SourceKind
     SmartPlaylist,
     /// <summary>A plugged-in iPod (shown under DEVICES; its page replaces the song list).</summary>
     Ipod,
+    /// <summary>An audio CD in a drive (also under DEVICES, with its own page).</summary>
+    Cd,
 }
 
 public sealed class SourceItem : ObservableObject
@@ -109,14 +111,17 @@ public sealed class SourceItem : ObservableObject
 
     public SourceKind Kind { get; }
     public long PlaylistId { get; }
-    /// <summary>The drive root of an iPod source ("E:\"); null for everything else.</summary>
+    /// <summary>The drive root of an iPod or CD source ("E:\"); null for everything else.</summary>
     public string? DeviceRoot { get; }
     public bool IsIpod => Kind == SourceKind.Ipod;
+    public bool IsCd => Kind == SourceKind.Cd;
+    /// <summary>It has a page of its own in place of the song list.</summary>
+    public bool IsDevice => IsIpod || IsCd;
     /// <summary>Which sidebar list shows it: "Library", "Devices" or "Playlists".</summary>
     public string Group => Kind switch
     {
         SourceKind.Music => "Library",
-        SourceKind.Ipod => "Devices",
+        SourceKind.Ipod or SourceKind.Cd => "Devices",
         _ => "Playlists",
     };
     public bool IsPlaylist => Kind is SourceKind.Playlist or SourceKind.SmartPlaylist;

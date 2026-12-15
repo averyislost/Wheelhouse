@@ -54,7 +54,7 @@ internal static class CdRipperTests
     // ---- fakes -----------------------------------------------------------------------------------------------
 
     /// <summary>A drive with this read offset and an <see cref="CdTests.OffsetDisc"/> in it.</summary>
-    private sealed class DiscDrive : ICdDrive
+    internal sealed class DiscDrive : ICdDrive
     {
         private readonly CdTests.OffsetDisc _disc;
         private readonly int _offset;
@@ -101,7 +101,7 @@ internal static class CdRipperTests
         public int FirstSectorOf(int track) => Math.Max(Toc.Track(track).StartLba - SecureReader.MarginSectors, 0);
     }
 
-    private sealed class FakeAccurateRip(ArLookupResult result) : IAccurateRipLookup
+    internal sealed class FakeAccurateRip(ArLookupResult result) : IAccurateRipLookup
     {
         public int Asked;
         public ArLookupResult Result = result;
@@ -116,7 +116,7 @@ internal static class CdRipperTests
     }
 
     /// <summary>Keeps the WAV's samples and writes a silent MP3 of the same length; tags it for real.</summary>
-    private sealed class FakeEncoder(List<string> log) : IRipEncoder
+    internal sealed class FakeEncoder(List<string> log) : IRipEncoder
     {
         private byte[] _pcm = [];
         private int _calls;
@@ -150,13 +150,13 @@ internal static class CdRipperTests
         }
     }
 
-    private sealed class Updates(Action<RipUpdate>? on) : IProgress<RipUpdate>
+    internal sealed class Updates(Action<RipUpdate>? on) : IProgress<RipUpdate>
     {
         public readonly List<RipUpdate> All = new();
         public void Report(RipUpdate value) { lock (All) All.Add(value); on?.Invoke(value); }
     }
 
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         public readonly string Root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "wheelhouse-cdrip-" + Guid.NewGuid().ToString("N")[..8])).FullName;
         public string Music => Path.Combine(Root, "Music");
@@ -1152,6 +1152,30 @@ internal static class CdRipperTests
             t.True("settings: odd values in the file count as not set", RipSettings.Format(odd) == RipFormat.Default && odd.RipBitrate is null && RipSettings.OffsetFor(odd, drive) is null);
             RipSettings.SetOffset(odd, DriveIdentity.Unknown.Key, 30);
             t.True("settings: a drive that won't say what it is gets no saved offset", odd.DriveOffsets!.Count == 0 && RipSettings.OffsetFor(odd, DriveIdentity.Unknown) is null);
+
+            // A saved offset is replaced only when two different discs agree.
+            var o = new AppSettings();
+            RipSettings.OffsetFound(o, drive.Key, 6, "disc A");
+            t.True("offset found: nothing saved yet = saved at once", RipSettings.OffsetFor(o, drive) == 6 && o.DriveOffsetDoubts is not { Count: > 0 });
+            RipSettings.OffsetFound(o, drive.Key, 106, "disc B");
+            RipSettings.OffsetFound(o, drive.Key, 106, "disc B");
+            t.Equal("offset found: one disc, also twice, doesn't replace the saved one", 6, RipSettings.OffsetFor(o, drive));
+            store.Save(o);
+            o = store.Load();
+            t.True("offset found: … what it said is remembered", o.DriveOffsetDoubts!.Single() is { Key: "FAKE|RIPPER|1.0", Value: { Offset: 106, DiscId: "disc B" } });
+            RipSettings.OffsetFound(o, drive.Key, -20, "disc C");
+            t.Equal("offset found: another disc with yet another offset doesn't either", 6, RipSettings.OffsetFor(o, drive));
+            RipSettings.OffsetFound(o, drive.Key, -20, "disc D");
+            t.True("offset found: two different discs that agree replace it", RipSettings.OffsetFor(o, drive) == -20 && o.DriveOffsetDoubts!.Count == 0);
+            RipSettings.OffsetFound(o, drive.Key, 106, "disc B");
+            RipSettings.OffsetConfirmed(o, drive.Key);
+            RipSettings.OffsetFound(o, drive.Key, 106, "disc E");
+            t.Equal("offset found: a disc that matched at the saved one in between starts the count again", -20, RipSettings.OffsetFor(o, drive));
+            RipSettings.OffsetFound(o, DriveIdentity.Unknown.Key, 30, "disc A");
+            RipSettings.OffsetFound(o, "OTHER|DRIVE|2", 9999, "disc A");
+            t.True("offset found: none for an unknown drive, or one that can't be", o.DriveOffsets!.Count == 1);
+            File.WriteAllText(Path.Combine(dir, "settings.json"), """{ "DriveOffsetDoubts": { "FAKE|RIPPER|1.0": null, "A|B|C": { "Offset": 9999, "DiscId": "x" }, "D|E|F": { "Offset": 3 } } }""");
+            t.Equal("offset found: odd notes in the file are dropped", 0, store.Load().DriveOffsetDoubts!.Count);
         }
         finally
         {

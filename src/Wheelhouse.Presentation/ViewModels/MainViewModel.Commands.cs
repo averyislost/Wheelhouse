@@ -369,7 +369,7 @@ public sealed partial class MainViewModel
         finally
         {
             IsScanning = false;
-            OnPropertyChanged(nameof(IsLibraryEmpty));
+            RaiseLibraryEmptyChanged();
             Refresh();
         }
     }
