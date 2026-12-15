@@ -10,7 +10,7 @@ public static class RipSettings
 {
     public static RipFormat Format(AppSettings s)
     {
-        var codec = s.RipFormat ?? RipCodec.Alac;
+        var codec = s.RipFormat ?? RipFormat.Default.Codec;
         var bitrate = s.RipBitrate is { } b && RipFormat.Bitrates.Contains(b) ? b : 256;
         return new RipFormat(codec, bitrate);
     }
@@ -18,7 +18,7 @@ public static class RipSettings
     public static void SetFormat(AppSettings s, RipFormat format)
     {
         s.RipFormat = format.Codec;
-        if (format.Codec != RipCodec.Alac) s.RipBitrate = format.Bitrate;
+        if (!format.IsLossless) s.RipBitrate = format.Bitrate;
     }
 
     public static RipAccuracy Accuracy(AppSettings s) => s.RipAccuracy ?? RipAccuracy.CarefulChecked;
@@ -26,6 +26,9 @@ public static class RipSettings
     /// <summary>The chosen folder, else the first watched music folder, else null (the page then asks for one).</summary>
     public static string? Folder(AppSettings s, IReadOnlyList<string> watchFolders) =>
         !string.IsNullOrWhiteSpace(s.RipFolder) ? s.RipFolder : watchFolders.FirstOrDefault();
+
+    /// <summary>The folders inside <see cref="Folder"/>.</summary>
+    public static RipFolderLayout FolderLayout(AppSettings s) => s.RipFolderLayout is { } l && Enum.IsDefined(l) ? l : RipFolderLayout.ArtistAlbum;
 
     public static bool EjectWhenDone(AppSettings s) => s.RipEjectWhenDone ?? false;
     public static bool AddToIpod(AppSettings s) => s.RipAddToIpod ?? false;

@@ -63,6 +63,7 @@ internal static class CdPageTests
     {
         public DriveIdentity Identity => inner.Identity;
         public CdToc ReadToc() => inner.ReadToc();
+        public CdText? ReadCdText() => inner.ReadCdText();
         public void ReadSectors(int lba, int count, Span<byte> into) => inner.ReadSectors(lba, count, into);
         public void Eject() => inner.Eject();
         public void Dispose() => closed();
@@ -113,6 +114,7 @@ internal static class CdPageTests
         {
             _ = Page.LoadAsync();
             await IdleAsync();
+            (Opened, Closed) = (0, 0);   // it was opened for the names on the CD; the checks count from here
             return this;
         }
 
@@ -142,10 +144,12 @@ internal static class CdPageTests
     {
         Console.WriteLine("CD page (fake drive, look-ups and converter):");
         await Names(t);
+        await NamesOnTheCd(t);
         await SeveralReleases(t);
         await LookupTrouble(t);
         await TypingDuringTheLookup(t);
         await SettingsAreKept(t);
+        await Example(t);
         await Importing(t);
         await ImportOff(t);
         await DriveTrouble(t);
@@ -158,6 +162,7 @@ internal static class CdPageTests
         OneHandler(t);
         Console.WriteLine("CDs under DEVICES (fake watcher):");
         await Sidebar(t);
+        await MusicFoldersChange(t);
         await SidebarDuringImport(t);
         await StatusLine(t);
         await Closing(t);
@@ -171,10 +176,10 @@ internal static class CdPageTests
     {
         using var rig = new CdRipperTests.Rig(0);
         var ui = new FakeUi { PickFolderAnswer = Path.Combine(rig.Root, "chosen") };
-        var settings = new AppSettings { RipFolder = Path.Combine(rig.Root, "real"), RipFormat = RipCodec.Mp3, RipAccuracy = RipAccuracy.FastChecked, RipEjectWhenDone = true, RipAddToIpod = true };
+        var settings = new AppSettings { RipFolder = Path.Combine(rig.Root, "real"), RipFormat = RipCodec.Mp3, RipAccuracy = RipAccuracy.FastChecked, RipEjectWhenDone = true, RipAddToIpod = true, RipFolderLayout = RipFolderLayout.Album };
         var cd = new PracticeCd(TimeSpan.Zero, TimeSpan.Zero);
         using var services = cd.Services(rig.Library, null, rig.Encoder, settings, () => { }, ui, rig.Music, rig.Temp);
-        t.True("practice: starts from the usual settings, in its own folder", settings is { RipFormat: null, RipAccuracy: null, RipEjectWhenDone: null, RipAddToIpod: null } && settings.RipFolder == rig.Music);
+        t.True("practice: starts from the usual settings, in its own folder", settings is { RipFormat: null, RipAccuracy: null, RipFolderLayout: null, RipEjectWhenDone: null, RipAddToIpod: null } && settings.RipFolder == rig.Music);
         using var page = new CdPageViewModel(cd.Watcher.Current[0], services);
         _ = page.LoadAsync();
         await page.WhenIdleAsync().WaitAsync(Patience);
@@ -184,6 +189,115 @@ internal static class CdPageTests
         page.EjectCommand.Execute(null);
         await page.WhenIdleAsync().WaitAsync(Patience);
         t.True("practice: Eject takes the CD away", Until(() => cd.Watcher.Current.Count == 0));
+
+        var named = new PracticeCd(TimeSpan.Zero, TimeSpan.Zero, cdText: true);
+        using var namedServices = named.Services(rig.Library, null, rig.Encoder, settings, () => { }, ui, rig.Music, rig.Temp);
+        using var second = new CdPageViewModel(named.Watcher.Current[0], namedServices);
+        _ = second.LoadAsync();
+        await second.WhenIdleAsync().WaitAsync(Patience);
+        t.True("practice: with names on the CD, and the cover and year of the release that fits", second is { Album: "Five Quiet Tones", YearText: "1998", LookupNote: CdPageViewModel.CdNote, SelectedRelease.FromCd: true } && second.Cover is not null, second.LookupNote);
+    }
+
+    // ---- the names on the CD itself ------------------------------------------------------------------------------
+
+    private static PageRig Named(CdText text, Action<PageRig>? setup = null) => new(setup: r =>
+    {
+        r.Cd.Drive.Text = text;
+        setup?.Invoke(r);
+    });
+
+    private static CdText OnCd => CdTextTests.Text("It's Been Awful", "The Band", ("Alpha", ""), ("Beta", "Guest"), ("Gamma", ""));
+    private const string CdTitles = "Alpha/The Band, Beta/Guest, Gamma/The Band";
+    private static string Titles(CdPageViewModel p) => string.Join(", ", p.Songs.Select(s => s.Title + "/" + s.Artist));
+
+    private static async Task NamesOnTheCd(Check t)
+    {
+        using var r = Named(OnCd);
+        var p = r.Page;
+        r.Releases.Pending = new();
+        r.Covers.Covers["b"] = [7];
+        _ = p.LoadAsync();
+        t.True("cd names: they are there before MusicBrainz has answered", Until(() => !p.IsLookingUp) && p is { Album: "It's Been Awful", AlbumArtist: "The Band", Name: "It's Been Awful", LookupNote: CdPageViewModel.CdNote, ShowReleases: false } && Titles(p) == CdTitles, Titles(p));
+        t.True("cd names: the drive is closed again", Until(() => r.Closed == 1) && r.Opened == 1);
+        t.True("cd names: Import waits for the cover and year", p.ImportOffReason == CdPageViewModel.GettingCover);
+        p.Songs[0].Title = "Alpha!";
+        var order = new List<string>();
+        p.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(p.Releases) or nameof(p.SelectedRelease)) order.Add($"{e.PropertyName} {p.SelectedRelease is not null}"); };
+        r.Releases.Pending.SetResult(new ReleaseLookupResult([Release("a", "Another Album", 3, 1970), Release("b", "IT’S BEEN AWFUL", 3, 2026)], false));
+        await r.IdleAsync();
+        t.True("cd names: MusicBrainz adds the year, genre and cover of the album that fits", p is { YearText: "2026", Genre: "Rock", CanImport: true, LookupNote: CdPageViewModel.CdNote } && p.Cover is [7], $"{p.YearText} {p.LookupNote}");
+        t.Equal("cd names: nothing is chosen while the list of releases changes (the drop-down would show a blank)", "SelectedRelease False, Releases False, SelectedRelease True", string.Join(", ", order));
+        t.True("cd names: … and changes no name, typed ones included", p.Album == "It's Been Awful" && Titles(p) == CdTitles.Replace("Alpha", "Alpha!"), Titles(p));
+        t.True("cd names: MusicBrainz's releases can be chosen instead", p.ShowReleases && p.Releases.Select(x => x.Description).SequenceEqual(["Names on the CD: It's Been Awful", "Another Album (1970, GB)", "IT’S BEEN AWFUL (2026, GB)"]), string.Join(" | ", p.Releases.Select(x => x.Description)));
+        p.SelectedRelease = p.Releases[2];
+        await r.IdleAsync();
+        t.True("cd names: … the note says whose names they are, so the list stays in view", p is { Album: "IT’S BEEN AWFUL", LookupNote: CdPageViewModel.OtherNamesNote });
+        p.SelectedRelease = p.Releases[0];
+        await r.IdleAsync();
+        t.True("cd names: … and back", p is { Album: "It's Been Awful", YearText: "2026", LookupNote: CdPageViewModel.CdNote } && p.Cover is [7] && Titles(p) == CdTitles);
+        await r.ImportAsync();
+        t.True("cd names: the songs are imported with them", r.Cd.Encoder.Tags[2] is { Title: "Beta", Artist: "Guest", Album: "It's Been Awful", Year: 2026, MusicBrainzReleaseId: "b" });
+
+        // MusicBrainz is busy or offline: the names are there all the same.
+        using var busy = Named(OnCd, x => x.Releases.Result = ReleaseLookupResult.Unavailable);
+        await busy.LoadedAsync();
+        p = busy.Page;
+        t.True("cd names, MusicBrainz busy: the names are used and it can be tried again", p is { Album: "It's Been Awful", CanImport: true, CanLookUpAgain: true, ShowReleases: false, LookupNote: CdPageViewModel.CdNote + CdPageViewModel.CdOfflineNote } && Titles(p) == CdTitles && busy.Covers.Asked.Count == 0, p.LookupNote);
+        p.Songs[2].Title = "Gamma!";
+        p.Genre = "Rap";
+        busy.Releases.Result = new ReleaseLookupResult([Release("b", "It's Been Awful", 3, 2026)], false);
+        busy.Covers.Covers["b"] = [8];
+        p.LookUpAgainCommand.Execute(null);
+        t.True("cd names: \"Try again\" keeps them meanwhile", p is { IsLookingUp: false, CanImport: false, Name: "It's Been Awful" });
+        await busy.IdleAsync();
+        t.True("cd names: … and brings the year and cover, not over what was typed", p is { YearText: "2026", Genre: "Rap", CanLookUpAgain: false, LookupNote: CdPageViewModel.CdNote } && p.Cover is [8] && p.Songs[2].Title == "Gamma!", $"{p.YearText} {p.Genre}");
+        t.Equal("cd names: … without reading the CD's names again", 1, busy.Cd.Drive.TextReads);
+
+        // MusicBrainz doesn't have it.
+        using var only = await Named(OnCd).LoadedAsync();
+        t.True("cd names, not in MusicBrainz: the names are used, and the note says why there is no cover", only.Page is { Album: "It's Been Awful", YearText: "", CanLookUpAgain: false, CanImport: true, LookupNote: CdPageViewModel.CdNote + CdPageViewModel.CdOnlyNote } && only.Page.Cover is null && only.Covers.Asked.Count == 0, only.Page.LookupNote);
+        await only.ImportAsync();
+        t.True("cd names, not in MusicBrainz: no made-up ids, year or disc number in the files", only.Cd.Encoder.Tags[1] is { Title: "Alpha", Album: "It's Been Awful", Year: 0, DiscNumber: 0, MusicBrainzReleaseId: null });
+
+        // Only other albums of the same length.
+        using var wrong = Named(OnCd, x => x.Releases.Result = new ReleaseLookupResult([Release("a", "Another Album", 3, 1970)], false));
+        await wrong.LoadedAsync();
+        t.True("cd names, MusicBrainz has another album: the CD is believed; the other one is only offered", wrong.Page is { Album: "It's Been Awful", YearText: "", ShowReleases: true } && wrong.Covers.Asked.Count == 0);
+
+        // Typed before the CD's names came.
+        using var typed = Named(OnCd, x => x.Releases.Result = new ReleaseLookupResult([Release("b", "It's Been Awful", 3, 2026)], false));
+        typed.Releases.Pending = null;
+        using var opening = new ManualResetEventSlim();
+        typed.Open = () => { opening.Wait(Patience); return typed.Cd.Drive; };
+        _ = typed.Page.LoadAsync();
+        typed.Page.Album = "Mine";
+        opening.Set();
+        await typed.IdleAsync();
+        t.True("cd names: what was typed first is kept; they are offered", typed.Page is { Album: "Mine", SelectedRelease: null, ShowReleases: true, LookupNote: CdPageViewModel.CdOfferNote, CanImport: true }, typed.Page.LookupNote);
+        typed.Page.SelectedRelease = typed.Page.Releases[0];
+        await typed.IdleAsync();
+        t.True("cd names: … and choosing them uses them", typed.Page is { Album: "It's Been Awful", YearText: "2026", LookupNote: CdPageViewModel.CdNote } && Titles(typed.Page) == CdTitles);
+
+        // Only some names.
+        var part = CdTextTests.Text("Half an Album", "The Band", ("Alpha", ""), ("", ""), ("Gamma", ""));
+        using var known = Named(part, x => x.Releases.Result = new ReleaseLookupResult([Release("a", "Theirs", 3)], false));
+        await known.LoadedAsync();
+        t.True("cd names with gaps: MusicBrainz's are used when it has them", known.Page is { Album: "Theirs", LookupNote: null, ShowReleases: false });
+        using var gaps = Named(part);
+        await gaps.LoadedAsync();
+        t.True("cd names with gaps: used when MusicBrainz has none", gaps.Page is { Album: "Half an Album", IsLookingUp: false, CanImport: true } && Titles(gaps.Page) == "Alpha/The Band, Track 02/The Band, Gamma/The Band"
+            && gaps.Page.LookupNote == CdPageViewModel.CdPartNote + CdPageViewModel.CdOnlyNote, gaps.Page.LookupNote);
+
+        // The drive can't help.
+        using var other = Named(OnCd, x => x.Cd.Drive.OnToc = _ => x.Cd.Drive.Toc = new CdToc([new CdTrack(1, 0, true)], 900));
+        await other.LoadedAsync();
+        t.True("cd names: another disc's aren't read", other.Page.Album == CdPageViewModel.UnknownAlbum && other.Cd.Drive.TextReads == 0);
+        using var shut = Named(OnCd, x => x.Open = () => throw new CdReadException(-1, "no", CdReadErrorKind.DriveGone));
+        await shut.LoadedAsync();
+        using var strange = Named(OnCd, x => x.Open = () => throw new InvalidOperationException("surprise"));
+        await strange.LoadedAsync();
+        t.True("cd names: a drive that can't be opened leaves it to MusicBrainz; only the unforeseen is logged",
+            shut.Page is { LookupNote: CdPageViewModel.NotFoundNote, CanImport: true } && strange.Page is { LookupNote: CdPageViewModel.NotFoundNote, CanImport: true } && shut.Log.Count == 0 && strange.Log.Count == 1);
     }
 
     // ---- names -----------------------------------------------------------------------------------------------
@@ -300,9 +414,13 @@ internal static class CdPageTests
         using var r = new PageRig(setup: x => (x.Settings.RipFormat, x.Settings.RipAccuracy, x.Settings.RipFolder) = (null, null, null));
         await r.LoadedAsync();
         var p = r.Page;
-        t.True("settings: the defaults are ALAC, Careful + checked, both switches off", p.SelectedFormat!.Format.Codec == RipCodec.Alac && p.SelectedAccuracy!.Accuracy == RipAccuracy.CarefulChecked && !p.EjectWhenDone && !p.AddToIpod);
+        t.True("settings: the defaults are FLAC, Careful + checked, both switches off", p.SelectedFormat!.Format.Codec == RipCodec.Flac && p.SelectedAccuracy!.Accuracy == RipAccuracy.CarefulChecked && !p.EjectWhenDone && !p.AddToIpod);
         t.True("settings: without any music folder, Import asks for one", !p.CanImport && p.Folder is null && p.ImportProblem is not null);
-        t.True("settings: 9 formats and 3 accuracies to choose from", p.Formats.Count == 9 && p.Accuracies.Count == 3 && p.Formats.Select(f => f.Label).Distinct().Count() == 9);
+        t.True("settings: 10 formats and 3 accuracies to choose from", p.Formats.Count == 10 && p.Accuracies.Count == 3 && p.Formats.Select(f => f.Label).Distinct().Count() == 10);
+        t.Equal("settings: FLAC comes first, then ALAC", "FLAC (lossless), ALAC (lossless), AAC 320 kbps", string.Join(", ", p.Formats.Take(3).Select(f => f.Label)));
+        t.Equal("settings: the folder layouts, Artist \\ Album first and chosen", @"Artist \ Album | Artist - Album | Artist \ Year - Album | Album; Artist \ Album",
+            string.Join(" | ", p.FolderLayouts.Select(l => l.Label)) + "; " + p.SelectedFolderLayout?.Label);
+        t.True("settings: the Album layout's description warns about albums of the same name", p.FolderLayouts[3].Description.Contains("share a folder", StringComparison.Ordinal) && p.FolderLayouts.All(l => l.Description.Length > 0));
         r.Cd.Library.AddWatchFolder(r.Cd.Music);
         p.RefreshSettings();
         t.True("settings: the first music folder is used", p.Folder == r.Cd.Library.WatchFolders[0] && p.CanImport && p.ImportProblem is null);
@@ -321,6 +439,74 @@ internal static class CdPageTests
         t.Equal("settings: choosing the same, nothing or Cancel saves nothing", 5, r.Saves);
         using var second = new CdPageViewModel(new CdSeen("F:\\", r.Cd.Drive.Toc), r.Services);
         t.True("settings: the next CD starts with them", second.SelectedFormat!.Label == "MP3 192 kbps" && second is { EjectWhenDone: true, AddToIpod: true });
+        p.SelectedFormat = p.Formats.First(f => f.Label == "FLAC (lossless)");
+        p.SelectedFolderLayout = p.FolderLayouts[1];
+        t.True("settings: FLAC is saved and keeps the MP3 bit rate; the folders are saved too", r.Saves == 7 && r.Settings is { RipFormat: RipCodec.Flac, RipBitrate: 192, RipFolderLayout: RipFolderLayout.ArtistDashAlbum }
+            && p.SelectedFormat.Label == "FLAC (lossless)" && p.SelectedFolderLayout.Label == "Artist - Album");
+        p.SelectedFolderLayout = null;
+        p.SelectedFolderLayout = p.FolderLayouts[1];
+        t.Equal("settings: choosing the same folders or nothing saves nothing", 7, r.Saves);
+        t.True("settings: another CD's page shows them once it comes into view", Raised(second, second.RefreshSettings).IsSupersetOf([nameof(p.SelectedFolderLayout), nameof(p.ExamplePath), nameof(p.SelectedFormat)])
+            && second.SelectedFolderLayout!.Layout == RipFolderLayout.ArtistDashAlbum);
+    }
+
+    /// <summary>The properties that a change reports.</summary>
+    private static HashSet<string> Raised(CdPageViewModel page, Action change)
+    {
+        var names = new HashSet<string>();
+        void On(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => names.Add(e.PropertyName ?? "");
+        page.PropertyChanged += On;
+        change();
+        page.PropertyChanged -= On;
+        return names;
+    }
+
+    /// <summary>The example line under the folder says where the import really puts the song.</summary>
+    private static async Task Example(Check t)
+    {
+        using var r = new PageRig();
+        var p = r.Page;
+        r.Releases.Result = new ReleaseLookupResult([Release("a", "First", 3, 1996), Release("b", "Second", 3) with { DiscNumber = 2, DiscCount = 2, Year = 0 }], false);
+        t.Equal("example: names that aren't known yet", @"Unknown Artist\Unknown Album\01 Track 01.mp3", p.ExamplePath);
+        await r.LoadedAsync();
+        t.Equal("example: the release's names", @"The Band\First\01 First 1.mp3", p.ExamplePath);
+        void Changes(string what, Action change, string expected)
+        {
+            var raised = Raised(p, change).Contains(nameof(p.ExamplePath));
+            t.True($"example: {what}", raised && p.ExamplePath == expected, $"{raised} {p.ExamplePath}");
+        }
+        Changes("another layout", () => p.SelectedFolderLayout = p.FolderLayouts[1], @"The Band - First\01 First 1.mp3");
+        Changes("another format", () => p.SelectedFormat = p.Formats[0], @"The Band - First\01 First 1.flac");
+        Changes("an edited song name", () => p.Songs[0].Title = "Brooklyn: Sky Port", @"The Band - First\01 Brooklyn_ Sky Port.flac");
+        Changes("an edited album", () => p.Album = "Space ", @"The Band - Space\01 Brooklyn_ Sky Port.flac");
+        Changes("an edited artist", () => p.AlbumArtist = "Visit Venus", @"Visit Venus - Space\01 Brooklyn_ Sky Port.flac");
+        Changes("the year in front", () => p.SelectedFolderLayout = p.FolderLayouts[2], @"Visit Venus\1996 - Space\01 Brooklyn_ Sky Port.flac");
+        Changes("an edited year", () => p.YearText = "1997", @"Visit Venus\1997 - Space\01 Brooklyn_ Sky Port.flac");
+        Changes("something that isn't a year", () => p.YearText = "97", @"Visit Venus\Space\01 Brooklyn_ Sky Port.flac");
+        Changes("a compilation", () => p.Compilation = true, @"Compilations\Space\01 Brooklyn_ Sky Port.flac");
+        Changes("the first song unticked: the first that is ticked", () => p.Songs[0].IsTicked = false, @"Compilations\Space\02 First 2.flac");
+        Changes("no song ticked: the first", () => p.AllTicked = false, @"Compilations\Space\01 Brooklyn_ Sky Port.flac");
+        Changes("another release, on two discs", () => p.SelectedRelease = p.Releases[1], @"The Band\Second\2-01 Second 1.flac");
+        r.Ui.PickFolderAnswer = @"C:\" + new string('r', 235);
+        Changes("a folder that is too deep: no example", () => p.ChangeFolderCommand.Execute(null), null!);
+        r.Ui.PickFolderAnswer = r.Cd.Music;
+        Changes("a good folder again", () => p.ChangeFolderCommand.Execute(null), @"The Band\Second\2-01 Second 1.flac");
+        await r.IdleAsync();
+
+        // The real import, in every layout; a layout chosen meanwhile doesn't count for it.
+        p.SelectedFormat = p.Formats.First(f => f.Label == "MP3 320 kbps");
+        foreach (var layout in p.FolderLayouts)
+        {
+            p.SelectedFolderLayout = layout;
+            p.YearText = "1999";
+            p.AllTicked = false;
+            p.Songs[0].IsTicked = true;
+            var expected = p.ExamplePath!;
+            r.Cd.Encoder.OnEncode = (_, _) => r.Settings.RipFolderLayout = layout.Layout == RipFolderLayout.ArtistAlbum ? RipFolderLayout.Album : RipFolderLayout.ArtistAlbum;
+            await r.ImportAsync();
+            t.True($"example: the import puts the song there ({layout.Label})", File.Exists(Path.Combine(r.Cd.Music, expected)), $"{expected} / {string.Join(", ", r.Cd.Files)}");
+        }
+        t.Equal("example: … and nowhere else", 4, r.Cd.Files.Count);
     }
 
     // ---- importing ---------------------------------------------------------------------------------------------
@@ -435,6 +621,7 @@ internal static class CdPageTests
     {
         public DriveIdentity Identity => throw new InvalidOperationException("surprise");
         public CdToc ReadToc() => inner.ReadToc();
+        public CdText? ReadCdText() => inner.ReadCdText();
         public void ReadSectors(int lba, int count, Span<byte> into) => inner.ReadSectors(lba, count, into);
         public void Eject() => inner.Eject();
     }
@@ -658,6 +845,66 @@ internal static class CdPageTests
         t.True("devices: closing disposes the watcher", w.Watcher.Disposed == 1);
         w.Watcher.Set();
         t.True("devices: … and nothing is listened to after that", vm.DeviceSources.Count == 1);
+    }
+
+    /// <summary>File > Music Folders changes the watched folders while a CD's page is open.</summary>
+    private static async Task MusicFoldersChange(Check t)
+    {
+        using var w = new Window();
+        w.Vm.Settings.RipFolder = null;                              // the first watched folder is used
+        foreach (var f in w.Library.WatchFolders.ToList()) w.Library.RemoveWatchFolder(f);
+        var (one, two) = (Path.Combine(w.Work, "one"), Path.Combine(w.Work, new string('d', 60), "two"));
+        Directory.CreateDirectory(one);
+        w.Watcher.Set(w.Seen());
+        await w.IdleAsync();
+        w.Vm.SelectedSource = w.Item();
+        var page = w.Made[0];
+        // What the page shows: a value is only read again when its change is announced, as WPF does.
+        var shown = new Dictionary<string, object?>();
+        var read = new Dictionary<string, Func<object?>>
+        {
+            [nameof(page.FolderText)] = () => page.FolderText, [nameof(page.ImportProblem)] = () => page.ImportProblem,
+            [nameof(page.CanImport)] = () => page.CanImport, [nameof(page.ExamplePath)] = () => page.ExamplePath,
+        };
+        foreach (var (name, get) in read) shown[name] = get();
+        page.PropertyChanged += (_, e) => { if (e.PropertyName is { } n && read.TryGetValue(n, out var get)) shown[n] = get(); };
+        var importOn = page.ImportCommand.CanExecute(null);
+        page.ImportCommand.CanExecuteChanged += (_, _) => importOn = page.ImportCommand.CanExecute(null);
+        string Shown() => string.Join(" | ", shown.Select(x => $"{x.Key}: {x.Value}"));
+        bool Shows(string? folder) => (string?)shown[nameof(page.FolderText)] == (folder ?? "no folder chosen yet") && (shown[nameof(page.ImportProblem)] is null) == (folder is not null)
+            && (bool)shown[nameof(page.CanImport)]! == (folder is not null) && importOn == (folder is not null) && (string?)shown[nameof(page.ExamplePath)] == page.ExamplePath;
+
+        t.True("music folders: none yet, so the page asks for one", Shows(null), Shown());
+        w.Library.AddWatchFolder(one);
+        t.True("music folders: adding the first one shows on the open page, and Import comes on", Shows(one), Shown());
+        w.Library.AddWatchFolder(two);
+        t.True("music folders: a second one changes nothing", Shows(one), Shown());
+        page.Album = new string('a', 200);
+        var example = (string?)shown[nameof(page.ExamplePath)];
+        w.Library.RemoveWatchFolder(one);
+        t.True("music folders: removing the first one shows the second", Shows(two), Shown());
+        t.True("music folders: … in the example too (a deeper folder leaves less room)", example is not null && (string?)shown[nameof(page.ExamplePath)] != example);
+        w.Library.RemoveWatchFolder(two);
+        t.True("music folders: removing the last one greys Import and says why", Shows(null), Shown());
+
+        // A running import keeps its folder, and the page goes on showing that one until it has ended.
+        w.Library.AddWatchFolder(one);
+        w.Library.AddWatchFolder(two);
+        page.Album = "Album";
+        using var inside = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        w.Cd.Encoder.OnEncode = (n, _) => { if (n == 1) { inside.Set(); go.Wait(Patience); } };
+        page.ImportCommand.Execute(null);
+        inside.Wait(Patience);
+        w.Library.RemoveWatchFolder(one);
+        t.True("music folders: an import that is running goes on, and the page shows the folder it uses", page.IsImporting && !page.IsStopping && (string?)shown[nameof(page.FolderText)] == one && page.FolderText == one, Shown());
+        w.Vm.SelectedSource = w.Vm.MusicSource;
+        w.Vm.SelectedSource = w.Item();
+        t.Equal("music folders: … also after looking at something else", one, (string?)shown[nameof(page.FolderText)]);
+        go.Set();
+        await w.IdleAsync();
+        t.True("music folders: … all its songs are in that folder", w.Library.Count == 3 && w.Library.Snapshot().All(x => x.Path.StartsWith(one, StringComparison.OrdinalIgnoreCase)) && page is { HasResults: true, ResultIsProblem: false }, page.ResultText);
+        t.Equal("music folders: … and then the page shows the new one", two, (string?)shown[nameof(page.FolderText)]);
     }
 
     private static async Task SidebarDuringImport(Check t)

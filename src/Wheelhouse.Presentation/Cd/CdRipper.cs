@@ -128,7 +128,7 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
         if (string.IsNullOrWhiteSpace(request.Folder) || !Path.IsPathFullyQualified(request.Folder)) return "Choose a folder to import into.";
         try
         {
-            foreach (var song in songs) RipNaming.PathFor(request.Folder, Names.For(request, song).FileInfo, request.Format);
+            foreach (var song in songs) RipNaming.PathFor(request.Folder, Names.For(request, song).FileInfo, request.Format, request.Layout);
             Directory.CreateDirectory(request.Folder);
             var probe = PartName(request.Folder);
             File.WriteAllBytes(probe, [0]);
@@ -223,17 +223,23 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
     /// <summary>A song's names with the blank ones filled in, the same for its tags and its file.</summary>
     private sealed record Names(string Title, string Artist, string AlbumArtist, string Album, RipTrackInfo FileInfo)
     {
-        public static Names For(RipRequest r, RipSong song)
+        public static Names For(RipRequest r, RipSong song) => For(song, r.AlbumArtist, r.Album, r.Year, r.Compilation, r.DiscNumber, r.DiscCount);
+
+        public static Names For(RipSong song, string ofAlbum, string onAlbum, int year, bool compilation, int discNumber, int discCount)
         {
             static string Or(string? text, string fallback) => string.IsNullOrWhiteSpace(text) ? fallback : text.Trim();
             var title = Or(song.Title, $"Track {song.Number:00}");
-            var artist = Or(song.Artist, Or(r.AlbumArtist, "Unknown Artist"));
-            var albumArtist = Or(r.AlbumArtist, r.Compilation ? "Various Artists" : artist);
-            var album = Or(r.Album, "Unknown Album");
+            var artist = Or(song.Artist, Or(ofAlbum, "Unknown Artist"));
+            var albumArtist = Or(ofAlbum, compilation ? "Various Artists" : artist);
+            var album = Or(onAlbum, "Unknown Album");
             return new Names(title, artist, albumArtist, album,
-                new RipTrackInfo(albumArtist, album, title, song.Number, r.DiscNumber, r.DiscCount, r.Compilation));
+                new RipTrackInfo(albumArtist, album, title, song.Number, discNumber, discCount, compilation, year));
         }
     }
+
+    /// <summary>What a song's file is named after, as an import would do it (for the page's example).</summary>
+    internal static RipTrackInfo FileInfoFor(RipSong song, string albumArtist, string album, int year, bool compilation, int discNumber, int discCount) =>
+        Names.For(song, albumArtist, album, year, compilation, discNumber, discCount).FileInfo;
 
     /// <summary>Progress over the whole import: reading is 80% of it, converting 20%, by the songs' lengths. Calls the
     /// page one at a time, with a fraction that never goes back, and at most about 100 times a song while reading.</summary>
@@ -535,7 +541,7 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
                 if (Math.Abs(track.DurationMs - ms) > FfmpegConverter.LengthTolerance(ms)) throw new RipEncodeException("the converted file has the wrong length");
                 if (ct.IsCancellationRequested) return;
 
-                path = Place(made, RipNaming.PathFor(_request.Folder, names.FileInfo, _request.Format));
+                path = Place(made, RipNaming.PathFor(_request.Folder, names.FileInfo, _request.Format, _request.Layout));
                 // With the final file's size and time, the folder watcher finds nothing new when it notices the file.
                 var file = new FileInfo(path);
                 (track.Path, track.FileSize, track.FileModifiedUtc) = (path, file.Length, file.LastWriteTimeUtc);
@@ -595,7 +601,7 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
             var track = release?.TrackFor(song.Number);
             return new ImportTags(names.Title, names.Artist, names.AlbumArtist, names.Album, song.Number, _audioTracks[^1].Number,
                 _request.DiscNumber, _request.DiscCount, _request.Year, _request.Genre, _request.Compilation, _request.Cover,
-                release?.ReleaseId, release?.ReleaseGroupId, release?.AlbumArtistId, track?.ArtistId, track?.RecordingId, release?.DiscId);
+                release is { ReleaseId.Length: > 0 } ? release.ReleaseId : null, release?.ReleaseGroupId, release?.AlbumArtistId, track?.ArtistId, track?.RecordingId, release?.DiscId);
         }
 
         private void Failed(RipSong song, Exception e, string? path = null) => Add(new RipTrackResult(song.Number, path, RipStatus.Failed(Reason(e))));

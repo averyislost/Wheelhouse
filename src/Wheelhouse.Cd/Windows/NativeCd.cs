@@ -19,10 +19,13 @@ internal static unsafe partial class NativeCd
     public const uint IoctlStorageEjectMedia = 0x002D4808;
     public const uint IoctlScsiPassThroughDirect = 0x0004D014;
 
+    /// <summary>CDROM_READ_TOC_EX_FORMAT_CDTEXT, for <see cref="ReadTocEx.FormatAndMsf"/>.</summary>
+    public const byte TocFormatCdText = 5;
+
     public const int TrackModeCdda = 2;
     public const byte ScsiDataIn = 1;
 
-    /// <summary>CDROM_READ_TOC_EX. <see cref="FormatAndMsf"/>: the format in the low 4 bits (0 = the plain TOC), the top
+    /// <summary>CDROM_READ_TOC_EX. <see cref="FormatAndMsf"/>: the format in the low 4 bits (0 = the plain TOC, 5 = CD-Text), the top
     /// bit = addresses as minutes/seconds/frames (0 = as sector numbers).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct ReadTocEx

@@ -27,6 +27,7 @@ internal static class CdCommands
             var id = cd.Identity;
             output.WriteLine(id == DriveIdentity.Unknown ? "Drive: it didn't say what it is" : $"Drive: {id.Vendor} {id.Model}, revision {id.Revision}");
             Print(cd.ReadToc(), output);
+            PrintNames(cd.ReadCdText(), output);
             return 0;
         }
         catch (ArgumentException e)
@@ -41,6 +42,17 @@ internal static class CdCommands
         }
         finally { (cd as IDisposable)?.Dispose(); }
         return 1;
+    }
+
+    private static void PrintNames(CdText? text, TextWriter output)
+    {
+        if (text is null)
+        {
+            output.WriteLine("CD-Text: none (or this drive can't read it)");
+            return;
+        }
+        output.WriteLine($"CD-Text: {text.Album} / {text.Artist}");
+        foreach (var (number, track) in text.Tracks.OrderBy(x => x.Key)) output.WriteLine($"  {number,2}  {track.Title} / {track.Artist}");
     }
 
     internal static void Print(CdToc toc, TextWriter output)

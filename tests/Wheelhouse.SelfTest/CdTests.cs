@@ -24,6 +24,7 @@ public static class CdTests
         ReaderChecks(t);
         NamingChecks(t);
         ArgumentChecks(t);
+        CdTextTests.Run(t);
         CdLookupTests.Run(t);
     }
 
@@ -349,6 +350,7 @@ public static class CdTests
         public FakeCdDrive(CdToc toc) => _toc = toc;
         public DriveIdentity Identity { get; } = new("FAKE", "CD-R 1", "1.00");
         public CdToc ReadToc() => _toc;
+        public CdText? ReadCdText() => null;
         public void Eject() => Ejected = true;
 
         public static byte Good(int lba, int k) => (byte)(lba * 31 + k * 7 + 1);
@@ -644,6 +646,85 @@ public static class CdTests
         t.True("names: … short parts stay whole", shortName.Contains(@"\Artist\") && shortName.EndsWith(@"\01 Title.m4a", StringComparison.Ordinal) && shortName.Length <= 240);
         t.True("names: a folder too deep is refused", Throws<PathTooLongException>(() => RipNaming.PathFor(@"C:\" + new string('r', 235), new("A", "B", "C", 1), alac)));
 
+        // The folder layouts.
+        string L(RipFolderLayout layout, RipTrackInfo i, string? at = null) => RipNaming.PathFor(at ?? root, i, alac, layout);
+        var (nested, dash, year, only) = (RipFolderLayout.ArtistAlbum, RipFolderLayout.ArtistDashAlbum, RipFolderLayout.ArtistYearAlbum, RipFolderLayout.Album);
+        var space = new RipTrackInfo("Visit Venus", "Music for Space Tourism, Vol. 1", "Brooklyn Sky Port (Departure)", 1, Year: 1996);
+        t.Equal("layouts: Artist \\ Album", @"C:\Music\Visit Venus\Music for Space Tourism, Vol. 1\01 Brooklyn Sky Port (Departure).m4a", L(nested, space));
+        t.Equal("layouts: Artist - Album", @"C:\Music\Visit Venus - Music for Space Tourism, Vol. 1\01 Brooklyn Sky Port (Departure).m4a", L(dash, space));
+        t.Equal("layouts: Artist \\ Year - Album", @"C:\Music\Visit Venus\1996 - Music for Space Tourism, Vol. 1\01 Brooklyn Sky Port (Departure).m4a", L(year, space));
+        t.Equal("layouts: … without a year, just the album", @"C:\Music\Visit Venus\Music for Space Tourism, Vol. 1\01 Brooklyn Sky Port (Departure).m4a", L(year, space with { Year = 0 }));
+        t.Equal("layouts: Album", @"C:\Music\Music for Space Tourism, Vol. 1\01 Brooklyn Sky Port (Departure).m4a", L(only, space));
+        t.Equal("layouts: an unknown one counts as the default", L(nested, space), L((RipFolderLayout)99, space));
+        var hits = new RipTrackInfo("Someone", "Hits", "Song", 3, Compilation: true, Year: 2001);
+        t.Equal("layouts: a compilation", @"C:\Music\Compilations\Hits\03 Song.m4a | C:\Music\Various Artists - Hits\03 Song.m4a | C:\Music\Compilations\2001 - Hits\03 Song.m4a | C:\Music\Hits\03 Song.m4a",
+            string.Join(" | ", new[] { nested, dash, year, only }.Select(l => L(l, hits))));
+        t.True("layouts: a multi-disc set keeps 1-01 and shares one folder", new[] { nested, dash, year, only }.All(l =>
+            L(l, space with { DiscNumber = 1, DiscCount = 2 }) is var one && L(l, space with { DiscNumber = 2, DiscCount = 2 }) is var two
+            && Path.GetDirectoryName(one) == Path.GetDirectoryName(two) && Path.GetFileName(one).StartsWith("1-01 ", StringComparison.Ordinal) && Path.GetFileName(two).StartsWith("2-01 ", StringComparison.Ordinal)));
+        t.Equal("layouts: forbidden characters, and dots and spaces at the end, in a combined name", @"C:\Music\AC_DC - Who_ Me\01 x.m4a", L(dash, new("AC/DC", "Who? Me... ", "x", 1)));
+        t.Equal("layouts: a dot inside a combined name stays", @"C:\Music\Dinosaur Jr. - Bug\01 x.m4a", L(dash, new("Dinosaur Jr. ", " Bug", "x", 1)));
+        t.Equal("layouts: empty names in a combined name", @"C:\Music\Unknown Artist - Unknown Album\01 Track 01.m4a", L(dash, new("...", " ", "", 1)));
+        t.Equal("layouts: an empty album after the year", @"C:\Music\A\1999 - Unknown Album\01 x.m4a", L(year, new("A", "..", "x", 1, Year: 1999)));
+        t.Equal("layouts: a reserved name at the start of a combined name", @"C:\Music\CON_. - x\01 y.m4a", L(dash, new("CON.", "x", "y", 1)));
+        t.Equal("layouts: reserved words are fine inside one", @"C:\Music\CON - NUL\01 y.m4a", L(dash, new("CON", "NUL", "y", 1)));
+        t.Equal("layouts: … but not as the whole folder", @"C:\Music\NUL_\01 y.m4a", L(only, new("CON", "NUL", "y", 1)));
+        var tooLong = new RipTrackInfo(new string('a', 200), new string('b', 200), new string('t', 200), 1, Year: 1999);
+        var cut = new[] { nested, dash, year, only }.Select(l => L(l, tooLong, longRoot)).ToList();
+        t.True("layouts: a long path is shortened to ≤ 240 characters in each", cut.All(c => c.Length is <= 240 and > 230), string.Join(", ", cut.Select(c => c.Length)));
+        t.True("layouts: … keeping both names in a combined one", cut[1].Contains("aaa - bbb", StringComparison.Ordinal) && cut[2].Contains(@"\1999 - bbb", StringComparison.Ordinal) && cut[1].EndsWith("ttt.m4a", StringComparison.Ordinal), cut[1]);
+        t.Equal("layouts: shortening leaves short names whole", "Artist - ", Path.GetFileName(Path.GetDirectoryName(L(dash, tooLong with { AlbumArtist = "Artist" }, longRoot)))![..9]);
+        t.Equal("layouts: the path inside the folder (for the example)", @"Visit Venus - Music for Space Tourism, Vol. 1\01 Brooklyn Sky Port (Departure).m4a", RipNaming.PathInside(root, space, alac, dash));
+        t.True("layouts: … is the end of the real path, a folder with a \\ at the end and a drive's root too", new[] { root + @"\", @"D:\", longRoot }.All(r =>
+            RipNaming.PathInside(r, tooLong, alac, dash) is { } inside && Path.Combine(r, inside) == L(dash, tooLong, r)));
+        t.True("layouts: … null when the folder is too deep; without a folder there is one", RipNaming.PathInside(@"C:\" + new string('r', 235), space, alac, dash) is null
+            && RipNaming.PathInside("", space, alac, only) == @"Music for Space Tourism, Vol. 1\01 Brooklyn Sky Port (Departure).m4a");
+
+        // An album's songs share one folder, however long their titles are.
+        var all = new[] { nested, dash, year, only };
+        var flac = new RipFormat(RipCodec.Flac);
+        static string FolderOf(string path) => Path.GetDirectoryName(path)!;
+        foreach (var layout in all)
+        {
+            var album = new RipTrackInfo("The Long Players", string.Concat(Enumerable.Repeat("Long Album ", 11))[..110] + "x", "Short", 1, Year: 1999);   // 111 characters
+            var titles = new[] { "Short", string.Concat(Enumerable.Repeat("A long title ", 11))[..139] + "x", new string('t', 300), "" };
+            var paths = titles.SelectMany((title, i) => new[] { (1, 1, alac), (2, 3, flac), (10, 12, flac) }.Select(x =>
+                RipNaming.PathFor(@"D:\Music", album with { Title = title, TrackNumber = i + 9, DiscNumber = x.Item1, DiscCount = x.Item2 }, x.Item3, layout))).ToList();
+            t.True($"one folder: short and long titles share it ({layout})", paths.Select(FolderOf).Distinct().Count() == 1, string.Join(" | ", paths.Select(FolderOf).Distinct()));
+            t.True($"one folder: … with the album's whole name, all within 240 characters ({layout})", paths.All(x => x.Length <= 240 && FolderOf(x).EndsWith(album.Album, StringComparison.Ordinal)));
+            t.True($"one folder: … and the longest titles use all the room there is ({layout})", paths.Count(x => x.Length == 240) >= 3, string.Join(", ", paths.Select(x => x.Length)));
+            t.True($"one folder: … (2) still fits, in the same folder ({layout})", paths.All(x =>
+                RipNaming.MakeUnique(x, y => y == x) is var second && second.Length <= 240 && second.Contains(" (2).", StringComparison.Ordinal) && FolderOf(second) == FolderOf(x)));
+        }
+
+        // Deep roots: down to one character of each name as before, and one folder there too.
+        foreach (var layout in all)
+        {
+            var (split, over, wrong) = (new List<int>(), new List<int>(), new List<int>());
+            var least = layout switch { RipFolderLayout.ArtistAlbum => 3, RipFolderLayout.ArtistDashAlbum => 5, RipFolderLayout.ArtistYearAlbum => 10, _ => 1 };
+            for (var length = 10; length < 240; length++)
+            {
+                var r = @"C:\" + new string('r', length - 3);
+                var folders = new HashSet<string>();
+                foreach (var (song, format) in new[] { (tooLong, alac), (tooLong with { Title = "Short", TrackNumber = 12 }, alac), (tooLong with { DiscNumber = 10, DiscCount = 10 }, flac) })
+                {
+                    var file = (song.DiscCount > 1 ? "10-01 t" : "01 t").Length + format.Extension.Length;
+                    string? path = null;
+                    try { path = RipNaming.PathFor(r, song, format, layout); }
+                    catch (PathTooLongException) { }
+                    if ((path is not null) != (length + 1 + least + 1 + file <= 240)) wrong.Add(length);
+                    if (path is null) continue;
+                    if (path.Length > 240) over.Add(length);
+                    folders.Add(FolderOf(path));
+                }
+                if (folders.Count > 1) split.Add(length);
+            }
+            t.True($"deep folders: refused only where not even one character of each name fits ({layout})", wrong.Count == 0, string.Join(", ", wrong));
+            t.True($"deep folders: never over 240 characters, and one folder per album ({layout})", over.Count == 0 && split.Count == 0, $"over: {string.Join(", ", over)}; split: {string.Join(", ", split)}");
+        }
+        t.Equal("names: an album's folder that leaves 40 characters for the file stays whole", @"C:\Music\A\" + new string('b', 188) + @"\01 x.m4a", P(new("A", new string('b', 188), "x", 1)));
+        t.Equal("names: … a longer one is shortened to leave them, also for a short title", @"C:\Music\A\" + new string('b', 188) + @"\01 x.m4a", P(new("A", new string('b', 189), "x", 1)));
+
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"C:\Music\A\B\01 T.m4a", @"C:\Music\A\B\01 T (2).m4a" };
         t.Equal("names: a free path is kept", @"C:\Music\A\B\02 T.m4a", RipNaming.MakeUnique(@"C:\Music\A\B\02 T.m4a", taken.Contains));
         taken.Remove(@"C:\Music\A\B\01 T (2).m4a");
@@ -662,22 +743,28 @@ public static class CdTests
     {
         static string Join(IReadOnlyList<string> a) => string.Join(" ", a);
         const string head = "-hide_banner -nostdin -loglevel error -y -i in.wav -map 0:a:0";
-        t.Equal("rip arguments: ALAC", head + " -c:a alac -f mp4 out.m4a", Join(RipArguments.For(new RipFormat(RipCodec.Alac), "in.wav", "out.m4a")));
-        t.Equal("rip arguments: AAC 256", head + " -c:a aac -b:a 256k -f mp4 out.m4a", Join(RipArguments.For(new RipFormat(RipCodec.Aac, 256), "in.wav", "out.m4a")));
+        // "-f ipod" (brand "M4A "): Windows' own tag reader can't read ALAC in a "-f mp4" file.
+        t.Equal("rip arguments: ALAC", head + " -c:a alac -f ipod out.m4a", Join(RipArguments.For(new RipFormat(RipCodec.Alac), "in.wav", "out.m4a")));
+        t.Equal("rip arguments: FLAC", head + " -c:a flac -compression_level 8 -f flac out.flac", Join(RipArguments.For(new RipFormat(RipCodec.Flac), "in.wav", "out.flac")));
+        t.Equal("rip arguments: AAC 256", head + " -c:a aac -b:a 256k -f ipod out.m4a", Join(RipArguments.For(new RipFormat(RipCodec.Aac, 256), "in.wav", "out.m4a")));
         t.Equal("rip arguments: MP3 320", head + " -c:a libmp3lame -b:a 320k -write_xing 1 -f mp3 out.mp3",
             Join(RipArguments.For(new RipFormat(RipCodec.Mp3, 320), "in.wav", "out.mp3")));
         t.Equal("rip arguments: MP3 128", head + " -c:a libmp3lame -b:a 128k -write_xing 1 -f mp3 out.mp3",
             Join(RipArguments.For(new RipFormat(RipCodec.Mp3, 128), "in.wav", "out.mp3")));
         t.True("rip arguments: an odd bit rate is refused", Throws<ArgumentException>(() => RipArguments.For(new RipFormat(RipCodec.Aac, 200), "in.wav", "out.m4a")));
         t.Equal("rip format: ALAC/AAC → .m4a", ".m4a", new RipFormat(RipCodec.Aac, 192).Extension);
-        t.Equal("rip format: the default is ALAC", RipCodec.Alac, RipFormat.Default.Codec);
+        t.Equal("rip format: FLAC → .flac", ".flac", new RipFormat(RipCodec.Flac).Extension);
+        t.True("rip format: FLAC has no bit rate either", new RipFormat(RipCodec.Flac, 320) is { Bitrate: 0 } flac && flac == new RipFormat(RipCodec.Flac) && flac != new RipFormat(RipCodec.Alac));
+        t.Equal("rip format: ALAC and FLAC are lossless", "True False False True", string.Join(" ", new[] { RipCodec.Alac, RipCodec.Aac, RipCodec.Mp3, RipCodec.Flac }.Select(c => new RipFormat(c).IsLossless)));
+        t.Equal("rip format: the default is FLAC", RipCodec.Flac, RipFormat.Default.Codec);
+        var alac = new RipFormat(RipCodec.Alac);
         t.Equal("rip format: ALAC ignores the bit rate (equal whatever was passed)", new RipFormat(RipCodec.Alac), new RipFormat(RipCodec.Alac, 320));
         t.Equal("rip format: ALAC's bit rate is 0", 0, new RipFormat(RipCodec.Alac, 192).Bitrate);
         t.True("rip format: AAC keeps its bit rate", new RipFormat(RipCodec.Aac, 320) != new RipFormat(RipCodec.Aac, 256));
         var switched = new RipFormat(RipCodec.Aac, 320) with { Codec = RipCodec.Alac };
         t.Equal("rip format: `with` to ALAC still has bit rate 0", 0, switched.Bitrate);
-        t.True("rip format: … and equals plain ALAC (hash too)", switched == RipFormat.Default && switched.GetHashCode() == RipFormat.Default.GetHashCode());
-        t.Equal("rip format: `with { Bitrate = 192 }` on ALAC is still 0", 0, (RipFormat.Default with { Bitrate = 192 }).Bitrate);
-        t.True("rip format: ALAC 'with' a bit rate equals ALAC", (RipFormat.Default with { Bitrate = 192 }) == RipFormat.Default);
+        t.True("rip format: … and equals plain ALAC (hash too)", switched == alac && switched.GetHashCode() == alac.GetHashCode());
+        t.Equal("rip format: `with { Bitrate = 192 }` on ALAC is still 0", 0, (alac with { Bitrate = 192 }).Bitrate);
+        t.True("rip format: ALAC 'with' a bit rate equals ALAC", (alac with { Bitrate = 192 }) == alac);
     }
 }

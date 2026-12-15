@@ -3,19 +3,39 @@ using Wheelhouse.Core.Conversion;
 
 namespace Wheelhouse.Cd;
 
-/// <summary>What a ripped song's file is named after. <paramref name="Compilation"/> puts it under "Compilations".</summary>
+/// <summary>What a ripped song's file is named after. <paramref name="Compilation"/> puts it under "Compilations" (in
+/// one folder per album: "Various Artists - Album"). <paramref name="Year"/> 0 = not known.</summary>
 public sealed record RipTrackInfo(string AlbumArtist, string Album, string Title, int TrackNumber, int DiscNumber = 1, int DiscCount = 1,
-    bool Compilation = false);
+    bool Compilation = false, int Year = 0);
+
+/// <summary>The folders that imported songs go in, inside the import folder.</summary>
+public enum RipFolderLayout
+{
+    /// <summary>Artist\Album (the default).</summary>
+    ArtistAlbum,
+    /// <summary>One folder, "Artist - Album".</summary>
+    ArtistDashAlbum,
+    /// <summary>Artist\Year - Album; just the album when the year isn't known.</summary>
+    ArtistYearAlbum,
+    /// <summary>Only the album: albums with the same name share a folder (existing files are never overwritten).</summary>
+    Album,
+}
 
 /// <summary>
 /// File and folder names for ripped songs: <c>root\Album Artist\Album\01 Title.ext</c> ("Compilations" for
-/// various-artist albums, <c>1-01 Title</c> on multi-disc sets). Characters Windows forbids become "_", trailing dots
-/// and spaces go, reserved names (CON, NUL, COM1…) get a "_" added, empty names become "Unknown Artist" /
-/// "Unknown Album" / "Track 01", and the parts are shortened so the whole path stays within <see cref="MaxPath"/>.
+/// various-artist albums, <c>1-01 Title</c> on multi-disc sets), or other folders (<see cref="RipFolderLayout"/>).
+/// Characters Windows forbids become "_", trailing dots and spaces go, reserved names (CON, NUL, COM1…) get a "_"
+/// added, empty names become "Unknown Artist" / "Unknown Album" / "Track 01", and the parts are shortened so the whole
+/// path stays within <see cref="MaxPath"/>, the folders the same for every song of an album.
 /// </summary>
 public static class RipNaming
 {
     public const int MaxPath = 240;
+
+    /// <summary>What the album's folders leave for the file name: "10-01 ", a title of 29 characters and ".flac".</summary>
+    private const int FileRoom = 40;
+    /// <summary>… and at the very least: "10-01 ", two characters and ".flac".</summary>
+    private const int SmallestFileRoom = 13;
 
     private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -25,27 +45,59 @@ public static class RipNaming
     };
 
     /// <exception cref="PathTooLongException">The root folder leaves no room for a name.</exception>
-    public static string PathFor(string root, RipTrackInfo info, RipFormat format)
+    public static string PathFor(string root, RipTrackInfo info, RipFormat format, RipFolderLayout layout = RipFolderLayout.ArtistAlbum)
     {
         var number = info.TrackNumber.ToString("00");
         var prefix = (info.DiscCount > 1 ? $"{Math.Max(info.DiscNumber, 1)}-{number}" : number) + " ";
-        var artist = info.Compilation ? "Compilations" : info.AlbumArtist;
-        var artistFallback = "Unknown Artist";
-        var albumFallback = "Unknown Album";
-        var titleFallback = "Track " + number;
+        var dir = Path.Combine(root, AlbumFolders(root, info, layout));
+        // The title gets all the room that is left.
+        var room = RoomIn(dir) - prefix.Length - format.Extension.Length;
+        if (room < 1)
+            throw new PathTooLongException($"The folder \"{root}\" is too deep to save songs in (paths must stay within {MaxPath} characters).");
+        return Path.Combine(dir, prefix + Clean(info.Title, "Track " + number, room) + format.Extension);
+    }
 
-        // The longest cap on each part's length that keeps the whole path within MaxPath.
-        var longest = Math.Max(Math.Max(Clean(artist, artistFallback, int.MaxValue).Length, Clean(info.Album, albumFallback, int.MaxValue).Length),
-            Clean(info.Title, titleFallback, int.MaxValue).Length);
-        for (var cap = longest; cap >= 1; cap--)
+    /// <summary>The characters left for what comes inside a folder.</summary>
+    private static int RoomIn(string folder) => MaxPath - (Path.Combine(folder, "x").Length - 1);
+
+    /// <summary>
+    /// The album's folder(s) inside the root. They depend only on the root, the layout and the album, never on the song or
+    /// the format, so that an album's songs always share one folder. The names are shortened (by one cap for all) only as
+    /// far as needed to leave <see cref="FileRoom"/> for the file name; in a very deep root that is half of what is left,
+    /// and at the end each name keeps one character.
+    /// </summary>
+    private static string AlbumFolders(string root, RipTrackInfo info, RipFolderLayout layout)
+    {
+        var room = RoomIn(root);
+        var forFile = Math.Clamp(room / 2, SmallestFileRoom, FileRoom);
+        for (var cap = MaxPath; cap > 1; cap--)
         {
-            var path = Path.Combine(root,
-                Folder(Clean(artist, artistFallback, cap)),
-                Folder(Clean(info.Album, albumFallback, cap)),
-                prefix + Clean(info.Title, titleFallback, cap) + format.Extension);
-            if (path.Length <= MaxPath) return path;
+            var folders = Folders(info, layout, cap);
+            if (folders.Length + 1 + forFile <= room) return folders;
         }
-        throw new PathTooLongException($"The folder \"{root}\" is too deep to save songs in (paths must stay within {MaxPath} characters).");
+        return Folders(info, layout, 1);
+    }
+
+    /// <summary>The song's folder(s) inside the root, with each name in them at most <paramref name="cap"/> characters.</summary>
+    private static string Folders(RipTrackInfo info, RipFolderLayout layout, int cap)
+    {
+        var album = Clean(info.Album, "Unknown Album", cap);
+        string Artist(string compilation, bool inside = false) => Clean(info.Compilation ? compilation : info.AlbumArtist, "Unknown Artist", cap, inside);
+        return layout switch
+        {
+            RipFolderLayout.Album => Folder(album),
+            RipFolderLayout.ArtistDashAlbum => Folder($"{Artist("Various Artists", inside: true)} - {album}"),
+            RipFolderLayout.ArtistYearAlbum when info.Year > 0 => Path.Combine(Folder(Artist("Compilations")), $"{info.Year} - {album}"),
+            _ => Path.Combine(Folder(Artist("Compilations")), Folder(album)),
+        };
+    }
+
+    /// <summary><see cref="PathFor"/> without the root folder in front ("Artist\Album\01 Title.ext"), or null when the root
+    /// is too deep. With an empty root nothing is shortened for it.</summary>
+    public static string? PathInside(string root, RipTrackInfo info, RipFormat format, RipFolderLayout layout)
+    {
+        try { return PathFor(root, info, format, layout)[root.Length..].TrimStart('\\', '/'); }
+        catch (PathTooLongException) { return null; }
     }
 
     /// <summary>The path itself if nothing is there, else the first free "name (2).ext", "name (3).ext"… (the name is
@@ -60,7 +112,7 @@ public static class RipNaming
         for (var n = 2; n < 10000; n++)
         {
             var suffix = $" ({n})";
-            var room = MaxPath - (Path.Combine(dir, "x").Length - 1) - suffix.Length - ext.Length;
+            var room = RoomIn(dir) - suffix.Length - ext.Length;
             var s = stem.Length > room ? TrimEnd(Cut(stem, Math.Max(room, 0))) : stem;
             if (s.Length == 0)
                 throw new PathTooLongException($"The folder \"{dir}\" is too deep for another copy of \"{stem}{ext}\" (paths must stay within {MaxPath} characters).");
@@ -73,13 +125,15 @@ public static class RipNaming
     }
 
     /// <summary>Forbidden characters → "_", trimmed, at most <paramref name="cap"/> characters, fallback when empty.</summary>
-    internal static string Clean(string? text, string fallback, int cap)
+    /// <param name="inside">More follows in the same file or folder name, so dots at the end may stay ("Dinosaur Jr. - Bug").</param>
+    internal static string Clean(string? text, string fallback, int cap, bool inside = false)
     {
         var b = new StringBuilder(text?.Length ?? 0);
         foreach (var ch in text ?? "")
             b.Append(ch < 32 || ch is '<' or '>' or ':' or '"' or '/' or '\\' or '|' or '?' or '*' ? '_' : ch);
-        var s = TrimEnd(b.ToString().TrimStart(' '));
-        if (s.Length == 0) s = fallback;
+        var s = b.ToString().Trim(' ');
+        if (TrimEnd(s).Length == 0) s = fallback;
+        else if (!inside) s = TrimEnd(s);
         if (s.Length > cap) s = TrimEnd(Cut(s, cap));
         return s.Length == 0 ? "_" : s;
     }

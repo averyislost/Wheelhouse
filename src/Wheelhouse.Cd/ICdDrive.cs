@@ -18,6 +18,10 @@ public interface ICdDrive
 
     CdToc ReadToc();
 
+    /// <summary>The names on the disc itself (CD-Text), or null: most discs have none, and not every drive can read them.
+    /// Never throws for the disc or the drive; <see cref="ReadToc"/> tells whether they are there.</summary>
+    CdText? ReadCdText();
+
     /// <summary>Reads <paramref name="count"/> raw audio sectors (2352 bytes each, at most 26 per call) starting at
     /// <paramref name="lba"/> into <paramref name="into"/>. Throws <see cref="CdReadException"/> if the drive can't.</summary>
     void ReadSectors(int lba, int count, Span<byte> into);

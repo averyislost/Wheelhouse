@@ -7,6 +7,8 @@ public sealed record ReleaseTrack(int Number, string Title, string Artist, strin
 /// <summary>
 /// One release that matches the CD, with the medium (disc) of it that this CD is: what the page shows and what the
 /// songs are tagged with. Ids are MusicBrainz ids (written into the files' tags).
+/// With <see cref="FromCd"/> the names are the CD's own (<see cref="CdNames"/>); without a MusicBrainz release that fits
+/// them, <see cref="ReleaseId"/> is then "".
 /// </summary>
 public sealed record ReleaseChoice(
     string ReleaseId,
@@ -22,7 +24,8 @@ public sealed record ReleaseChoice(
     string? AlbumArtistId = null,
     string? DiscId = null,
     string? Country = null,
-    string? Disambiguation = null)
+    string? Disambiguation = null,
+    bool FromCd = false)
 {
     /// <summary>The song for CD track <paramref name="number"/>, or null.</summary>
     public ReleaseTrack? TrackFor(int number) => Tracks.FirstOrDefault(t => t.Number == number);
@@ -32,6 +35,7 @@ public sealed record ReleaseChoice(
     {
         get
         {
+            if (FromCd) return Album.Length > 0 ? $"Names on the CD: {Album}" : "Names on the CD";
             var extras = new List<string>();
             if (Year > 0) extras.Add(Year.ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (!string.IsNullOrWhiteSpace(Country)) extras.Add(Country!);

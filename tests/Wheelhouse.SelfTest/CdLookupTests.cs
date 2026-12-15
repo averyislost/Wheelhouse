@@ -277,6 +277,29 @@ internal static class CdLookupTests
         var busy = new FakeHttp { Respond = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)) };
         using (var mb = new MusicBrainzClient(busy, Options(new FakeClock())))
             t.True("musicbrainz: 503 → empty result marked offline", mb.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult() is { Releases.Count: 0, Offline: true });
+        t.Equal("musicbrainz: … after asking 5 times", 5, busy.Requests.Count);
+
+        // "Busy, ask again in a second", as MusicBrainz often says: asked again, never faster than it wants.
+        foreach (var (status, after, gap) in new[] { (HttpStatusCode.ServiceUnavailable, (int?)1, 1), (HttpStatusCode.TooManyRequests, 2, 2), (HttpStatusCode.ServiceUnavailable, 600, 3), (HttpStatusCode.ServiceUnavailable, null, 1) })
+        {
+            var busyClock = new FakeClock();
+            var left = 2;
+            var twice = new FakeHttp { Clock = busyClock };
+            twice.Respond = (_, _) =>
+            {
+                if (left-- <= 0) return Task.FromResult(FakeHttp.Json(DiscAnswer(Release(Guid1, "The Album", Credit("The Band", "a1"), "1991", Medium(1, 6, ExampleId)))));
+                var no = new HttpResponseMessage(status);
+                if (after is { } s) no.Headers.RetryAfter = new(TimeSpan.FromSeconds(s));
+                return Task.FromResult(no);
+            };
+            using var mb = new MusicBrainzClient(twice, Options(busyClock));
+            var r = mb.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult();
+            var gaps = twice.Requests.Take(3).Zip(twice.Requests.Skip(1).Take(2)).Select(p => (p.Second.At - p.First.At).TotalSeconds).ToList();
+            t.True($"musicbrainz: busy twice ({(int)status}, wait {after?.ToString() ?? "not said"}) → asked again after {gap} s, and the names come", r.Releases.Count > 0 && !r.Offline && gaps.SequenceEqual([gap, gap]), string.Join(", ", gaps));
+        }
+        var failing = new FakeHttp { Respond = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)) };
+        using (var mb = new MusicBrainzClient(failing, Options(new FakeClock())))
+            t.True("musicbrainz: another server error isn't asked again", mb.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult().Offline && failing.Requests.Count == 1);
 
         // The caller's own cancel (Stop) is not swallowed.
         using var cts = new CancellationTokenSource();

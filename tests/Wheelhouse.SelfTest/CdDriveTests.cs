@@ -165,6 +165,13 @@ internal static class CdDriveTests
         var noDisc = new StringWriter();
         CdCommands.Toc("D:", noDisc, _ => empty);
         t.True("--cd-toc: an open drive without a disc says so, and is closed", noDisc.ToString().Contains("There isn't a CD in the drive") && empty.Closed, noDisc.ToString());
+
+        foreach (var (text, expected) in new[] { (null, "CD-Text: none"), (CdTextTests.Text("Album", "Band", ("One", "Guest")), "CD-Text: Album / Band") })
+        {
+            var named = new StringWriter();
+            CdCommands.Toc("D:", named, _ => new CdRipperTests.DiscDrive(new CdTests.OffsetDisc([600]), 0) { Text = text });
+            t.True($"--cd-toc: {expected}", named.ToString().Contains(expected) && (text is null || named.ToString().Contains("One / Guest")), named.ToString());
+        }
     }
 
     private sealed class EmptyDrive : ICdDrive, IDisposable
@@ -172,6 +179,7 @@ internal static class CdDriveTests
         public bool Closed;
         public DriveIdentity Identity => DriveIdentity.Unknown;
         public CdToc ReadToc() => throw new CdReadException(-1, "not ready", CdReadErrorKind.NoDisc);
+        public CdText? ReadCdText() => null;
         public void ReadSectors(int lba, int count, Span<byte> into) => throw new NotSupportedException();
         public void Eject() { }
         public void Dispose() => Closed = true;

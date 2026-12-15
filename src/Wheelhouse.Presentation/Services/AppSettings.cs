@@ -74,15 +74,22 @@ public sealed class AppSettings
     /// from the next song.</summary>
     public Wheelhouse.Core.Playback.VolumeLevellingMode VolumeLevelling { get; set; } = Wheelhouse.Core.Playback.VolumeLevellingMode.Off;
 
-    // CD import (see Cd/RipSettings for the defaults). All optional: older settings files don't have them.
-    /// <summary>The import format; null = ALAC.</summary>
+    // CD import (see Cd/RipSettings for the defaults). All optional: older settings files don't have them. A choice this
+    // version doesn't know is read as null (LenientEnumConverter).
+    /// <summary>The import format; null = FLAC.</summary>
+    [JsonConverter(typeof(LenientEnumConverter<Wheelhouse.Core.Conversion.RipCodec>))]
     public Wheelhouse.Core.Conversion.RipCodec? RipFormat { get; set; }
-    /// <summary>AAC/MP3 bit rate in kbps (one of RipFormat.Bitrates); null or another value = 256.</summary>
+    /// <summary>AAC/MP3 bit rate in kbps (one of RipFormat.Bitrates); null or another value = 256. Kept while ALAC or FLAC
+    /// is chosen.</summary>
     public int? RipBitrate { get; set; }
     /// <summary>null = Careful + checked.</summary>
+    [JsonConverter(typeof(LenientEnumConverter<Wheelhouse.Cd.RipAccuracy>))]
     public Wheelhouse.Cd.RipAccuracy? RipAccuracy { get; set; }
     /// <summary>Where imported songs go; null = the first watched music folder.</summary>
     public string? RipFolder { get; set; }
+    /// <summary>The folders inside it; null = Artist\Album.</summary>
+    [JsonConverter(typeof(LenientEnumConverter<Wheelhouse.Cd.RipFolderLayout>))]
+    public Wheelhouse.Cd.RipFolderLayout? RipFolderLayout { get; set; }
     public bool? RipEjectWhenDone { get; set; }
     public bool? RipAddToIpod { get; set; }
     /// <summary>CD drives' read offsets in samples, by drive identity (vendor|model|revision; never a serial).</summary>

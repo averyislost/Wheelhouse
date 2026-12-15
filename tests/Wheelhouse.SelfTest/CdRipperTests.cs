@@ -41,6 +41,7 @@ internal static class CdRipperTests
         DiscGone(t);
         UnknownDriveErrors(t);
         ExistingFiles(t);
+        FolderLayouts(t);
         FailedSongs(t);
         LibraryTrouble(t);
         AbandonedTempFolders(t);
@@ -78,6 +79,9 @@ internal static class CdRipperTests
 
         public DriveIdentity Identity { get; } = new("FAKE", "RIPPER", "1.0");
         public CdToc ReadToc() { TocReads++; OnToc?.Invoke(TocReads); return Toc; }
+        public CdText? Text;
+        public int TextReads;
+        public CdText? ReadCdText() { TextReads++; return Text; }
         public void Eject() { Ejects++; OnEject?.Invoke(); }
 
         public void ReadSectors(int lba, int count, Span<byte> into)
@@ -898,6 +902,27 @@ internal static class CdRipperTests
             File.ReadAllText(taken) == "just arrived" && Path.GetFileName(q.Tracks[1].Path) == "02 Song 2 (2).mp3" && race.Files.Count == 4, Show(q));
     }
 
+    /// <summary>Two discs of an album in one folder; another layout for the rest of a partly imported album; and two albums
+    /// of the same name in the "Album" layout.</summary>
+    private static void FolderLayouts(Check t)
+    {
+        using var rig = new Rig(0);
+        var dash = RipFolderLayout.ArtistDashAlbum;
+        rig.Rip(rig.Request(songs: [1]) with { DiscNumber = 1, DiscCount = 2, Layout = dash });
+        rig.Rip(rig.Request(songs: [1]) with { DiscNumber = 2, DiscCount = 2, Layout = dash });
+        t.True("layouts: both discs of a set go in one folder", rig.Files.SequenceEqual([@"The Band - The Album\1-01 Song 1.mp3", @"The Band - The Album\2-01 Song 1.mp3"]), string.Join(", ", rig.Files));
+        var r = rig.Rip(rig.Request(songs: [2]) with { DiscNumber = 1, DiscCount = 2, Layout = RipFolderLayout.ArtistYearAlbum });
+        t.True("layouts: the rest of an album under another layout goes in its folder, the first songs stay", r.Tracks.Single().LibraryId is not null && rig.Files.Count == 3
+            && rig.Files.Contains(@"The Band\1999 - The Album\1-02 Song 2.mp3") && rig.Library.Count == 3, string.Join(", ", rig.Files));
+
+        using var same = new Rig(0);
+        same.Rip(same.Request(songs: [1]) with { Layout = RipFolderLayout.Album });
+        var first = File.ReadAllBytes(Path.Combine(same.Music, "The Album", "01 Song 1.mp3"));
+        r = same.Rip(same.Request(songs: [1]) with { Layout = RipFolderLayout.Album, AlbumArtist = "Others" });
+        t.True("layouts: two albums of the same name share a folder, and nothing is overwritten", same.Files.SequenceEqual([@"The Album\01 Song 1 (2).mp3", @"The Album\01 Song 1.mp3"])
+            && File.ReadAllBytes(Path.Combine(same.Music, "The Album", "01 Song 1.mp3")).AsSpan().SequenceEqual(first) && same.Library.Count == 2, string.Join(", ", same.Files));
+    }
+
     private static void FailedSongs(Check t)
     {
         foreach (var (name, error, reason) in new (string, Exception, string)[]
@@ -1125,12 +1150,16 @@ internal static class CdRipperTests
     private static void Settings(Check t)
     {
         var s = new AppSettings();
-        t.True("settings: the defaults are ALAC, Careful + checked, no eject, no iPod, the first music folder",
-            RipSettings.Format(s) == RipFormat.Default && RipSettings.Accuracy(s) == RipAccuracy.CarefulChecked && !RipSettings.EjectWhenDone(s) && !RipSettings.AddToIpod(s)
+        t.True("settings: the defaults are FLAC, Careful + checked, no eject, no iPod, the first music folder",
+            RipSettings.Format(s) == new RipFormat(RipCodec.Flac) && RipSettings.Accuracy(s) == RipAccuracy.CarefulChecked && !RipSettings.EjectWhenDone(s) && !RipSettings.AddToIpod(s)
             && RipSettings.Folder(s, [@"D:\Music", @"D:\More"]) == @"D:\Music" && RipSettings.Folder(s, []) is null);
         RipSettings.SetFormat(s, new RipFormat(RipCodec.Mp3, 192));
-        RipSettings.SetFormat(s, RipFormat.Default);
-        t.True("settings: choosing ALAC keeps the bit rate for next time", RipSettings.Format(s) == RipFormat.Default && s.RipBitrate == 192);
+        RipSettings.SetFormat(s, new RipFormat(RipCodec.Alac));
+        t.True("settings: choosing ALAC keeps the bit rate for next time", RipSettings.Format(s) == new RipFormat(RipCodec.Alac) && s.RipBitrate == 192);
+        RipSettings.SetFormat(s, new RipFormat(RipCodec.Flac));
+        t.True("settings: … and so does FLAC", RipSettings.Format(s) == new RipFormat(RipCodec.Flac) && s.RipBitrate == 192);
+        t.Equal("settings: the folders are Artist \\ Album unless chosen", RipFolderLayout.ArtistAlbum, RipSettings.FolderLayout(s));
+        s.RipFolderLayout = RipFolderLayout.ArtistYearAlbum;
         s.RipFormat = RipCodec.Aac;
         s.RipAccuracy = RipAccuracy.Fast;
         s.RipFolder = @"D:\CDs";
@@ -1146,6 +1175,37 @@ internal static class CdRipperTests
             var back = store.Load();
             t.True("settings: they are saved and read back", RipSettings.Format(back) == new RipFormat(RipCodec.Aac, 192) && RipSettings.Accuracy(back) == RipAccuracy.Fast
                 && RipSettings.Folder(back, [@"D:\Music"]) == @"D:\CDs" && RipSettings.EjectWhenDone(back) && RipSettings.AddToIpod(back) && RipSettings.OffsetFor(back, drive) == -1164);
+            t.Equal("settings: … the folder layout too", RipFolderLayout.ArtistYearAlbum, back.RipFolderLayout);
+            t.True("settings: … by its name", File.ReadAllText(Path.Combine(dir, "settings.json")).Contains("\"RipFolderLayout\": \"ArtistYearAlbum\"", StringComparison.Ordinal));
+            AppSettings Read(string name, string value)
+            {
+                File.WriteAllText(Path.Combine(dir, "settings.json"), $$"""{ "Volume": 0.25, "{{name}}": {{value}}, "RipBitrate": 128 }""");
+                return store.Load();
+            }
+            foreach (var (name, get) in new (string, Func<AppSettings, object?>)[]
+                     { ("RipFormat", x => x.RipFormat), ("RipAccuracy", x => x.RipAccuracy), ("RipFolderLayout", x => x.RipFolderLayout) })
+            {
+                foreach (var unknown in new[] { "\"Wavpack\"", "\"77\"", "77", "-1", "1.5", "99999999999", "\"\"", "null", "true", "[1, 2]", "{ \"a\": [1] }" })
+                {
+                    var loaded = Read(name, unknown);
+                    t.True($"settings: {name} {unknown} counts as not set, and the other settings stay", get(loaded) is null && loaded is { Volume: 0.25, RipBitrate: 128 });
+                }
+            }
+            // As before: names in any case, and numbers.
+            foreach (var (text, codec) in new[] { ("\"Alac\"", RipCodec.Alac), ("\"Aac\"", RipCodec.Aac), ("\"mp3\"", RipCodec.Mp3), ("\"Flac\"", RipCodec.Flac), ("2", RipCodec.Mp3), ("\"1\"", RipCodec.Aac) })
+                t.Equal($"settings: the format {text} is read", codec, Read("RipFormat", text).RipFormat);
+            foreach (var (text, accuracy) in new[] { ("\"CarefulChecked\"", RipAccuracy.CarefulChecked), ("\"FASTCHECKED\"", RipAccuracy.FastChecked), ("2", RipAccuracy.Fast) })
+                t.Equal($"settings: the accuracy {text} is read", accuracy, Read("RipAccuracy", text).RipAccuracy);
+            static bool Same<T>(T[] values, Func<T, T?> saved) where T : struct => values.All(v => EqualityComparer<T?>.Default.Equals(v, saved(v)));
+            AppSettings Again(AppSettings x) { store.Save(x); return store.Load(); }
+            t.True("settings: every format, accuracy and folder layout is saved and read back", Same(Enum.GetValues<RipCodec>(), v => Again(new AppSettings { RipFormat = v }).RipFormat)
+                && Same(Enum.GetValues<RipAccuracy>(), v => Again(new AppSettings { RipAccuracy = v }).RipAccuracy)
+                && Same(Enum.GetValues<RipFolderLayout>(), v => Again(new AppSettings { RipFolderLayout = v }).RipFolderLayout)
+                && Again(new AppSettings()) is { RipFormat: null, RipAccuracy: null, RipFolderLayout: null });
+            store.Save(new AppSettings { RipFormat = RipCodec.Flac, RipAccuracy = RipAccuracy.FastChecked });
+            var text1 = File.ReadAllText(Path.Combine(dir, "settings.json"));
+            t.True("settings: … by name", text1.Contains("\"RipFormat\": \"Flac\"", StringComparison.Ordinal) && text1.Contains("\"RipAccuracy\": \"FastChecked\"", StringComparison.Ordinal));
+            store.Save(s);
             t.True("settings: an impossible offset isn't saved", back.DriveOffsets!.Count == 1);
             File.WriteAllText(Path.Combine(dir, "settings.json"), """{ "RipBitrate": 100, "DriveOffsets": { "FAKE|RIPPER|1.0": 5881, "||": 30 } }""");
             var odd = store.Load();

@@ -32,4 +32,5 @@ public sealed record RipRequest(
     bool EjectWhenDone = false,
     bool AddToIpod = false,
     int? KnownOffset = null,
-    Action<string, int>? OnOffsetFound = null);
+    Action<string, int>? OnOffsetFound = null,
+    RipFolderLayout Layout = RipFolderLayout.ArtistAlbum);

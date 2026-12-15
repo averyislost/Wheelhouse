@@ -481,6 +481,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 case LibraryChangeKind.Reloaded:
                     ScheduleRefresh(_isScanning ? TimeSpan.FromSeconds(1.5) : TimeSpan.FromMilliseconds(400));
                     break;
+                case LibraryChangeKind.WatchFoldersChanged:
+                    _currentCdPage?.RefreshSettings();   // CDs are imported into the first one unless another folder was chosen
+                    break;
             }
         });
     }

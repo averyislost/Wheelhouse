@@ -47,7 +47,7 @@ sent (no names, no account, no drive serial). None of these services' code is pa
 ## ffmpeg (shipped next to the app)
 
 Wheelhouse converts songs for the iPod (FLAC, Ogg, Opus, WMA, hi-res and so on → ALAC, AAC or MP3) and the songs it
-imports from CDs (→ ALAC, AAC or MP3) by running
+imports from CDs (→ ALAC, FLAC, AAC or MP3) by running
 **ffmpeg** (<https://ffmpeg.org>) as a separate program, `ffmpeg.exe`, placed next to `Wheelhouse.exe` by `build.cmd`.
 
 - Build: **ffmpeg version 9.1-essentials_build-www.gyan.dev**, a Windows build by gyan.dev

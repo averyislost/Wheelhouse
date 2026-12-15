@@ -221,7 +221,7 @@ public partial class App : Application
     {
         Log.Info("Practice CD for screenshots (no drive is opened, nothing goes online)");
         string Folder(string name) => Directory.CreateDirectory(Path.Combine(_debugFolder!, name)).FullName;
-        var cd = new PracticeCd(TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(600));
+        var cd = new PracticeCd(TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(600), cdText: true);
         var services = cd.Services(library, access, Practice.FakeIpod.RipEncoder(), settings, saveSettings, ui,
             Folder("cd-music"), Folder("cd-work"), (what, e) => Log.Error(what, e));
         _cdServices = services;

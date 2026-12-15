@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
@@ -5,7 +6,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Wheelhouse.Cd.Windows;
 
 /// <summary>
-/// A real CD drive, through Windows' own CD-ROM driver: the table of contents, raw audio sectors and eject. Opened for
+/// A real CD drive, through Windows' own CD-ROM driver: the table of contents, CD-Text, raw audio sectors and eject. Opened for
 /// reading only and shared with other programs; no administrator rights needed. One call at a time (a lock), so a page
 /// and an import can both hold it. The parsing and error rules are in <see cref="CdDriveData"/>, where they are checked.
 /// </summary>
@@ -49,6 +50,29 @@ public sealed unsafe class WindowsCdDrive : ICdDrive, IDisposable
                     throw Error(-1, "The CD's table of contents couldn't be read", Marshal.GetLastPInvokeError());
         try { return CdDriveData.ParseToc(buffer.AsSpan(0, Math.Clamp(returned, 0, buffer.Length))); }
         catch (FormatException e) { throw new CdReadException(-1, $"The CD's table of contents makes no sense ({e.Message})", inner: e); }
+    }
+
+    public CdText? ReadCdText()
+    {
+        // As the drives' standard has it: the header alone says how much there is, then all of it.
+        var header = new byte[CdText.HeaderBytes];
+        if (ReadCdText(header) < header.Length) return null;
+        var length = BinaryPrimitives.ReadUInt16BigEndian(header) + 2;
+        if (length < CdText.HeaderBytes + CdText.PackBytes) return null;
+        var answer = new byte[Math.Min(length, CdText.MaxBytes)];
+        return CdText.Parse(answer.AsSpan(0, ReadCdText(answer)));
+    }
+
+    /// <summary>How many bytes of CD-Text came; 0 when Windows or the drive refuses (a disc without any, mostly).</summary>
+    private int ReadCdText(byte[] into)
+    {
+        var request = new NativeCd.ReadTocEx { FormatAndMsf = NativeCd.TocFormatCdText };
+        int returned;
+        lock (_lock)
+            fixed (byte* to = into)
+                if (!NativeCd.DeviceIoControl(_handle, NativeCd.IoctlCdromReadTocEx, &request, sizeof(NativeCd.ReadTocEx), to, into.Length, out returned, 0))
+                    return 0;
+        return Math.Clamp(returned, 0, into.Length);
     }
 
     public void ReadSectors(int lba, int count, Span<byte> into)

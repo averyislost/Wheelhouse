@@ -15,7 +15,8 @@ namespace Wheelhouse.Presentation.Cd;
 /// </summary>
 /// <param name="blockDelay">How long one read takes (so that an import can be watched).</param>
 /// <param name="lookupDelay">How long each look-up takes.</param>
-public sealed class PracticeCd(TimeSpan blockDelay, TimeSpan lookupDelay)
+/// <param name="cdText">The CD carries its own names (CD-Text), as some do.</param>
+public sealed class PracticeCd(TimeSpan blockDelay, TimeSpan lookupDelay, bool cdText = false)
 {
     public const string Root = "X:\\";
     /// <summary>The practice drive's read offset: an import finds it from the first two songs.</summary>
@@ -43,7 +44,7 @@ public sealed class PracticeCd(TimeSpan blockDelay, TimeSpan lookupDelay)
         IUiServices ui, string folder, string temp, Action<string, Exception>? onError = null)
     {
         (settings.RipFolder, settings.RipFormat, settings.RipBitrate, settings.RipAccuracy) = (folder, null, null, null);
-        (settings.RipEjectWhenDone, settings.RipAddToIpod) = (null, null);
+        (settings.RipFolderLayout, settings.RipEjectWhenDone, settings.RipAddToIpod) = (null, null, null);
         return new CdImportServices
         {
             Releases = new Names(lookupDelay),
@@ -91,6 +92,10 @@ public sealed class PracticeCd(TimeSpan blockDelay, TimeSpan lookupDelay)
 
         public DriveIdentity Identity { get; } = new("PRACTICE", "CD DRIVE", "1.0");
         public CdToc ReadToc() => Toc;
+        /// <summary>The first release's names.</summary>
+        public CdText? ReadCdText() => cd._cdText
+            ? new CdText(Releases[0].Album, Releases[0].AlbumArtist, Releases[0].Tracks.ToDictionary(t => t.Number, t => new CdTextTrack(t.Title, "")))
+            : null;
         public void Eject() => cd._watcher.TakeOut();
 
         public void ReadSectors(int lba, int count, Span<byte> into)
@@ -110,6 +115,7 @@ public sealed class PracticeCd(TimeSpan blockDelay, TimeSpan lookupDelay)
     }
 
     private readonly TimeSpan _blockDelay = blockDelay;
+    private readonly bool _cdText = cdText;
 
     private sealed class PracticeWatcher : ICdWatcher
     {

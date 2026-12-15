@@ -13,11 +13,16 @@ public sealed record CdFormatOption(RipFormat Format, string Label);
 /// <summary>A row of the Accuracy drop-down.</summary>
 public sealed record CdAccuracyOption(RipAccuracy Accuracy, string Label, string Description);
 
+/// <summary>A row of the Folders drop-down.</summary>
+public sealed record CdFolderLayoutOption(RipFolderLayout Layout, string Label, string Description);
+
 /// <summary>
-/// The page of an audio CD: its names and cover (looked up online, editable), which songs to import, the import settings,
-/// and the import with its progress and each song's result. Everything public runs on the UI thread; the look-ups, the
-/// drive and the import run in the background and report back through <c>IUiServices.Post</c>.
-/// <para>The drive is only open while it is needed (an import, Eject) and closed right after. One import at a time: the
+/// The page of an audio CD: its names and cover (from the CD itself or looked up online, editable), which songs to import,
+/// the import settings, and the import with its progress and each song's result. Everything public runs on the UI thread;
+/// the look-ups, the drive and the import run in the background and report back through <c>IUiServices.Post</c>.
+/// <para>The names on the CD (CD-Text) come first. When they are complete MusicBrainz only adds what a CD doesn't have
+/// (cover, year, genre, ids); otherwise its names are used, and the CD's are what is left when it has none.</para>
+/// <para>The drive is only open while it is needed (CD-Text, an import, Eject) and closed right after. One import at a time: the
 /// page doesn't start another, and the sidebar never has two pages for one drive.</para>
 /// </summary>
 public sealed class CdPageViewModel : ObservableObject, IDisposable
@@ -27,7 +32,13 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
     public const string UnknownArtist = "Unknown Artist";
     public const string LookingUp = "Looking up the names…";
     public const string GettingCover = "Getting the cover…";
-    public const string OfflineNote = "The names couldn't be looked up (no answer from MusicBrainz). You can type them in, or try again.";
+    public const string OfflineNote = "No names could be read from the CD itself, and MusicBrainz didn't answer (it may be busy). Try again, or type them in.";
+    public const string CdNote = "The names come from the CD itself.";
+    public const string CdPartNote = "Some of the names come from the CD itself. You can type in the rest.";
+    public const string CdOfflineNote = " MusicBrainz, which has the cover and year, didn't answer (it may be busy).";
+    public const string CdOnlyNote = " MusicBrainz has no cover or year for this album.";
+    public const string CdOfferNote = "This CD has names on it. Choose them to use them instead of yours.";
+    public const string OtherNamesNote = "These names come from MusicBrainz, not from the CD.";
     public const string NotFoundNote = "MusicBrainz doesn't know this CD. You can type the names in.";
     public const string SeveralNote = "Several releases match this CD. Check that the right one is chosen.";
     public const string DiscOut = "The CD was taken out.";
@@ -35,7 +46,8 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
 
     public static IReadOnlyList<CdFormatOption> AllFormats { get; } =
     [
-        new(RipFormat.Default, "ALAC (lossless)"),
+        new(new RipFormat(RipCodec.Flac), "FLAC (lossless)"),
+        new(new RipFormat(RipCodec.Alac), "ALAC (lossless)"),
         .. RipFormat.Bitrates.Select(b => new CdFormatOption(new RipFormat(RipCodec.Aac, b), $"AAC {b} kbps")),
         .. RipFormat.Bitrates.Select(b => new CdFormatOption(new RipFormat(RipCodec.Mp3, b), $"MP3 {b} kbps")),
     ];
@@ -45,6 +57,14 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         new(RipAccuracy.CarefulChecked, "Careful + checked", "Reads everything twice and checks each song with AccurateRip"),
         new(RipAccuracy.FastChecked, "Fast + checked", "Reads once and checks each song with AccurateRip"),
         new(RipAccuracy.Fast, "Fast only", "Reads once, without checking"),
+    ];
+
+    public static IReadOnlyList<CdFolderLayoutOption> AllFolderLayouts { get; } =
+    [
+        new(RipFolderLayout.ArtistAlbum, @"Artist \ Album", "A folder for the artist, with a folder for each album in it"),
+        new(RipFolderLayout.ArtistDashAlbum, "Artist - Album", "One folder for each album, named after the artist and the album"),
+        new(RipFolderLayout.ArtistYearAlbum, @"Artist \ Year - Album", "A folder for the artist, with the year in front of each album's name (if the year is filled in)"),
+        new(RipFolderLayout.Album, "Album", "One folder for each album. Different albums with the same name share a folder; songs already there are never overwritten."),
     ];
 
     private readonly CdImportServices _services;
@@ -65,6 +85,10 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
     private bool _filling;
     /// <summary>The person typed something: a look-up that answers later doesn't write over it.</summary>
     private bool _edited;
+    /// <summary>The names on the CD, once they have been read (they aren't read again).</summary>
+    private ReleaseChoice? _cdNames;
+    /// <summary>The CD's own names are in use and MusicBrainz is still being asked for the cover and year.</summary>
+    private bool _askingForDetails;
 
     private string _albumArtist = "";
     private string _album = "";
@@ -79,6 +103,7 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
     private bool _isEjecting;
     private CancellationTokenSource? _importCts;
     private bool _isImporting;
+    private string? _importFolder;
     private bool _isStopping;
     private bool _isFinishing;
     private int _lastSong;
@@ -221,7 +246,9 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
     private bool Edit<T>(ref T field, T value, string name)
     {
         if (!Set(ref field, value, name)) return false;
-        if (!_filling) _edited = true;
+        if (_filling) return true;
+        _edited = true;
+        OnPropertyChanged(nameof(ExamplePath));
         return true;
     }
 
@@ -230,9 +257,14 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         if (e.PropertyName == nameof(CdSongRowViewModel.IsTicked))
         {
             OnPropertyChanged(nameof(AllTicked));
+            OnPropertyChanged(nameof(ExamplePath));
             ImportMayHaveChanged();
         }
-        else if (!_filling && e.PropertyName is nameof(CdSongRowViewModel.Title) or nameof(CdSongRowViewModel.Artist)) _edited = true;
+        else if (!_filling && e.PropertyName is nameof(CdSongRowViewModel.Title) or nameof(CdSongRowViewModel.Artist))
+        {
+            _edited = true;
+            OnPropertyChanged(nameof(ExamplePath));
+        }
     }
 
     /// <summary>The front cover (JPEG or PNG), or null.</summary>
@@ -258,24 +290,52 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
             _selectedRelease = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(ShowReleases));
-            if (!ShowReleases) LookupNote = null;   // "Choose it…" has been done
+            if (value.FromCd) LookupNote = NoteFor(value);
+            else if (Releases.Any(r => r.FromCd)) LookupNote = OtherNamesNote;
+            else if (!ShowReleases) LookupNote = null;   // "Choose it…" has been done
             Fill(value);
             _edited = false;
-            _ = GetCoverAsync(value);
+            GetCoverOf(value);
         }
     }
 
-    /// <summary>Looks up the names and the cover in the background. Called when the CD appears, and by "Try again".</summary>
+    /// <summary>What to say about the CD's own names.</summary>
+    private string NoteFor(ReleaseChoice names) => (CdNames.IsComplete(names) ? CdNote : CdPartNote)
+        + (_askingForDetails || names.ReleaseId.Length > 0 ? "" : CanLookUpAgain ? CdOfflineNote : CdOnlyNote);
+
+    private void GetCoverOf(ReleaseChoice release)
+    {
+        if (_askingForDetails) return;   // the answer brings it; asking now would cancel that
+        if (release.ReleaseId.Length > 0)
+        {
+            _ = GetCoverAsync(release);
+            return;
+        }
+        NewLookup(out _);   // gives up another release's
+        Cover = null;
+        IsGettingCover = false;
+    }
+
+    /// <summary>Gets the names (from the CD, else looked up) and the cover in the background. Called when the CD appears,
+    /// and by "Try again".</summary>
     public Task LoadAsync()
     {
         var ct = NewLookup(out var version);
-        IsLookingUp = true;
-        IsGettingCover = false;
+        var names = _cdNames;
+        // "Try again" with the CD's names in use is only about the cover and year; those names stay.
+        _askingForDetails = names is not null && CdNames.IsComplete(names);
+        IsGettingCover = _askingForDetails;
+        IsLookingUp = !_askingForDetails;
         (LookupNote, CanLookUpAgain) = (null, false);
         // Without names the boxes say so, and can be typed over while the look-up runs.
         if (!_edited && SelectedRelease is null) Fill(null);
         return Track(Task.Run(async () =>
         {
+            if (names is null && CdNames.From(ReadCdText(), Toc) is { } read)
+            {
+                names = read;
+                await PostAsync(() => { if (version == _lookupVersion) ApplyCdNames(read); }).ConfigureAwait(false);
+            }
             ReleaseLookupResult result;
             try { result = await _services.Releases.LookupAsync(Toc, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
@@ -284,8 +344,91 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
                 Report("Looking up a CD's names failed", e);
                 result = ReleaseLookupResult.Unavailable;
             }
-            await PostAsync(() => { if (version == _lookupVersion) ApplyLookup(result); }).ConfigureAwait(false);
+            await PostAsync(() =>
+            {
+                if (version != _lookupVersion) return;
+                if (names is not null && (CdNames.IsComplete(names) || result.Releases.Count == 0)) ApplyDetails(names, result);
+                else ApplyLookup(result);
+            }).ConfigureAwait(false);
         }));
+    }
+
+    /// <summary>The names on the CD, or null: none, or the drive can't read them (or anything else just now; an import says
+    /// what is wrong with a drive).</summary>
+    private CdText? ReadCdText()
+    {
+        ICdDrive? drive = null;
+        try
+        {
+            drive = _services.OpenDrive(Drive);
+            return drive.ReadToc().IsSameDisc(Toc) ? drive.ReadCdText() : null;
+        }
+        catch (Exception e) when (e is CdReadException or ArgumentException) { return null; }
+        catch (Exception e)
+        {
+            Report("Reading the names on a CD failed", e);
+            return null;
+        }
+        finally { Close(drive); }
+    }
+
+    /// <summary>The CD has names on it. Complete ones are used at once; others only when MusicBrainz has none.</summary>
+    private void ApplyCdNames(ReleaseChoice names)
+    {
+        _cdNames = names;
+        if (!CdNames.IsComplete(names)) return;
+        _askingForDetails = true;
+        IsGettingCover = true;   // before IsLookingUp: Import waits for both
+        Releases = [names];
+        if (_edited) LookupNote = CdOfferNote;
+        else SelectedRelease = names;
+        IsLookingUp = false;
+    }
+
+    /// <summary>MusicBrainz's answer when the CD's own names are used: the cover, year, genre and ids, if it has the album.</summary>
+    private void ApplyDetails(ReleaseChoice names, ReleaseLookupResult result)
+    {
+        _askingForDetails = false;
+        CanLookUpAgain = result.Releases.Count == 0 && result.Offline;
+        var choice = CdNames.Match(names, result.Releases) is { } match ? CdNames.WithDetails(names, match) : names;
+        if (SelectedRelease is { FromCd: true })
+        {
+            // Already in the boxes, and perhaps edited since: only what was missing is added.
+            // Nothing is chosen while the list changes: a WPF drop-down that had its choice before its list shows a blank.
+            _selectedRelease = null;
+            OnPropertyChanged(nameof(SelectedRelease));
+            Releases = [choice, .. result.Releases];
+            _selectedRelease = choice;
+            OnPropertyChanged(nameof(SelectedRelease));
+            OnPropertyChanged(nameof(ShowReleases));
+            FillDetails(choice);
+            LookupNote = NoteFor(choice);
+            GetCoverOf(choice);
+        }
+        else
+        {
+            Releases = [choice, .. result.Releases];
+            if (_edited)
+            {
+                LookupNote = CdOfferNote;
+                IsGettingCover = false;
+            }
+            else SelectedRelease = choice;
+        }
+        IsLookingUp = false;
+    }
+
+    private void FillDetails(ReleaseChoice release)
+    {
+        _filling = true;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(YearText) && release.Year > 0) YearText = release.Year.ToString(CultureInfo.InvariantCulture);
+            if (string.IsNullOrWhiteSpace(Genre)) Genre = release.Genre;
+            if (!_edited) Compilation = release.Compilation;
+        }
+        finally { _filling = false; }
+        OnPropertyChanged(nameof(ExamplePath));
     }
 
     private CancellationToken NewLookup(out int version)
@@ -315,8 +458,8 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         _filling = true;
         try
         {
-            Album = release?.Album ?? UnknownAlbum;
-            AlbumArtist = release?.AlbumArtist ?? UnknownArtist;
+            Album = release?.Album is { Length: > 0 } album ? album : UnknownAlbum;
+            AlbumArtist = release?.AlbumArtist is { Length: > 0 } albumArtist ? albumArtist : UnknownArtist;
             YearText = release is { Year: > 0 } ? release.Year.ToString(CultureInfo.InvariantCulture) : "";
             Genre = release?.Genre ?? "";
             Compilation = release?.Compilation ?? false;
@@ -328,6 +471,7 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
             }
         }
         finally { _filling = false; }
+        OnPropertyChanged(nameof(ExamplePath));
     }
 
     private Task GetCoverAsync(ReleaseChoice release)
@@ -409,9 +553,36 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Where the songs go, or null when no folder is known yet.</summary>
-    public string? Folder => RipSettings.Folder(_services.Settings, _services.WatchFolders());
+    /// <summary>Where the songs go, or null when no folder is known yet. During an import, the folder it uses, even if the
+    /// watched folders change meanwhile.</summary>
+    public string? Folder => IsImporting ? _importFolder : RipSettings.Folder(_services.Settings, _services.WatchFolders());
     public string FolderText => Folder ?? "no folder chosen yet";
+
+    public IReadOnlyList<CdFolderLayoutOption> FolderLayouts => AllFolderLayouts;
+    public CdFolderLayoutOption? SelectedFolderLayout
+    {
+        get => AllFolderLayouts.First(o => o.Layout == RipSettings.FolderLayout(_services.Settings));
+        set
+        {
+            if (value is null || value == SelectedFolderLayout) return;
+            _services.Settings.RipFolderLayout = value.Layout;
+            Saved(nameof(SelectedFolderLayout));
+        }
+    }
+
+    /// <summary>Where the first song that would be imported goes, inside <see cref="Folder"/>, for example
+    /// <c>Artist - Album\01 Title.flac</c>; named exactly as the import does it. Null when the folder is too deep for it
+    /// (the import says so). Never looks at the disk, so an existing file's " (2)" isn't in it.</summary>
+    public string? ExamplePath
+    {
+        get
+        {
+            if ((Songs.FirstOrDefault(s => s.IsTicked) ?? Songs.FirstOrDefault()) is not { } row) return null;
+            var info = CdRipper.FileInfoFor(new RipSong(row.Number, row.Title, row.Artist), AlbumArtist, Album, Year, Compilation,
+                SelectedRelease?.DiscNumber ?? 0, SelectedRelease?.DiscCount ?? 0);
+            return RipNaming.PathInside(Folder ?? "", info, RipSettings.Format(_services.Settings), RipSettings.FolderLayout(_services.Settings));
+        }
+    }
 
     private void ChangeFolder()
     {
@@ -425,13 +596,16 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         _services.SaveSettings();
         OnPropertyChanged(name);
         if (name == nameof(Folder)) OnPropertyChanged(nameof(FolderText));
+        if (name is nameof(Folder) or nameof(SelectedFolderLayout) or nameof(SelectedFormat)) OnPropertyChanged(nameof(ExamplePath));
         ImportMayHaveChanged();
     }
 
-    /// <summary>The page comes into view: another CD's page (or Music Folders) may have changed the settings.</summary>
+    /// <summary>Something else may have changed the settings: the page comes into view (another CD's page did), or the
+    /// watched folders changed while it is open.</summary>
     internal void RefreshSettings()
     {
-        foreach (var name in new[] { nameof(SelectedFormat), nameof(SelectedAccuracy), nameof(EjectWhenDone), nameof(AddToIpod), nameof(Folder), nameof(FolderText) })
+        foreach (var name in new[] { nameof(SelectedFormat), nameof(SelectedAccuracy), nameof(EjectWhenDone), nameof(AddToIpod), nameof(Folder), nameof(FolderText),
+            nameof(SelectedFolderLayout), nameof(ExamplePath) })
             OnPropertyChanged(name);
         ImportMayHaveChanged();
     }
@@ -517,7 +691,7 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         // Everything is taken now, as the page shows it.
         var (songs, albumArtist, album, year, genre, compilation, cover, release) =
             (ticked.Select(x => new RipSong(x.Number, x.Title, x.Artist)).ToList(), AlbumArtist, Album, Year, Genre, Compilation, Cover, SelectedRelease);
-        var (format, accuracy, folder, eject, addToIpod) = (RipSettings.Format(s), RipSettings.Accuracy(s), Folder!, EjectWhenDone, AddToIpod);
+        var (format, accuracy, folder, layout, eject, addToIpod) = (RipSettings.Format(s), RipSettings.Accuracy(s), Folder!, RipSettings.FolderLayout(s), EjectWhenDone, AddToIpod);
         RipRequest Request(ICdDrive drive) => new(drive, Toc, songs, albumArtist, album, year, genre, compilation, release?.DiscNumber ?? 0, release?.DiscCount ?? 0,
             cover, release, format, accuracy, folder, eject, addToIpod, RipSettings.OffsetFor(offsets, drive.Identity),
             // On a background thread; the settings belong to the UI thread. Also when the page is closing meanwhile.
@@ -525,7 +699,7 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
             {
                 RipSettings.OffsetFound(s, driveKey, offset, discId);
                 _services.SaveSettings();
-            }));
+            }), layout);
 
         foreach (var song in Songs) song.Reset();
         (ResultText, ResultIsProblem) = (null, false);
@@ -533,6 +707,7 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         (ProgressStep, ProgressSong, ProgressValue, ProgressIsIndeterminate) = ("Opening the CD…", null, 0, true);
         _importCts = new CancellationTokenSource();
         var ct = _importCts.Token;
+        _importFolder = folder;
         IsImporting = true;
         Track(Task.Run(() => RunImportAsync(Request, ct)));
     }
@@ -622,6 +797,7 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         _importCts?.Dispose();
         _importCts = null;
         IsImporting = false;
+        RefreshSettings();   // the watched folders may have changed during the import
         if (result is { Ejected: true }) Ejected?.Invoke(this, EventArgs.Empty);
     }
 

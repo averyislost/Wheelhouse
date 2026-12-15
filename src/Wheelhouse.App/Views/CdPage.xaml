@@ -278,7 +278,7 @@
                     <WrapPanel>
                         <StackPanel Margin="0,0,20,10">
                             <TextBlock Text="Format" Style="{StaticResource FieldLabel}" />
-                            <ComboBox ItemsSource="{Binding Formats}" SelectedItem="{Binding SelectedFormat}" DisplayMemberPath="Label" Width="170" AutomationProperties.Name="Format" />
+                            <ComboBox ItemsSource="{Binding Formats}" SelectedItem="{Binding SelectedFormat}" DisplayMemberPath="Label" Width="190" AutomationProperties.Name="Format" />
                         </StackPanel>
                         <StackPanel Margin="0,0,20,10">
                             <TextBlock Text="Accuracy" Style="{StaticResource FieldLabel}" />
@@ -291,11 +291,35 @@
                                       ToolTip="Ticks the album for every iPod that gets selected music. An iPod that gets your entire library gets it anyway." />
                         </StackPanel>
                     </WrapPanel>
-                    <DockPanel>
-                        <TextBlock Text="Import into:" VerticalAlignment="Center" Margin="1,0,6,0" />
-                        <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Change…" Command="{Binding ChangeFolderCommand}" Padding="8,3" AutomationProperties.Name="Change the import folder" />
-                        <TextBlock Text="{Binding FolderText}" ToolTip="{Binding FolderText}" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    </DockPanel>
+                    <!-- Folders lines up under Format; the folder and the example take the rest of the width. -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,20,0">
+                            <TextBlock Text="Folders" Style="{StaticResource FieldLabel}" />
+                            <ComboBox ItemsSource="{Binding FolderLayouts}" SelectedItem="{Binding SelectedFolderLayout}" DisplayMemberPath="Label" Width="190"
+                                      ToolTip="{Binding SelectedFolderLayout.Description}" AutomationProperties.Name="Folders">
+                                <ComboBox.ItemContainerStyle>
+                                    <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                                        <Setter Property="ToolTip" Value="{Binding Description}" />
+                                    </Style>
+                                </ComboBox.ItemContainerStyle>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Bottom">
+                            <DockPanel>
+                                <TextBlock Text="Import into:" VerticalAlignment="Center" Margin="1,0,6,0" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Change…" Command="{Binding ChangeFolderCommand}" Padding="8,3" AutomationProperties.Name="Change the import folder" />
+                                <TextBlock Text="{Binding FolderText}" ToolTip="{Binding FolderText}" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <DockPanel Margin="1,2,8,0" Visibility="{Binding ExamplePath, Converter={StaticResource NotEmptyToVis}}">
+                                <TextBlock Text="Example:" FontSize="12" Foreground="{DynamicResource TextMuted}" Margin="0,0,6,0" />
+                                <TextBlock Text="{Binding ExamplePath}" ToolTip="{Binding ExamplePath}" FontSize="12" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Grid>
                     <TextBlock Text="{Binding ImportProblem}" Foreground="{DynamicResource ErrorText}" TextWrapping="Wrap" Margin="1,8,0,0"
                                Visibility="{Binding ImportProblem, Converter={StaticResource NotEmptyToVis}}" />
                 </StackPanel>
