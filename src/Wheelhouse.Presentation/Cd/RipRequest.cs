@@ -11,7 +11,8 @@ public sealed record RipSong(int Number, string Title, string Artist);
 /// the cover and MusicBrainz release (for the ids in the tags; null when none was found), and the settings.
 /// <see cref="KnownOffset"/> is the drive's saved read offset, if any. When an import finds it, or finds that the saved
 /// one is wrong, <see cref="OnOffsetFound"/> gets the drive key (<see cref="DriveIdentity.Key"/>) and the offset to save,
-/// once, after the last song.
+/// once, after the last song. <see cref="Overwrite"/>: song number → the existing file that the person agreed to replace
+/// with it; any other existing file is left alone.
 /// </summary>
 public sealed record RipRequest(
     ICdDrive Drive,
@@ -33,4 +34,5 @@ public sealed record RipRequest(
     bool AddToIpod = false,
     int? KnownOffset = null,
     Action<string, int>? OnOffsetFound = null,
-    RipFolderLayout Layout = RipFolderLayout.ArtistAlbum);
+    RipFolderLayout Layout = RipFolderLayout.ArtistAlbum,
+    IReadOnlyDictionary<int, string>? Overwrite = null);

@@ -148,7 +148,8 @@ public partial class App : Application
             // Audio CDs: the same DEVICES list, and a page that imports them. The same IpodAccess as the iPod pages: it
             // holds the lock on the iPods' records. Nothing goes online until a CD is in a drive.
             var cds = CdImportServices.Online(library, access, FfmpegRipEncoder.TryCreate(), Cd.Windows.WindowsCdDrive.Open, settings,
-                () => settingsStore.Save(settings), ui, (what, e) => Log.Error(what, e));
+                () => settingsStore.Save(settings), ui, (what, e) => Log.Error(what, e),
+                fileReplaced: ArtworkCache.Forget);
             _cdServices = cds;
             var cdWatcher = new CdWatcher();
             _cdWatcher = cdWatcher;

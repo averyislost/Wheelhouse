@@ -106,6 +106,15 @@ public sealed class WpfUiServices : IUiServices
         return window.ShowDialog() == true;
     }
 
+    public Presentation.Cd.ExistingSongsAnswer AskAboutExistingSongs(Presentation.Cd.ExistingSongsQuestion question) =>
+        MessageWindow.Choose(Owner, question.Title, question.Message, question.Primary, question.Others,
+            listHeader: question.Files.Count == 1 ? "Show the file" : $"Show the files ({question.Files.Count})", items: question.Files) switch
+        {
+            1 => Presentation.Cd.ExistingSongsAnswer.Import,
+            2 => Presentation.Cd.ExistingSongsAnswer.OnlyTheOthers,
+            _ => Presentation.Cd.ExistingSongsAnswer.Cancel,
+        };
+
     public void RevealInExplorer(string path)
     {
         try

@@ -708,16 +708,15 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
     private void Import()
     {
         if (!CanImport) return;
-        var ticked = Songs.Where(s => s.IsTicked).ToList();
-        _lastSong = ticked[^1].Number;
         var s = _services.Settings;
         // A copy: the drive says what it is in the background, while this page or another may save a new offset.
         var offsets = new AppSettings { DriveOffsets = s.DriveOffsets is { } map ? new(map) : null };
         var discId = DiscIds.MusicBrainz(Toc);
         // Everything is taken now, as the page shows it.
         var (songs, albumArtist, album, year, genre, compilation, cover, release) =
-            (ticked.Select(x => new RipSong(x.Number, x.Title, x.Artist)).ToList(), AlbumArtist, Album, Year, Genre, Compilation, Cover, SelectedRelease);
+            (Songs.Where(x => x.IsTicked).Select(x => new RipSong(x.Number, x.Title, x.Artist)).ToList(), AlbumArtist, Album, Year, Genre, Compilation, Cover, SelectedRelease);
         var (format, accuracy, folder, layout, eject, addToIpod) = (RipSettings.Format(s), RipSettings.Accuracy(s), Folder!, RipSettings.FolderLayout(s), EjectWhenDone, AddToIpod);
+        IReadOnlyDictionary<int, string>? overwrite = null;
         RipRequest Request(ICdDrive drive) => new(drive, Toc, songs, albumArtist, album, year, genre, compilation, release?.DiscNumber ?? 0, release?.DiscCount ?? 0,
             cover, release, format, accuracy, folder, eject, addToIpod, RipSettings.OffsetFor(offsets, drive.Identity),
             // On a background thread; the settings belong to the UI thread. Also when the page is closing meanwhile.
@@ -725,17 +724,74 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
             {
                 RipSettings.OffsetFound(s, driveKey, offset, discId);
                 _services.SaveSettings();
-            }), layout);
+            }), layout, overwrite);
 
-        foreach (var song in Songs) song.Reset();
-        (ResultText, ResultIsProblem) = (null, false);
         (IsStopping, IsFinishing) = (false, false);
-        (ProgressStep, ProgressSong, ProgressValue, ProgressIsIndeterminate) = ("Opening the CD…", null, 0, true);
+        (ProgressStep, ProgressSong, ProgressValue, ProgressIsIndeterminate) = ("Looking in the folder…", null, 0, true);
         _importCts = new CancellationTokenSource();
         var ct = _importCts.Token;
         _importFolder = folder;
         IsImporting = true;
-        Track(Task.Run(() => RunImportAsync(Request, ct)));
+        var toFind = songs.Select(x => new SongToFind(x.Number,
+            CdRipper.FileInfoFor(x, albumArtist, album, year, compilation, release?.DiscNumber ?? 0, release?.DiscCount ?? 0),
+            Toc.LengthSectors(x.Number) * 1000L / 75)).ToList();
+        Track(Task.Run(async () =>
+        {
+            IReadOnlyList<ExistingSong> found = [];
+            try { found = ExistingSongs.Find(folder, toFind, format, layout, ct); }
+            catch (OperationCanceledException) { }
+            catch (Exception e) { Report("Looking for songs already in the folder failed", e); }   // nothing is overwritten without asking
+            var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Not through Post: the question may stay open for long, and nothing should wait for it.
+            _ui.Post(() =>
+            {
+                try { Start(found); }
+                finally { answered.TrySetResult(); }
+            });
+            await answered.Task.ConfigureAwait(false);
+        }));
+
+        void Start(IReadOnlyList<ExistingSong> found)
+        {
+            if (_disposed) return;
+            if (!ct.IsCancellationRequested && ExistingSongs.Ask(found, songs.Count, format) is { } question)
+            {
+                var answer = _ui.AskAboutExistingSongs(question);
+                if (_disposed) return;
+                if (answer == ExistingSongsAnswer.Cancel)
+                {
+                    NotStarted();
+                    return;
+                }
+                overwrite = ExistingSongs.ToOverwrite(found);
+                if (answer == ExistingSongsAnswer.OnlyTheOthers)
+                {
+                    songs.RemoveAll(x => overwrite.ContainsKey(x.Number));
+                    foreach (var song in Songs) if (overwrite.ContainsKey(song.Number)) song.IsTicked = false;
+                    overwrite = null;
+                }
+            }
+            if (ct.IsCancellationRequested)   // Stop, before anything was read
+            {
+                NotStarted();
+                return;
+            }
+            _lastSong = songs[^1].Number;
+            foreach (var song in Songs) song.Reset();
+            (ResultText, ResultIsProblem) = (null, false);
+            ProgressStep = "Opening the CD…";
+            Track(Task.Run(() => RunImportAsync(Request, ct)));
+        }
+    }
+
+    /// <summary>The import was called off before it began: the page is as it was.</summary>
+    private void NotStarted()
+    {
+        (IsStopping, IsFinishing, ProgressSong, ProgressIsIndeterminate) = (false, false, null, false);
+        _importCts?.Dispose();
+        _importCts = null;
+        IsImporting = false;
+        RefreshSettings();
     }
 
     private async Task RunImportAsync(Func<ICdDrive, RipRequest> request, CancellationToken ct)

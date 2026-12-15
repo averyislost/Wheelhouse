@@ -55,14 +55,20 @@ public partial class MessageWindow : Window
     /// <summary>
     /// A three-way question: 1 = <paramref name="primary"/> (the accent, default button), 2 = <paramref name="second"/>,
     /// 0 = Cancel (also Esc or closing the window). <paramref name="cancelIsDefault"/>: Enter means Cancel, and Cancel
-    /// has the focus.
+    /// has the focus. Without <paramref name="second"/> it is a two-way question. <paramref name="items"/>: a list one
+    /// click away, under <paramref name="listHeader"/>.
     /// </summary>
-    public static int Choose(Window? owner, string title, string message, string primary, string second, bool cancelIsDefault = false)
+    public static int Choose(Window? owner, string title, string message, string primary, string? second, bool cancelIsDefault = false,
+        string listHeader = "", IReadOnlyList<string>? items = null)
     {
         var w = Create(owner, title, message, primary, "Cancel");
         w.Width = 540;
-        w.SecondButton.Content = second;
-        w.SecondButton.Visibility = Visibility.Visible;
+        if (items is not null) w.AddList(listHeader, items);
+        if (second is not null)
+        {
+            w.SecondButton.Content = second;
+            w.SecondButton.Visibility = Visibility.Visible;
+        }
         if (cancelIsDefault)
         {
             w.OkButton.IsDefault = false;
@@ -94,6 +100,7 @@ public partial class MessageWindow : Window
         VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
         ScrollViewer.SetCanContentScroll(list, true);
         var expander = new Expander { Header = header, Content = list, Margin = new Thickness(0, 0, 0, 4), IsExpanded = expanded };
+        expander.SetResourceReference(Control.ForegroundProperty, "TextBrush");   // its own default is black in both themes
         Body.Children.Add(expander);
     }
 

@@ -241,6 +241,14 @@ internal sealed class FakeUi : IUiServices
     }
     public void ShowError(string title, string message) => Errors.Add(title + ": " + message);
     public void RevealInExplorer(string path) { }
+    /// <summary>Every "already in the folder" question, and its answer.</summary>
+    public List<Wheelhouse.Presentation.Cd.ExistingSongsQuestion> ExistingSongs { get; } = new();
+    public Func<Wheelhouse.Presentation.Cd.ExistingSongsAnswer> OnExistingSongs { get; set; } = () => Wheelhouse.Presentation.Cd.ExistingSongsAnswer.Import;
+    public Wheelhouse.Presentation.Cd.ExistingSongsAnswer AskAboutExistingSongs(Wheelhouse.Presentation.Cd.ExistingSongsQuestion question)
+    {
+        ExistingSongs.Add(question);
+        return OnExistingSongs();
+    }
     /// <summary>Runs when the Look Up Cover window would show; its answer is "Use This Cover" (true) or Cancel.</summary>
     public Func<CoverLookupViewModel, bool>? OnCoverLookup { get; set; }
     public bool ShowCoverLookup(CoverLookupViewModel viewModel) => OnCoverLookup?.Invoke(viewModel) ?? false;

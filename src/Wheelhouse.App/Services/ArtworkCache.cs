@@ -45,6 +45,18 @@ public static class ArtworkCache
         return false;
     }
 
+    /// <summary>The file was replaced by another one: its cover is read again when it is next shown. (On disk the covers
+    /// are kept by the file's time, so the old one isn't found there.)</summary>
+    public static void Forget(string trackPath)
+    {
+        lock (Lock)
+            foreach (var key in Memory.Keys.Where(k => k.EndsWith("|" + trackPath, StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                Recent.Remove(Memory[key]);
+                Memory.Remove(key);
+            }
+    }
+
     public static Task<ImageSource?> GetAsync(string trackPath, int size)
     {
         if (TryGetCached(trackPath, size, out var cached)) return Task.FromResult(cached);

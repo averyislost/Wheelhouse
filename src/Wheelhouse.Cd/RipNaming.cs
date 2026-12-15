@@ -17,7 +17,7 @@ public enum RipFolderLayout
     ArtistDashAlbum,
     /// <summary>Artist\Year - Album; just the album when the year isn't known.</summary>
     ArtistYearAlbum,
-    /// <summary>Only the album: albums with the same name share a folder (existing files are never overwritten).</summary>
+    /// <summary>Only the album: albums with the same name share a folder (existing files are never overwritten without asking).</summary>
     Album,
 }
 
@@ -101,7 +101,7 @@ public static class RipNaming
     }
 
     /// <summary>The path itself if nothing is there, else the first free "name (2).ext", "name (3).ext"… (the name is
-    /// shortened if needed to stay within <see cref="MaxPath"/>). An existing file is never overwritten.</summary>
+    /// shortened if needed to stay within <see cref="MaxPath"/>). Nothing is overwritten.</summary>
     /// <exception cref="PathTooLongException">There is no room for a free name within <see cref="MaxPath"/>.</exception>
     public static string MakeUnique(string path, Func<string, bool> exists)
     {

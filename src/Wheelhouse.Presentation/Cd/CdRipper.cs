@@ -48,6 +48,8 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
     /// <summary>False: ffmpeg isn't there, and every import is refused with <see cref="ConverterMissing"/>.</summary>
     public bool CanConvert => encoder is not null;
 
+    public const string KeptExisting = "it couldn't be read cleanly, so the existing file was kept";
+    public const string CouldNotReplace = "the existing file couldn't be replaced (it may be playing or open)";
     public const string NothingReadable = "nothing of it could be read from the CD";
 
     /// <summary>Songs being read, or read but not yet written to a temp file.</summary>
@@ -56,6 +58,10 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
     private const string WorkPrefix = "wheelhouse-rip-";
     /// <summary>A file in the work folder, held open while its import runs (<see cref="DeleteAbandoned"/>).</summary>
     private const string InUse = "in-use";
+
+    /// <summary>An existing file was replaced (its path; on a background thread, before the library hears of it): whatever
+    /// is remembered about the old one, such as its cover, is out of date.</summary>
+    public Action<string>? FileReplaced { get; init; }
 
     /// <summary>Whether a file or folder has this name (the tests change it to take a name at the last moment).</summary>
     internal Func<string, bool> FileExists { get; set; } = Path.Exists;
@@ -531,6 +537,9 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
             try
             {
                 if (ct.IsCancellationRequested) return;
+                var replaces = _request.Overwrite?.GetValueOrDefault(song.Number);
+                // The file that is there may well be a better copy.
+                if (replaces is not null && status.Kind == RipStatusKind.CouldNotReadCleanly) throw new RipEncodeException(KeptExisting);
                 _meter.Step(song.Number, RipSteps.Converting);
                 var names = Names.For(_request, song);
                 var ms = (new FileInfo(wav).Length - WavFile.HeaderBytes) / CdAudio.BytesPerSample * 1000 / 44100;
@@ -541,7 +550,9 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
                 if (Math.Abs(track.DurationMs - ms) > FfmpegConverter.LengthTolerance(ms)) throw new RipEncodeException("the converted file has the wrong length");
                 if (ct.IsCancellationRequested) return;
 
-                path = Place(made, RipNaming.PathFor(_request.Folder, names.FileInfo, _request.Format, _request.Layout));
+                path = replaces is not null ? Replace(made, replaces)
+                    : Place(made, RipNaming.PathFor(_request.Folder, names.FileInfo, _request.Format, _request.Layout));
+                if (replaces is not null) _ripper.FileReplaced?.Invoke(path);
                 // With the final file's size and time, the folder watcher finds nothing new when it notices the file.
                 var file = new FileInfo(path);
                 (track.Path, track.FileSize, track.FileModifiedUtc) = (path, file.Length, file.LastWriteTimeUtc);
@@ -587,6 +598,27 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
                     }
                     catch (IOException) when (attempt < 20 && Path.Exists(path)) { }   // taken in the meantime: another name
                 }
+            }
+            catch
+            {
+                TryDelete(part);
+                throw;
+            }
+        }
+
+        /// <summary>Puts a finished file in the place of <paramref name="existing"/>, which stays whole until the last step
+        /// (a rename on one disk), and altogether if that step isn't possible.</summary>
+        private static string Replace(string made, string existing)
+        {
+            var folder = Path.GetDirectoryName(existing)!;
+            Directory.CreateDirectory(folder);
+            var part = PartName(folder);
+            try
+            {
+                File.Move(made, part);
+                try { File.Move(part, existing, overwrite: true); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new RipEncodeException(CouldNotReplace); }
+                return existing;
             }
             catch
             {

@@ -36,8 +36,10 @@ public sealed class CdImportServices : IDisposable
     /// about added albums.</param>
     /// <param name="encoder">Null when ffmpeg isn't there.</param>
     /// <param name="handler">The tests pass a fake; disposed with the services.</param>
+    /// <param name="fileReplaced"><see cref="CdRipper.FileReplaced"/>.</param>
     public static CdImportServices Online(MusicLibrary library, IIpodAccess ipods, IRipEncoder? encoder, Func<string, ICdDrive> openDrive,
-        AppSettings settings, Action saveSettings, IUiServices ui, Action<string, Exception>? onError = null, HttpMessageHandler? handler = null)
+        AppSettings settings, Action saveSettings, IUiServices ui, Action<string, Exception>? onError = null, HttpMessageHandler? handler = null,
+        Action<string>? fileReplaced = null)
     {
         handler ??= NewHandler();
         var releases = new MusicBrainzClient(handler);
@@ -48,7 +50,7 @@ public sealed class CdImportServices : IDisposable
             Releases = releases,
             Covers = covers,
             CoverSearch = new CoverSearch(releases, covers),
-            Ripper = new CdRipper(library, accurateRip, encoder, ipods),
+            Ripper = new CdRipper(library, accurateRip, encoder, ipods) { FileReplaced = fileReplaced },
             OpenDrive = openDrive,
             Settings = settings,
             SaveSettings = saveSettings,

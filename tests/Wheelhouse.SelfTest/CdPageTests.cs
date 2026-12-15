@@ -176,6 +176,8 @@ internal static class CdPageTests
         await SettingsAreKept(t);
         await Example(t);
         await Importing(t);
+        await AlreadyInTheFolder(t);
+        ExistingSongsQuestions(t);
         await ImportOff(t);
         await DriveTrouble(t);
         await Crash(t);
@@ -668,6 +670,119 @@ internal static class CdPageTests
         }
     }
 
+    /// <summary>Importing songs again. (The fake converter always makes 128 kbps MP3s.)</summary>
+    private static async Task AlreadyInTheFolder(Check t)
+    {
+        using var r = new PageRig(setup: x => x.Settings.RipBitrate = 128);
+        r.Releases.Result = new ReleaseLookupResult([Release("a", "Album", 3)], false);
+        await r.LoadedAsync();
+        var (p, ui, lib) = (r.Page, r.Ui, r.Cd.Library);
+        p.Songs[2].IsTicked = false;
+        await r.ImportAsync();
+        t.True("again: nothing is asked when the songs aren't there yet", ui.ExistingSongs.Count == 0 && r.Cd.Files.Count == 2);
+        var files = r.Cd.Files;
+        string Full(int i) => Path.Combine(r.Cd.Music, files[i]);
+        var ids = files.Select((_, i) => lib.GetByPath(Full(i))!.Id).ToList();
+        lib.SetRating([ids[0]], 4);
+        var statuses = r.Statuses;
+
+        // Cancel.
+        ui.OnExistingSongs = () => ExistingSongsAnswer.Cancel;
+        p.AllTicked = true;
+        r.Opened = 0;
+        await r.ImportAsync();
+        t.True("again: the question says how many, in which format", ui.ExistingSongs.Count == 1 && ui.ExistingSongs[0].Message.StartsWith("2 of the 3 ticked songs are already in the folder as MP3 128.", StringComparison.Ordinal)
+            && ui.ExistingSongs[0] is { Primary: "Overwrite", Others: "Import Only the Others", Files.Count: 2 }, ui.ExistingSongs.LastOrDefault()?.Message);
+        t.True("again, Cancel: nothing happens, and the page is as it was", r.Opened == 0 && r.Cd.Files.SequenceEqual(files) && p is { IsImporting: false, IsEditable: true, CanImport: true } && p.Songs.All(s => s.IsTicked) && r.Statuses == statuses, r.Statuses);
+
+        // Only the others.
+        ui.OnExistingSongs = () => ExistingSongsAnswer.OnlyTheOthers;
+        var before = File.GetLastWriteTimeUtc(Full(0));
+        await r.ImportAsync();
+        t.True("again, only the others: the songs already there are left alone", r.Cd.Files.Count == 3 && File.GetLastWriteTimeUtc(Full(0)) == before && p.ResultText == "1 song imported." && lib.Count == 3, $"{string.Join(", ", r.Cd.Files)} {p.ResultText}");
+
+        // Overwrite, with a change in the tags.
+        ui.OnExistingSongs = () => ExistingSongsAnswer.Import;
+        files = r.Cd.Files;
+        p.AllTicked = true;
+        p.Genre = "Polka";
+        await r.ImportAsync();
+        t.True("again, overwrite: no copies, and the new songs are in their place", r.Cd.Files.SequenceEqual(files) && lib.Count == 3 && Core.Tags.TagReader.Read(Full(0)).Genre == "Polka" && p.ResultText == "3 songs imported.", $"{string.Join(", ", r.Cd.Files)} {p.ResultText}");
+        t.True("again, overwrite: the library keeps the song (its rating, its playlists)", lib.GetByPath(Full(0)) is { Rating: 80, Genre: "Polka" } kept && kept.Id == ids[0]);
+        t.True("again: all of them are there, so \"only the others\" isn't offered", ui.ExistingSongs[^1] is { Others: null } q && q.Message.StartsWith("All 3 ticked songs are", StringComparison.Ordinal), ui.ExistingSongs[^1].Message);
+
+        // A copy that can't be read cleanly doesn't replace a file; a file in use stays.
+        r.Cd.AccurateRip.Result = r.Cd.Dbar((i, crc) => i == 0 ? crc ^ 1 : crc);
+        p.Genre = "Worse";
+        p.AllTicked = true;
+        using (new FileStream(Full(1), FileMode.Open, FileAccess.Read, FileShare.Read)) await r.ImportAsync();
+        t.True("again, overwrite: a copy that couldn't be read cleanly doesn't replace the file", Core.Tags.TagReader.Read(Full(0)).Genre == "Polka" && p.Songs[0].StatusText.Contains(CdRipper.KeptExisting), r.Statuses);
+        t.True("again, overwrite: a file in use stays, and the song says why", Core.Tags.TagReader.Read(Full(1)).Genre == "Polka" && p.Songs[1].StatusText.Contains(CdRipper.CouldNotReplace), r.Statuses);
+        t.True("again, overwrite: … the rest is replaced and nothing is left lying about", Core.Tags.TagReader.Read(Full(2)).Genre == "Worse" && r.Cd.Files.SequenceEqual(files) && r.Cd.TempIsEmpty, string.Join(", ", r.Cd.Files));
+        r.Cd.AccurateRip.Result = r.Cd.Dbar();
+
+        // Another quality: added next to them.
+        r.Settings.RipBitrate = 320;
+        ui.OnExistingSongs = () => ExistingSongsAnswer.Cancel;
+        p.AllTicked = true;
+        await r.ImportAsync();
+        t.True("another format: it says which one they are in", ui.ExistingSongs[^1] is { Primary: "Import as MP3 320", Others: null } d && d.Message.StartsWith("All 3 ticked songs are already in the folder in a different format: MP3 128.", StringComparison.Ordinal), ui.ExistingSongs[^1].Message);
+        t.True("another format, Cancel: nothing is added", r.Cd.Files.SequenceEqual(files));
+        ui.OnExistingSongs = () => ExistingSongsAnswer.Import;
+        p.Genre = "Added";
+        await r.ImportAsync();
+        t.True("another format, go on: the new files are added and the old ones stay", r.Cd.Files.Count == 6 && files.All(f => r.Cd.Files.Contains(f)) && Core.Tags.TagReader.Read(Full(0)).Genre == "Polka", string.Join(", ", r.Cd.Files));
+
+        // Stop while it is asking or looking: nothing starts.
+        r.Opened = 0;
+        ui.OnExistingSongs = () => { p.StopCommand.Execute(null); return ExistingSongsAnswer.Import; };
+        p.AllTicked = true;
+        await r.ImportAsync();
+        t.True("again, Stop before it began: nothing is read", r.Opened == 0 && p is { IsImporting: false, IsStopping: false, IsFinishing: false });
+    }
+
+    /// <summary>Which files count as the same song, and the wording.</summary>
+    private static void ExistingSongsQuestions(Check t)
+    {
+        var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "wheelhouse-existing-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+        try
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root, "The Band", "Album")).FullName;
+            void Make(string name, int seconds) => IpodTestAlbumTests.WriteSilentMp3(Path.Combine(folder, name), (int)(seconds * 44100L / 1152), "", "", 0);
+            Make("01 One (2).mp3", 20);
+            Make("01 One.mp3", 20);
+            Make("01 One More.mp3", 20);
+            Make("02 Two.mp3", 60);
+            File.WriteAllText(Path.Combine(folder, "03 Three.mp3"), "not music");
+            File.WriteAllText(Path.Combine(folder, "01 One.jpg"), "a picture");
+            SongToFind Song(int n, string title, int seconds) => new(n, new RipTrackInfo("The Band", "Album", title, n), seconds * 1000);
+            IReadOnlyList<ExistingSong> Find(RipFormat f, string album = "Album") => ExistingSongs.Find(root,
+                new[] { Song(1, "One", 21), Song(2, "Two", 20), Song(3, "Three", 20) }.Select(s => s with { Info = s.Info with { Album = album } }).ToList(), f, RipFolderLayout.ArtistAlbum, CancellationToken.None);
+            var found = Find(new RipFormat(RipCodec.Mp3, 128));
+            t.Equal("existing: by name and length; \"(2)\" counts, another length, a damaged file and a picture don't", "01 One.mp3 True, 01 One (2).mp3 True",
+                string.Join(", ", found.Select(f => $"{Path.GetFileName(f.Path)} {f.IsSame}")));
+            t.Equal("existing: the one without a number is overwritten", "01 One.mp3", Path.GetFileName(ExistingSongs.ToOverwrite(found)[1]));
+            t.True("existing: the same songs in another format aren't \"the same\"", Find(new RipFormat(RipCodec.Flac)).All(f => !f.IsSame && f.Quality == "MP3 128"));
+            t.Equal("existing: no such folder", 0, Find(new RipFormat(RipCodec.Flac), "Elsewhere").Count);
+        }
+        finally { Directory.Delete(root, true); }
+
+        static string Of(Core.Models.AudioFormat f, int rate) => ExistingSongs.Quality(new Core.Models.Track { Format = f, Bitrate = rate });
+        t.Equal("existing: the bit rate a file states is its average, so a little off", "AAC 320, AAC 256, MP3 256, MP3 225, FLAC, ALAC",
+            string.Join(", ", Of(Core.Models.AudioFormat.Aac, 316), Of(Core.Models.AudioFormat.Aac, 253), Of(Core.Models.AudioFormat.Mp3, 245), Of(Core.Models.AudioFormat.Mp3, 225), Of(Core.Models.AudioFormat.Flac, 900), Of(Core.Models.AudioFormat.Alac, 900)));
+
+        var flac = new RipFormat(RipCodec.Flac);
+        static ExistingSong At(int n, string quality, bool same = false) => new(n, $"{n:00} Song", quality, same);
+        t.True("existing: nothing there, nothing to ask", ExistingSongs.Ask([], 3, flac) is null);
+        t.Equal("existing: a single song", "This song is already in the folder as FLAC.\n\nOverwrite the existing file? It is replaced for good.", ExistingSongs.Ask([At(1, "FLAC", true)], 1, flac)!.Message);
+        t.Equal("existing: some the same, some in other formats",
+            "1 of the 5 ticked songs is already in the folder as FLAC.\n\n3 more are there in a different format: 2 as MP3 320, 1 as AAC 256 and MP3 128. Those files stay, and new FLAC files are added to the folder."
+            + "\n\nOverwrite the existing file? It is replaced for good.",
+            ExistingSongs.Ask([At(1, "FLAC", true), At(1, "MP3 320"), At(2, "MP3 320"), At(3, "MP3 320"), At(4, "AAC 256"), At(4, "MP3 128")], 5, flac)!.Message);
+        t.Equal("existing: one song in another format", "This song is already in the folder in a different format: MP3 320.\n\nImport it as FLAC anyway? The existing files stay, and the new ones are added to the folder.",
+            ExistingSongs.Ask([At(1, "MP3 320")], 1, flac)!.Message);
+    }
+
     private static async Task ImportOff(Check t)
     {
         using var r = await new PageRig(converter: false).LoadedAsync();
@@ -755,7 +870,7 @@ internal static class CdPageTests
         // It is found on a background thread; the settings belong to the UI thread.
         using var queued = new PageRig(driveOffset: 30, setup: r => r.Settings.DriveOffsets = null);
         await queued.LoadedAsync();
-        queued.Ui.QueuePosts = true;
+        queued.Open = () => { queued.Ui.QueuePosts = true; return queued.Cd.Drive; };   // from when the import has begun
         queued.Page.ImportCommand.Execute(null);
         Until(() => queued.Closed == 1);
         t.True("offset: and progress wait for the UI thread", queued.Settings.DriveOffsets is null && queued.Page.Songs.All(s => s.StatusText == "Waiting…"), queued.Statuses);
