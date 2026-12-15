@@ -35,12 +35,13 @@ The iTunesDB test fixtures in `tests/Wheelhouse.SelfTest/Fixtures/iTunesDB` are 
 
 ## Online services used for CDs
 
-When an audio CD is put in, Wheelhouse looks it up with numbers worked out from its table of contents. Nothing else is
-sent (no names, no account, no drive serial). None of these services' code is part of Wheelhouse.
+When an audio CD is put in, Wheelhouse looks it up with numbers worked out from its table of contents, and asks
+for the cover with the ids MusicBrainz answered. Only if you use "Look Up Cover…" (right-click on the cover) are the artist
+and album in that window sent to MusicBrainz too. Nothing else is sent (no account, no drive serial). None of these services' code is part of Wheelhouse.
 
 | Service | Use | Terms |
 |---|---|---|
-| MusicBrainz (<https://musicbrainz.org>) | Album, artist and song names | The core data is CC0 (public domain); genres come from its users' tags, which MusicBrainz offers under CC BY-NC-SA 3.0 |
+| MusicBrainz (<https://musicbrainz.org>) | Album, artist and song names; finding an album by name for "Look Up Cover…" | The core data is CC0 (public domain); genres come from its users' tags, which MusicBrainz offers under CC BY-NC-SA 3.0 |
 | Cover Art Archive (<https://coverartarchive.org>) | The front cover | The covers belong to their copyright holders; used under the Cover Art Archive's terms |
 | AccurateRip (<http://www.accuraterip.com>) | Checksums that tell whether a song was read perfectly | Only the look-up service is used; the checksum code is Wheelhouse's own |
 

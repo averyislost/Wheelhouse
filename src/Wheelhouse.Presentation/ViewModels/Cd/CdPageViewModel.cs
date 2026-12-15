@@ -96,6 +96,8 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
     private string _genre = "";
     private bool _compilation;
     private byte[]? _cover;
+    /// <summary>The person chose the cover ("Look Up Cover…"): it stays, whichever release is chosen.</summary>
+    private bool _coverChosen;
     private IReadOnlyList<ReleaseChoice> _releases = [];
     private ReleaseChoice? _selectedRelease;
 
@@ -129,6 +131,7 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         EjectCommand = new RelayCommand(Eject, () => CanEject);
         ChangeFolderCommand = new RelayCommand(ChangeFolder, () => IsEditable);
         LookUpAgainCommand = new RelayCommand(() => _ = LoadAsync(), () => CanLookUpAgain && IsEditable);
+        LookUpCoverCommand = new RelayCommand(LookUpCover, () => CanLookUpCover);
     }
 
     /// <summary>The drive's root, "D:\".</summary>
@@ -143,6 +146,7 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
     public RelayCommand EjectCommand { get; }
     public RelayCommand ChangeFolderCommand { get; }
     public RelayCommand LookUpAgainCommand { get; }
+    public RelayCommand LookUpCoverCommand { get; }
 
     /// <summary>The person ejected the CD from the page, or the import did.</summary>
     public event EventHandler? Ejected;
@@ -303,9 +307,30 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
     private string NoteFor(ReleaseChoice names) => (CdNames.IsComplete(names) ? CdNote : CdPartNote)
         + (_askingForDetails || names.ReleaseId.Length > 0 ? "" : CanLookUpAgain ? CdOfflineNote : CdOnlyNote);
 
+    /// <summary>Right-click on the cover: look for covers by artist and album, and choose one.</summary>
+    public bool CanLookUpCover => IsEditable && !IsLookingUp && !IsGettingCover;
+
+    private void LookUpCover()
+    {
+        if (!CanLookUpCover) return;
+        var question = new CoverQuestion(AlbumArtist == UnknownArtist ? "" : AlbumArtist.Trim(), Album == UnknownAlbum ? "" : Album.Trim(),
+            // Only while the page still shows that album.
+            SelectedRelease is { } release && release.Album == Album ? release.ReleaseGroupId : null);
+        using var lookup = new CoverLookupViewModel(_services.CoverSearch, _ui, question, Report);
+        _ = lookup.SearchAsync();
+        if (!_ui.ShowCoverLookup(lookup) || lookup.Selected is not { } chosen || !IsEditable) return;
+        _coverChosen = true;
+        Cover = chosen.Picture;
+    }
+
     private void GetCoverOf(ReleaseChoice release)
     {
         if (_askingForDetails) return;   // the answer brings it; asking now would cancel that
+        if (_coverChosen)
+        {
+            IsGettingCover = false;
+            return;
+        }
         if (release.ReleaseId.Length > 0)
         {
             _ = GetCoverAsync(release);
@@ -482,7 +507,7 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         return Track(Task.Run(async () =>
         {
             byte[]? cover = null;
-            try { cover = await _services.Covers.FrontCoverAsync(release.ReleaseId, ct).ConfigureAwait(false); }
+            try { cover = await _services.Covers.FrontCoverAsync(release.ReleaseId, ct, release.ReleaseGroupId).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
             catch (Exception e) { Report("Getting a CD's cover failed", e); }
             await PostAsync(() =>
@@ -677,6 +702,7 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanEject));
         ImportCommand.RaiseCanExecuteChanged();
         EjectCommand.RaiseCanExecuteChanged();
+        LookUpCoverCommand.RaiseCanExecuteChanged();   // it waits for the same look-ups
     }
 
     private void Import()

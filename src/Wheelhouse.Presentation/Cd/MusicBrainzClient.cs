@@ -4,16 +4,20 @@ using Wheelhouse.Cd;
 
 namespace Wheelhouse.Presentation.Cd;
 
+/// <summary>An edition of an album that has a front cover.</summary>
+internal sealed record CoverEdition(string ReleaseId, string Label);
+
 /// <summary>
 /// Finds a CD's names on MusicBrainz from its TOC alone: first by disc id
 /// (<c>/ws/2/discid/{id}?inc=artist-credits+recordings+release-groups+genres&amp;fmt=json</c>), then, when MusicBrainz
 /// doesn't know that id, by the fuzzy TOC look-up (<c>/ws/2/discid/-?toc=…</c>). Only the disc id and the TOC are
-/// sent. Requests are at least a second apart (keep one client for the app), with a 15 s timeout; offline, a timeout
-/// or a server error give an empty result marked <see cref="ReleaseLookupResult.Offline"/>, never an exception.
+/// sent for that; the artist and album only for "Look Up Cover…" (<see cref="CoverSearch"/>). Requests are at least a
+/// second apart (keep one client for the app), with a 15 s timeout; offline, a timeout or a server error give an empty result marked <see cref="ReleaseLookupResult.Offline"/>, never an exception.
 /// </summary>
 public sealed class MusicBrainzClient(HttpMessageHandler handler, LookupOptions? options = null) : IReleaseLookup, IDisposable
 {
     public const string Root = "https://musicbrainz.org/ws/2/discid/";
+    private const string AlbumRoot = "https://musicbrainz.org/ws/2/release-group", ReleaseRoot = "https://musicbrainz.org/ws/2/release";
     private const string Inc = "inc=artist-credits+recordings+release-groups+genres&fmt=json";
     /// <summary>MusicBrainz's own id for "Various Artists".</summary>
     public const string VariousArtistsId = "89ad4ac3-39f7-470e-963a-56509c546377";
@@ -33,6 +37,53 @@ public sealed class MusicBrainzClient(HttpMessageHandler handler, LookupOptions?
         var fuzzy = await _http.GetAsync($"{Root}-?toc={tocText}&{Inc}", "application/json", ct).ConfigureAwait(false);
         if (fuzzy.Ok) return new ReleaseLookupResult(Parse(fuzzy.Body!, discId, audioCount), false);
         return fuzzy.NotFound ? ReleaseLookupResult.NotFound : ReleaseLookupResult.Unavailable;
+    }
+
+    // ---------- For "Look Up Cover…": by name, only when the person asks ----------
+
+    /// <summary>The albums (release groups) with this name, best match first; null = no answer. An empty
+    /// <paramref name="artist"/> is left out of the question.</summary>
+    internal async Task<IReadOnlyList<string>?> FindAlbumsAsync(string artist, string album, CancellationToken ct)
+    {
+        var query = $"releasegroup:{Phrase(album)}" + (string.IsNullOrWhiteSpace(artist) ? "" : $" AND artist:{Phrase(artist)}");
+        var answer = await _http.GetAsync($"{AlbumRoot}?query={Uri.EscapeDataString(query)}&fmt=json&limit=10", "application/json", ct).ConfigureAwait(false);
+        return answer.Ok ? Items(answer.Body!, "release-groups", g => NullIfEmpty(Text(g, "id"))) : null;
+    }
+
+    /// <summary>The editions of an album that have a front cover in the Cover Art Archive; null = no answer.</summary>
+    internal async Task<IReadOnlyList<CoverEdition>?> EditionsWithCoverAsync(string releaseGroupId, CancellationToken ct)
+    {
+        if (!Guid.TryParseExact(releaseGroupId, "D", out var id)) return [];
+        var answer = await _http.GetAsync($"{ReleaseRoot}?release-group={id:D}&fmt=json&limit=100", "application/json", ct).ConfigureAwait(false);
+        return answer.Ok ? Items(answer.Body!, "releases", Edition) : null;
+    }
+
+    private static CoverEdition? Edition(JsonElement release)
+    {
+        if (NullIfEmpty(Text(release, "id")) is not { } id
+            || !release.TryGetProperty("cover-art-archive", out var art) || art.ValueKind != JsonValueKind.Object
+            || !art.TryGetProperty("front", out var front) || front.ValueKind != JsonValueKind.True) return null;
+        return new CoverEdition(id, ReleaseChoice.Describe(Text(release, "title"), Year(Text(release, "date")), Text(release, "country"), Text(release, "disambiguation")));
+    }
+
+    /// <summary>A text as a quoted phrase of MusicBrainz's search language.</summary>
+    private static string Phrase(string text) => $"\"{text.Trim().Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
+
+    /// <summary>What <paramref name="read"/> makes of each object in a list of the answer; a damaged answer gives none.</summary>
+    private static IReadOnlyList<T> Items<T>(byte[] json, string list, Func<JsonElement, T?> read) where T : class
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty(list, out var items)
+                || items.ValueKind != JsonValueKind.Array)
+                return [];
+            return items.EnumerateArray().Where(i => i.ValueKind == JsonValueKind.Object).Select(read).OfType<T>().ToList();
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException)   // as in Parse
+        {
+            return [];
+        }
     }
 
     /// <summary>The releases in a discid answer (by id: <c>{ "releases": [...] }</c> inside the disc; by TOC: a release

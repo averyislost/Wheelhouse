@@ -25,6 +25,7 @@ internal static class CdLookupTests
         MusicBrainzChecks(t);
         PacingAndFailureChecks(t);
         CoverChecks(t);
+        CoverSearchChecks(t);
         AccurateRipChecks(t);
     }
 
@@ -311,6 +312,68 @@ internal static class CdLookupTests
             catch (OperationCanceledException) { stopped = true; }
         }
         t.True("musicbrainz: the caller's cancel still cancels", stopped);
+    }
+
+    /// <summary>The cover of another edition, and "Look Up Cover…" by name.</summary>
+    private static void CoverSearchChecks(Check t)
+    {
+        const string g1 = "aaaaaaaa-0000-4000-8000-000000000001", g2 = "aaaaaaaa-0000-4000-8000-000000000002";
+        const string e1 = "bbbbbbbb-0000-4000-8000-000000000001", e2 = "bbbbbbbb-0000-4000-8000-000000000002", e3 = "bbbbbbbb-0000-4000-8000-000000000003";
+        static byte[] Jpeg(byte n) => [0xFF, 0xD8, 0xFF, n];
+        static Task<HttpResponseMessage> Bytes(byte[] b) => Task.FromResult(FakeHttp.Bytes(b));
+        static Task<HttpResponseMessage> Json(string s) => Task.FromResult(FakeHttp.Json(s));
+        static Task<HttpResponseMessage> No(HttpStatusCode c = HttpStatusCode.NotFound) => Task.FromResult(new HttpResponseMessage(c));
+
+        var http = new FakeHttp { Respond = (url, _) => url.Contains("/release-group/") ? Bytes(Jpeg(5)) : No() };
+        using (var art = new CoverArtClient(http, Options(new FakeClock())))
+        {
+            var cover = art.FrontCoverAsync(e1, CancellationToken.None, g1).GetAwaiter().GetResult();
+            t.True("cover: an edition without one → the album's", cover is [_, _, _, 5] && http.Requests.Select(r => r.Url).SequenceEqual(
+                [$"https://coverartarchive.org/release/{e1}/front-500", $"https://coverartarchive.org/release-group/{g1}/front-500"]), string.Join(" ", http.Requests.Select(r => r.Url)));
+            http.Respond = (_, _) => Bytes(Jpeg(1));
+            t.True("cover: the edition's own comes first", art.FrontCoverAsync(e1, CancellationToken.None, g1).GetAwaiter().GetResult() is [_, _, _, 1] && http.Requests.Count == 3);
+            http.Respond = (_, _) => throw new HttpRequestException("offline");
+            t.True("cover: offline → the album isn't asked for", art.FrontCoverAsync(e1, CancellationToken.None, g1).GetAwaiter().GetResult() is null && http.Requests.Count == 4);
+        }
+
+        static string Edition(string id, string front, string about) =>
+            $$"""{ "id": "{{id}}", "title": "Awful", "date": "2026-05-01", "country": "XW", "disambiguation": "{{about}}", "cover-art-archive": { "artwork": {{front}}, "front": {{front}} } }""";
+        var editionsDown = false;
+        http = new FakeHttp();
+        http.Respond = (url, _) =>
+            url.Contains("/release-group?") ? Json($$"""{ "release-groups": [ { "id": "{{g1}}" }, { "id": "{{g2}}" }, { "title": "no id" } ] }""")
+            : url.Contains("/release?release-group=" + g1) ? Json($$"""{ "releases": [ {{Edition(e1, "false", "")}}, {{Edition(e2, "true", "clean")}}, {{Edition(e3, "true", "explicit")}} ] }""")
+            : url.Contains("/release?release-group=" + g2) ? editionsDown ? No(HttpStatusCode.InternalServerError) : Json("{ \"releases\": 5 }")
+            : url.Contains(e2) || url.Contains(e3) ? Bytes(Jpeg(url.Contains(e2) ? (byte)2 : (byte)3)) : No();
+        using (var mb = new MusicBrainzClient(http, Options(new FakeClock())))
+        using (var art = new CoverArtClient(http, Options(new FakeClock())))
+        {
+            var search = new CoverSearch(mb, art);
+            (bool Complete, string Found) Ask(CoverQuestion q)
+            {
+                http.Requests.Clear();
+                var found = new List<CoverFound>();
+                var complete = search.SearchAsync(q, found.Add, CancellationToken.None).GetAwaiter().GetResult();
+                return (complete, string.Join(" | ", found.Select(f => $"{f.Picture[3]} {f.Label}")));
+            }
+            const string both = "2 Awful (2026, XW, clean) | 3 Awful (2026, XW, explicit)";
+            t.Equal("look up cover: every edition that has a cover, named", (true, both), Ask(new("The \"Band\"", "It's \\ Awful")));
+            t.Equal("look up cover: the question is the artist and album, quoted", "https://musicbrainz.org/ws/2/release-group?query=releasegroup:\"It's \\\\ Awful\" AND artist:\"The \\\"Band\\\"\"&fmt=json&limit=10", Uri.UnescapeDataString(http.Requests[0].Url));
+            t.True("look up cover: an edition without a cover isn't asked for", !http.Requests.Any(r => r.Url.Contains(e1)));
+            t.True("look up cover: same user agent", http.Requests.All(r => r.UserAgent.EndsWith("(personal music player)", StringComparison.Ordinal)));
+            t.Equal("look up cover: an album known already comes first, and only once", (true, both), Ask(new("", "Awful", g1)));
+            t.True("look up cover: … without an artist only the album is asked for", http.Requests[0].Url.Contains("release-group=" + g1) && http.Requests.Count(r => r.Url.Contains("release-group=" + g1)) == 1 && !http.Requests.Any(r => r.Url.Contains("artist")));
+            t.Equal("look up cover: no album's name → the known one only", (true, both), Ask(new("The Band", "", g1)));
+            editionsDown = true;
+            t.Equal("look up cover: an album that can't be asked for → the rest, marked incomplete", (false, both), Ask(new("", "Awful")));
+            var usual = http.Respond;
+            http.Respond = (url, ct) => url.Contains("coverartarchive") ? Bytes(Jpeg(7)) : usual(url, ct);
+            t.Equal("look up cover: the same picture is shown once", "7 Awful (2026, XW, clean)", Ask(new("", "", g1)).Found);
+            http.Respond = (url, ct) => url.Contains("coverartarchive") ? No() : usual(url, ct);
+            t.Equal("look up cover: covers that can't be loaded → incomplete", (false, ""), Ask(new("", "", g1)));
+            http.Respond = (_, _) => throw new HttpRequestException("offline");
+            t.Equal("look up cover: offline → nothing, incomplete", (false, ""), Ask(new("The Band", "Awful")));
+        }
     }
 
     private static void CoverChecks(Check t)

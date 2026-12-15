@@ -14,6 +14,8 @@ public sealed class CdImportServices : IDisposable
 {
     public required IReleaseLookup Releases { get; init; }
     public required ICoverLookup Covers { get; init; }
+    /// <summary>"Look Up Cover…".</summary>
+    public required ICoverSearch CoverSearch { get; init; }
     public required CdRipper Ripper { get; init; }
     /// <summary>Opens the CD drive with this root; slow, so never on the UI thread. It is disposed after use if it can be.</summary>
     public required Func<string, ICdDrive> OpenDrive { get; init; }
@@ -45,6 +47,7 @@ public sealed class CdImportServices : IDisposable
         {
             Releases = releases,
             Covers = covers,
+            CoverSearch = new CoverSearch(releases, covers),
             Ripper = new CdRipper(library, accurateRip, encoder, ipods),
             OpenDrive = openDrive,
             Settings = settings,

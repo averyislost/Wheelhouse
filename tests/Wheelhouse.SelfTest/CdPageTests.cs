@@ -38,11 +38,33 @@ internal static class CdPageTests
         public readonly Dictionary<string, byte[]> Covers = new();
         public readonly Dictionary<string, TaskCompletionSource<byte[]?>> Pending = new();
         public readonly List<string> Asked = new();
-        public async Task<byte[]?> FrontCoverAsync(string releaseId, CancellationToken ct)
+        /// <summary>The album each was an edition of.</summary>
+        public readonly List<string?> Groups = new();
+        public async Task<byte[]?> FrontCoverAsync(string releaseId, CancellationToken ct, string? releaseGroupId = null)
         {
-            lock (Asked) Asked.Add(releaseId);
+            lock (Asked) { Asked.Add(releaseId); Groups.Add(releaseGroupId); }
             // A slow answer to a question that was given up anyway: the page must ignore it.
             return Pending.TryGetValue(releaseId, out var p) ? await p.Task : Covers.GetValueOrDefault(releaseId);
+        }
+    }
+
+    internal sealed class FakeCoverSearch : ICoverSearch
+    {
+        public readonly List<CoverQuestion> Asked = new();
+        public List<CoverFound> Found = [new([1], "One"), new([2], "Two")];
+        public bool Complete = true;
+        public Exception? Throw;
+        /// <summary>Held up after the covers until this is done (it ignores being given up).</summary>
+        public TaskCompletionSource? Pending;
+        public Action<CoverFound>? Late;
+        public async Task<bool> SearchAsync(CoverQuestion question, Action<CoverFound> found, CancellationToken ct)
+        {
+            lock (Asked) Asked.Add(question);
+            foreach (var cover in Found) found(cover);
+            Late = found;
+            if (Pending is { } p) await p.Task;
+            if (Throw is { } e) throw e;
+            return Complete;
         }
     }
 
@@ -75,6 +97,7 @@ internal static class CdPageTests
         public readonly CdRipperTests.Rig Cd;
         public readonly FakeReleases Releases = new();
         public readonly FakeCovers Covers = new();
+        public readonly FakeCoverSearch CoverSearch = new();
         public readonly FakeUi Ui = new();
         public readonly AppSettings Settings = new();
         public readonly CdImportServices Services;
@@ -94,6 +117,7 @@ internal static class CdPageTests
             {
                 Releases = Releases,
                 Covers = Covers,
+                CoverSearch = CoverSearch,
                 Ripper = new CdRipper(Cd.Library, Cd.AccurateRip, converter ? Cd.Encoder : null, Cd.Access, Cd.Temp),
                 OpenDrive = _ =>
                 {
@@ -145,6 +169,7 @@ internal static class CdPageTests
         Console.WriteLine("CD page (fake drive, look-ups and converter):");
         await Names(t);
         await NamesOnTheCd(t);
+        await LookUpCover(t);
         await SeveralReleases(t);
         await LookupTrouble(t);
         await TypingDuringTheLookup(t);
@@ -209,6 +234,80 @@ internal static class CdPageTests
     private static CdText OnCd => CdTextTests.Text("It's Been Awful", "The Band", ("Alpha", ""), ("Beta", "Guest"), ("Gamma", ""));
     private const string CdTitles = "Alpha/The Band, Beta/Guest, Gamma/The Band";
     private static string Titles(CdPageViewModel p) => string.Join(", ", p.Songs.Select(s => s.Title + "/" + s.Artist));
+
+    /// <summary>"Look Up Cover…" on the cover, and its window.</summary>
+    private static async Task LookUpCover(Check t)
+    {
+        var match = Release("b", "It's Been Awful", 3, 2026) with { ReleaseGroupId = "g" };
+        using var r = Named(OnCd, x => x.Releases.Result = new ReleaseLookupResult([match, Release("c", "Other", 3) with { ReleaseGroupId = "h" }], false));
+        var p = r.Page;
+        r.Covers.Pending["b"] = new();
+        _ = p.LoadAsync();
+        t.True("look up cover: not while the CD's own look-up runs", Until(() => r.Covers.Asked.Count == 1) && !p.LookUpCoverCommand.CanExecute(null));
+        r.Covers.Pending["b"].SetResult(null);
+        await r.IdleAsync();
+        t.True("cover: the album is asked for along with the edition", r.Covers.Groups.SequenceEqual(["g"]));
+        t.True("look up cover: possible once that has ended", p.Cover is null && p.LookUpCoverCommand.CanExecute(null));
+
+        r.Ui.OnCoverLookup = _ => false;
+        p.LookUpCoverCommand.Execute(null);
+        t.True("look up cover: Cancel changes nothing", p.Cover is null);
+        t.True("look up cover: asks for the page's artist and album, and the album already found", Until(() => r.CoverSearch.Asked.Count == 1) && r.CoverSearch.Asked[0] == new CoverQuestion("The Band", "It's Been Awful", "g"));
+
+        CoverLookupViewModel? window = null;
+        r.Ui.OnCoverLookup = w =>
+        {
+            window = w;
+            t.True("look up cover: the covers found are listed", Until(() => !w.IsSearching) && w.Covers.Select(c => c.Label).SequenceEqual(["One", "Two"]) && w.Status == "2 covers found." && !w.CanUse, w.Status);
+            w.Selected = w.Covers[1];
+            return w.CanUse;
+        };
+        p.LookUpCoverCommand.Execute(null);
+        t.True("look up cover: the chosen one is the page's", p.Cover is [2]);
+        p.SelectedRelease = p.Releases[2];
+        await r.IdleAsync();
+        t.True("look up cover: … and stays when another release is chosen", p is { Album: "Other", CanImport: true } && p.Cover is [2] && r.Covers.Asked.Count == 1);
+        r.CoverSearch.Late!(new CoverFound([3], "Late"));
+        t.Equal("look up cover: a closed window takes nothing more in", 2, window!.Covers.Count);
+        p.Album = "Typed";
+        p.AlbumArtist = CdPageViewModel.UnknownArtist;
+        r.Ui.OnCoverLookup = w => { Until(() => !w.IsSearching); return false; };
+        p.LookUpCoverCommand.Execute(null);
+        t.True("look up cover: a typed album is asked for by its name only, and \"Unknown Artist\" isn't a name", r.CoverSearch.Asked[^1] == new CoverQuestion("", "Typed"), r.CoverSearch.Asked[^1].ToString());
+        await r.ImportAsync();
+        t.True("look up cover: the songs get the chosen cover", r.Cd.Encoder.Tags.Count > 0 && r.Page.Cover is [2]);
+
+        // The window by itself.
+        var search = new FakeCoverSearch();
+        var ui = new FakeUi();
+        using (var w = new CoverLookupViewModel(search, ui, new CoverQuestion("", "")))
+        {
+            await w.SearchAsync();
+            t.True("look up cover window: without an album it asks for one", search.Asked.Count == 0 && w.Status == CoverLookupViewModel.AskForNames && !w.SearchCommand.CanExecute(null));
+            w.Album = " X ";
+            t.True("look up cover window: … then it can search", w.SearchCommand.CanExecute(null));
+            search.Pending = new();
+            var first = w.SearchAsync();
+            t.True("look up cover window: covers show while it still searches", Until(() => w.Covers.Count == 2) && w is { IsSearching: true, Status: CoverLookupViewModel.Searching } && search.Asked[0].Album == "X");
+            var (late, hold) = (search.Late!, search.Pending);
+            w.Selected = w.Covers[0];
+            (search.Pending, search.Found, search.Complete) = (null, [new([9], "Nine")], false);
+            await w.SearchAsync();
+            late(new CoverFound([3], "Late"));
+            hold.SetResult();
+            await first;
+            t.True("look up cover window: a new search replaces the old one's covers, even late ones", w is { IsSearching: false, CanUse: false } && w.Covers.Single().Label == "Nine" && w.Status == "1 cover found." + CoverLookupViewModel.SomeMissing, w.Status);
+            (search.Found, search.Complete) = ([], true);
+            await w.SearchAsync();
+            t.Equal("look up cover window: nothing found", CoverLookupViewModel.NoneFound, w.Status);
+            search.Complete = false;
+            await w.SearchAsync();
+            t.Equal("look up cover window: no answer", CoverLookupViewModel.NoAnswer, w.Status);
+            search.Throw = new InvalidOperationException("odd");
+            await w.SearchAsync();
+            t.True("look up cover window: something unforeseen ends the search", w is { IsSearching: false, Status: CoverLookupViewModel.NoAnswer });
+        }
+    }
 
     private static async Task NamesOnTheCd(Check t)
     {
@@ -780,7 +879,7 @@ internal static class CdPageTests
             Vm.Settings.DriveOffsets = new() { ["FAKE|RIPPER|1.0"] = 0 };
             var services = new CdImportServices
             {
-                Releases = Releases, Covers = new FakeCovers(), Ripper = Cd.Ripper(), OpenDrive = _ => Cd.Drive, Settings = Vm.Settings,
+                Releases = Releases, Covers = new FakeCovers(), CoverSearch = new FakeCoverSearch(), Ripper = Cd.Ripper(), OpenDrive = _ => Cd.Drive, Settings = Vm.Settings,
                 SaveSettings = () => { }, WatchFolders = () => Library.WatchFolders, Ui = Ui,
             };
             Vm.AttachCds(Watcher, disc =>

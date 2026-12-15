@@ -31,17 +31,15 @@ public sealed record ReleaseChoice(
     public ReleaseTrack? TrackFor(int number) => Tracks.FirstOrDefault(t => t.Number == number);
 
     /// <summary>A short line for the "Choose release…" list: album, year, country and what tells it apart.</summary>
-    public string Description
+    public string Description =>
+        FromCd ? Album.Length > 0 ? $"Names on the CD: {Album}" : "Names on the CD"
+        : Describe(Album, Year, Country, DiscCount > 1 ? $"disc {DiscNumber} of {DiscCount}" : null, Disambiguation);
+
+    /// <summary>"Album (1999, GB, remastered)": what isn't known is left out.</summary>
+    internal static string Describe(string album, int year, params string?[] extras)
     {
-        get
-        {
-            if (FromCd) return Album.Length > 0 ? $"Names on the CD: {Album}" : "Names on the CD";
-            var extras = new List<string>();
-            if (Year > 0) extras.Add(Year.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            if (!string.IsNullOrWhiteSpace(Country)) extras.Add(Country!);
-            if (DiscCount > 1) extras.Add($"disc {DiscNumber} of {DiscCount}");
-            if (!string.IsNullOrWhiteSpace(Disambiguation)) extras.Add(Disambiguation!);
-            return extras.Count == 0 ? Album : $"{Album} ({string.Join(", ", extras)})";
-        }
+        var known = extras.Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+        if (year > 0) known.Insert(0, year.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return known.Count == 0 ? album : $"{album} ({string.Join(", ", known)})";
     }
 }

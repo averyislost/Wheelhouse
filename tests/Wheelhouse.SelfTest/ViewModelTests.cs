@@ -241,6 +241,9 @@ internal sealed class FakeUi : IUiServices
     }
     public void ShowError(string title, string message) => Errors.Add(title + ": " + message);
     public void RevealInExplorer(string path) { }
+    /// <summary>Runs when the Look Up Cover window would show; its answer is "Use This Cover" (true) or Cancel.</summary>
+    public Func<CoverLookupViewModel, bool>? OnCoverLookup { get; set; }
+    public bool ShowCoverLookup(CoverLookupViewModel viewModel) => OnCoverLookup?.Invoke(viewModel) ?? false;
     /// <summary>What the three-way Remove from Library question answers.</summary>
     public RemoveChoice RemoveChoiceAnswer { get; set; } = RemoveChoice.Cancel;
     /// <summary>Every three-way question asked: title and message.</summary>

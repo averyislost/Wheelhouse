@@ -49,6 +49,7 @@ public sealed class PracticeCd(TimeSpan blockDelay, TimeSpan lookupDelay, bool c
         {
             Releases = new Names(lookupDelay),
             Covers = new CoverArt(lookupDelay),
+            CoverSearch = new CoverChoices(lookupDelay),
             Ripper = new CdRipper(library, new Checksums(_samples, lookupDelay), encoder, ipods, temp),
             OpenDrive = _ => new Drive(this),
             Settings = settings,
@@ -160,10 +161,24 @@ public sealed class PracticeCd(TimeSpan blockDelay, TimeSpan lookupDelay, bool c
 
     private sealed class CoverArt(TimeSpan delay) : ICoverLookup
     {
-        public async Task<byte[]?> FrontCoverAsync(string releaseId, CancellationToken ct)
+        public async Task<byte[]?> FrontCoverAsync(string releaseId, CancellationToken ct, string? releaseGroupId = null)
         {
             await Task.Delay(delay, ct).ConfigureAwait(false);
             return Cover(releaseId[^1] - '0');
+        }
+    }
+
+    /// <summary>Every made-up release's cover, whatever is asked for.</summary>
+    private sealed class CoverChoices(TimeSpan delay) : ICoverSearch
+    {
+        public async Task<bool> SearchAsync(CoverQuestion question, Action<CoverFound> found, CancellationToken ct)
+        {
+            for (var i = 0; i < Releases.Count; i++)
+            {
+                await Task.Delay(delay, ct).ConfigureAwait(false);
+                found(new CoverFound(Cover(i + 1), Releases[i].Description));
+            }
+            return true;
         }
     }
 

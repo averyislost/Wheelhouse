@@ -101,16 +101,21 @@ public partial class MainWindow : Window
             _vm.SelectedSource = _vm.MusicSource;
             return;
         }
-        var cd = mode is "cd" or "cd-import";
+        var cd = mode is "cd" or "cd-import" or "cd-cover";
         SourceItem? Wanted() => _vm.DeviceSources.FirstOrDefault(s => s.IsCd == cd);
         for (var i = 0; i < 100 && Wanted() is null; i++) await Task.Delay(100);
         if (Wanted() is not { } device) return;
         _vm.SelectedSource = device;
         if (cd)
         {
-            if (mode != "cd-import" || _vm.CurrentCdPage is not { } cdPage) return;
+            if (mode == "cd" || _vm.CurrentCdPage is not { } cdPage) return;
             // The names first, then (started by them) the cover.
             for (var i = 0; i < 100 && (cdPage.IsLookingUp || cdPage.IsGettingCover); i++) await Task.Delay(100);
+            if (mode == "cd-cover")
+            {
+                cdPage.LookUpCoverCommand.Execute(null);
+                return;
+            }
             if (cdPage.ImportCommand.CanExecute(null)) cdPage.ImportCommand.Execute(null);
             return;
         }

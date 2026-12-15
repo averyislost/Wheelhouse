@@ -100,6 +100,12 @@ public sealed class WpfUiServices : IUiServices
         window.ShowDialog();
     }
 
+    public bool ShowCoverLookup(CoverLookupViewModel viewModel)
+    {
+        var window = new CoverLookupWindow { DataContext = viewModel, Owner = Owner };
+        return window.ShowDialog() == true;
+    }
+
     public void RevealInExplorer(string path)
     {
         try

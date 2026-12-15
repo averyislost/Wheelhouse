@@ -50,5 +50,8 @@ public interface IUiServices
     /// <summary>Shows the iPod's "Formats for albums and playlists" window (modal; changes apply at once).</summary>
     void ShowIpodFormats(IpodFormatsListViewModel viewModel);
 
+    /// <summary>Shows the "Look Up Cover" window (modal). True if the person clicked "Use This Cover".</summary>
+    bool ShowCoverLookup(CoverLookupViewModel viewModel);
+
     void RevealInExplorer(string path);
 }

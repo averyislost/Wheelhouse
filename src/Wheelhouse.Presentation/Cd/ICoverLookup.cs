@@ -4,5 +4,7 @@ namespace Wheelhouse.Presentation.Cd;
 /// never throws for network trouble.</summary>
 public interface ICoverLookup
 {
-    Task<byte[]?> FrontCoverAsync(string releaseId, CancellationToken ct);
+    /// <param name="releaseGroupId">The album the release is an edition of: when the release has no cover itself, the cover
+    /// of another edition is used. Null = only the release's own.</param>
+    Task<byte[]?> FrontCoverAsync(string releaseId, CancellationToken ct, string? releaseGroupId = null);
 }

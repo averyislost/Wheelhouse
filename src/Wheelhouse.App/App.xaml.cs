@@ -65,7 +65,7 @@ public partial class App : Application
         // Debug builds only: WHEELHOUSE_DEBUG_OPEN=ipod|ipod-review|ipod-sync|ipod-selected|ipod-unsupported|music shows a
         // practice iPod instead of real ones (screenshots; "music" stays on the Music view; "ipod-unsupported" shows it as
         // an iPod nano (4th generation), so Sync is off with its reason), and WHEELHOUSE_DEBUG_THEME=Dark|Light picks the theme for this run.
-        // "cd" adds a practice CD and shows its page; "cd-import" also imports it, into the temp folder.
+        // "cd" adds a practice CD and shows its page; "cd-import" also imports it, into the temp folder; "cd-cover" opens Look Up Cover.
         // Either way the settings are read from the usual place but saved only to a temp folder (removed on exit), so
         // settings.json is never touched. WHEELHOUSE_DEBUG_IPOD_MODEL=<model number> (e.g. MA107) makes the practice iPod
         // that model, to see its picture.
@@ -185,7 +185,7 @@ public partial class App : Application
     }
 
     /// <summary>Debug builds: the WHEELHOUSE_DEBUG_OPEN practice mode ("ipod", "ipod-review", "ipod-sync",
-    /// "ipod-selected", "ipod-unsupported", "music", "cd", "cd-import"), else null. Always null in Release.</summary>
+    /// "ipod-selected", "ipod-unsupported", "music", "cd", "cd-import", "cd-cover"), else null. Always null in Release.</summary>
     public static string? PracticeOpen { get; private set; }
 
     /// <summary>Debug builds with WHEELHOUSE_DEBUG_OPEN=ipod…: the page shows a practice iPod made in %TEMP%.</summary>
@@ -209,7 +209,7 @@ public partial class App : Application
         var options = new IpodPageOptions { Trace = Log.Info };
         _viewModel!.AttachIpods(watcher, r => new IpodPageViewModel(r, library, access, ui, options));
         watcher.Start();
-        if (PracticeOpen is "cd" or "cd-import") AttachPracticeCd(library, access, ui, settings, saveSettings);
+        if (PracticeOpen is "cd" or "cd-import" or "cd-cover") AttachPracticeCd(library, access, ui, settings, saveSettings);
         Practice.UiStallWatch.Start(Dispatcher, TimeSpan.FromMinutes(2));
 #endif
     }

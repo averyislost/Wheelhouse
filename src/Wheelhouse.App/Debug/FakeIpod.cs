@@ -26,8 +26,8 @@ public static class FakeIpod
     /// watcher, the practice iPod under DEVICES) but stays on the Music view, for screenshots of the main window.
     /// "ipod-unsupported" shows the practice iPod as an iPod nano (4th generation), so Sync is off with its reason.
     /// "cd" and "cd-import" add a practice CD (<c>PracticeCd</c> in Presentation) and show its page; "cd-import" also
-    /// imports it, into the temp folder.</summary>
-    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-unsupported", "music", "cd", "cd-import"];
+    /// imports it, into the temp folder; "cd-cover" opens its Look Up Cover window (made-up covers).</summary>
+    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-unsupported", "music", "cd", "cd-import", "cd-cover"];
 
     /// <summary>The practice CD's converter: the usual one, else the copy in the project's tools\ffmpeg (build.cmd puts
     /// it beside the app, a Debug build doesn't). Null when neither is there: Import is then off with its reason.</summary>

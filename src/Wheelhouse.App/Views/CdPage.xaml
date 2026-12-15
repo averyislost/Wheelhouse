@@ -146,7 +146,13 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <Border Width="172" Height="172" CornerRadius="8" VerticalAlignment="Top" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                <Border Width="172" Height="172" CornerRadius="8" VerticalAlignment="Top" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                        Focusable="True" FocusVisualStyle="{StaticResource FocusVisualInset}" ToolTip="Right-click to look up a cover">
+                    <Border.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="_Look Up Cover…" Command="{Binding LookUpCoverCommand}" />
+                        </ContextMenu>
+                    </Border.ContextMenu>
                     <Grid>
                         <Path Data="{StaticResource IconDisc}" Stroke="{DynamicResource TextSubtle}" StrokeThickness="1.6" Width="72" Height="72" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         <Image Source="{Binding Cover, Converter={StaticResource CoverImage}}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Album cover" />
