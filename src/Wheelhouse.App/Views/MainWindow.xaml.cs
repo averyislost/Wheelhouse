@@ -54,7 +54,8 @@ public partial class MainWindow : Window
         // checks ("folders" only shows the Music Folders window; it never removes anything by itself);
         // ipod, ipod-review, ipod-sync, ipod-selected and ipod-unsupported open the practice iPod's page (see App.AttachPracticeIpod);
         // cd, cd-play, cd-import and cd-cover open the practice CD's pages (see App.AttachPracticeCd);
-        // music runs the same practice mode but stays on the Music view.
+        // music runs the same practice mode but stays on the Music view; about does too, and opens About Wheelhouse (the
+        // pictures are then of that window).
         if (App.PracticeOpen is { } mode)   // matched once, in App (Practice.FakeIpod.ModeFor)
         {
             ContentRendered += async (_, _) =>
@@ -63,7 +64,7 @@ public partial class MainWindow : Window
                 catch (Exception ex) { Services.Log.Error("Debug open " + mode, ex); }
             };
         }
-        if (App.PracticeOpen is not null) Practice.ShotHook.Start(this);   // WHEELHOUSE_DEBUG_SHOTS: pictures of this window
+        if (App.PracticeOpen is not (null or "about")) Practice.ShotHook.Start(this);   // WHEELHOUSE_DEBUG_SHOTS: pictures of this window
         switch (Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_OPEN"))
         {
             case "playback":
@@ -107,10 +108,11 @@ public partial class MainWindow : Window
     /// "cd-import" imports it.</summary>
     private async Task OpenPracticeIpodAsync(string mode)
     {
-        if (mode == "music")
+        if (mode is "music" or "about")
         {
             // Same safe practice run, but the main Music view stays in front (screenshots of the menu bar, dividers…).
             _vm.SelectedSource = _vm.MusicSource;
+            if (mode == "about") ShowAbout();
             return;
         }
         SourceKind? view = mode switch
@@ -942,11 +944,11 @@ public partial class MainWindow : Window
 
     private void ShowAbout()
     {
-        var version = typeof(App).Assembly.GetName().Version;
-        MessageWindow.Inform(this, "About Wheelhouse",
-            $"Wheelhouse {version?.ToString(3)}\n\nA music library and iPod manager for Windows.\n\n" +
-            "Your library and settings are stored in:\n" + App.DataFolder + "\n\n" +
-            "Built with TagLib# (tag reading) and NAudio (playback).");
+        var about = new AboutWindow { Owner = this };
+#if DEBUG
+        if (App.PracticeOpen == "about") Practice.ShotHook.Start(about);
+#endif
+        about.ShowDialog();
     }
 
     // ---------- Drag and drop music onto the window ----------

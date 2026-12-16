@@ -147,6 +147,15 @@
         <GradientStop Offset="0" Color="#F7F8FA" />
         <GradientStop Offset="1" Color="#ECEFF3" />
     </LinearGradientBrush>
+    <!-- About Wheelhouse -->
+    <LinearGradientBrush x:Key="AboutBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#FBFCFE" />
+        <GradientStop Offset="1" Color="#DFE6EF" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="AboutTitle" Color="#0B2A4A" />
+    <SolidColorBrush x:Key="AboutVersion" Color="#4A5668" />
+    <SolidColorBrush x:Key="AboutText" Color="#3D4A5C" />
+    <SolidColorBrush x:Key="AboutSmallPrint" Color="#5A6678" />
     <Color x:Key="ShadowColor">#101828</Color>
     <Color x:Key="InnerHighlightColor">#FFFFFF</Color>
     <Color x:Key="ButtonBorderColor">#B7C0CB</Color>

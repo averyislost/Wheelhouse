@@ -18,9 +18,6 @@
     <ProjectReference Include="../Wheelhouse.Playback/Wheelhouse.Playback.csproj" />
     <ProjectReference Include="../Wheelhouse.Presentation/Wheelhouse.Presentation.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <Resource Include="Assets\Wheelhouse.png" />
-  </ItemGroup>
   <!-- Debug builds only: the practice iPod (WHEELHOUSE_DEBUG_OPEN=ipod) is made from these synthetic test fixtures. -->
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <EmbeddedResource Include="..\..\tests\Wheelhouse.SelfTest\Fixtures\iTunesDB\mm-style.itdb" LogicalName="FakeIpod.iTunesDB" />
