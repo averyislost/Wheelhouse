@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:c="clr-namespace:Wheelhouse.App.Controls"
         xmlns:conv="clr-namespace:Wheelhouse.App.Converters"
-        Title="Get Info" Width="740" SizeToContent="Height" MinHeight="420"
-        ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Title="Get Info" Width="840" SizeToContent="Height" MinWidth="840" MinHeight="480"
+        ResizeMode="CanResizeWithGrip" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
         Background="{DynamicResource ContentBackground}"
         Foreground="{DynamicResource TextBrush}"
         FontFamily="{StaticResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
@@ -31,15 +31,23 @@
             </StackPanel>
         </DataTemplate>
 
-        <!-- Compact number box for "Track 3 of 12" -->
+        <!-- Compact number box for "Track 3 of 12"; its column sets the width. FieldBox's side padding counts twice (once in its
+             template, once in the text area), so the box must be 38 wider than the room its text needs. -->
         <DataTemplate x:Key="NumberTemplate">
-            <StackPanel Margin="0,0,8,14">
+            <StackPanel Margin="0,0,0,14">
                 <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" />
-                <TextBox Margin="0,5,0,0" Width="50" Style="{StaticResource FieldBox}"
+                <TextBox Margin="0,5,0,0" Style="{StaticResource FieldBox}"
                          Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
                          Tag="{Binding Placeholder}" IsEnabled="{Binding IsEnabled}" />
             </StackPanel>
         </DataTemplate>
+
+        <!-- Each tab scrolls when the window is made short -->
+        <Style x:Key="TabScroll" TargetType="ScrollViewer">
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="Focusable" Value="False" />
+        </Style>
 
         <Style x:Key="TabHeader" TargetType="TabItem">
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
@@ -66,7 +74,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -92,97 +100,115 @@
         <TabControl Grid.Row="1" Margin="22,0,22,0" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderBrush}" Background="Transparent" Padding="0,16,0,0"
                     SelectedIndex="{Binding SelectedTab}" ItemContainerStyle="{StaticResource TabHeader}">
             <TabItem Header="Details">
-                <StackPanel>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="18" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <ContentControl Content="{Binding Title}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
-                            <ContentControl Content="{Binding AlbumArtist}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
-                            <ContentControl Content="{Binding Genre}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
-                            <ContentControl Content="{Binding Composer}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2">
-                            <ContentControl Content="{Binding Artist}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
-                            <ContentControl Content="{Binding Album}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
-                            <StackPanel Orientation="Horizontal">
-                                <ContentControl Content="{Binding Year}" ContentTemplate="{StaticResource NumberTemplate}" Focusable="False" />
-                                <ContentControl Content="{Binding TrackNumber}" ContentTemplate="{StaticResource NumberTemplate}" Focusable="False" Margin="12,0,0,0" />
-                                <ContentControl Content="{Binding TrackCount}" ContentTemplate="{StaticResource NumberTemplate}" Focusable="False" />
-                                <ContentControl Content="{Binding DiscNumber}" ContentTemplate="{StaticResource NumberTemplate}" Focusable="False" Margin="12,0,0,0" />
-                                <ContentControl Content="{Binding DiscCount}" ContentTemplate="{StaticResource NumberTemplate}" Focusable="False" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Grid>
-
-                    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderBrush}" Padding="0,14,0,4">
+                <ScrollViewer Style="{StaticResource TabScroll}">
+                    <StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="32" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="18" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="Rating" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" />
-                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                    <StackPanel.Resources>
-                                        <Style TargetType="Button" BasedOn="{StaticResource LinkButton}">
-                                            <Setter Property="Padding" Value="2,0" />
-                                            <Setter Property="FontSize" Value="20" />
-                                            <Setter Property="Foreground" Value="{DynamicResource StarBrush}" />
-                                        </Style>
-                                    </StackPanel.Resources>
-                                    <Button Command="{Binding SetStarsCommand}" CommandParameter="1" Content="{Binding Stars, Converter={StaticResource StarGlyph}, ConverterParameter=1}" ToolTip="1 star" />
-                                    <Button Command="{Binding SetStarsCommand}" CommandParameter="2" Content="{Binding Stars, Converter={StaticResource StarGlyph}, ConverterParameter=2}" ToolTip="2 stars" />
-                                    <Button Command="{Binding SetStarsCommand}" CommandParameter="3" Content="{Binding Stars, Converter={StaticResource StarGlyph}, ConverterParameter=3}" ToolTip="3 stars" />
-                                    <Button Command="{Binding SetStarsCommand}" CommandParameter="4" Content="{Binding Stars, Converter={StaticResource StarGlyph}, ConverterParameter=4}" ToolTip="4 stars" />
-                                    <Button Command="{Binding SetStarsCommand}" CommandParameter="5" Content="{Binding Stars, Converter={StaticResource StarGlyph}, ConverterParameter=5}" ToolTip="5 stars" />
-                                    <TextBlock Text="Mixed" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSubtle}"
-                                               Visibility="{Binding RatingIsMixed, Converter={StaticResource BoolToVis}}" />
-                                </StackPanel>
+                            <StackPanel Grid.Column="0">
+                                <ContentControl Content="{Binding Title}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
+                                <ContentControl Content="{Binding AlbumArtist}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
+                                <ContentControl Content="{Binding Genre}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
+                                <ContentControl Content="{Binding Composer}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
                             </StackPanel>
-                            <CheckBox Grid.Column="2" IsThreeState="True" IsChecked="{Binding Compilation}" VerticalAlignment="Center" Cursor="Hand">
-                                <StackPanel Margin="4,0,0,0">
-                                    <TextBlock Text="Part of a compilation" FontWeight="SemiBold" />
-                                    <TextBlock Text="Groups various-artist albums under “Compilations” on the iPod instead of one entry per artist." FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSubtle}" />
-                                </StackPanel>
-                            </CheckBox>
+                            <StackPanel Grid.Column="2">
+                                <ContentControl Content="{Binding Artist}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
+                                <ContentControl Content="{Binding Album}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
+                                <!-- The boxes grow with the window; the least widths (364 in all) fit at the window's MinWidth, scroll bar included -->
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.2*" MinWidth="72" MaxWidth="96" />
+                                        <ColumnDefinition Width="14" />
+                                        <ColumnDefinition Width="*" MinWidth="62" MaxWidth="80" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" MinWidth="62" MaxWidth="80" />
+                                        <ColumnDefinition Width="14" />
+                                        <ColumnDefinition Width="*" MinWidth="62" MaxWidth="80" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" MinWidth="62" MaxWidth="80" />
+                                    </Grid.ColumnDefinitions>
+                                    <ContentControl Grid.Column="0" Content="{Binding Year}" ContentTemplate="{StaticResource NumberTemplate}" Focusable="False" />
+                                    <ContentControl Grid.Column="2" Content="{Binding TrackNumber}" ContentTemplate="{StaticResource NumberTemplate}" Focusable="False" />
+                                    <ContentControl Grid.Column="4" Content="{Binding TrackCount}" ContentTemplate="{StaticResource NumberTemplate}" Focusable="False" />
+                                    <ContentControl Grid.Column="6" Content="{Binding DiscNumber}" ContentTemplate="{StaticResource NumberTemplate}" Focusable="False" />
+                                    <ContentControl Grid.Column="8" Content="{Binding DiscCount}" ContentTemplate="{StaticResource NumberTemplate}" Focusable="False" />
+                                </Grid>
+                            </StackPanel>
                         </Grid>
-                    </Border>
-                </StackPanel>
+
+                        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderBrush}" Padding="0,14,0,4">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="32" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Rating" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                        <StackPanel.Resources>
+                                            <Style TargetType="Button" BasedOn="{StaticResource LinkButton}">
+                                                <Setter Property="Padding" Value="2,0" />
+                                                <Setter Property="FontSize" Value="20" />
+                                                <Setter Property="Foreground" Value="{DynamicResource StarBrush}" />
+                                            </Style>
+                                        </StackPanel.Resources>
+                                        <Button Command="{Binding SetStarsCommand}" CommandParameter="1" Content="{Binding Stars, Converter={StaticResource StarGlyph}, ConverterParameter=1}" ToolTip="1 star" />
+                                        <Button Command="{Binding SetStarsCommand}" CommandParameter="2" Content="{Binding Stars, Converter={StaticResource StarGlyph}, ConverterParameter=2}" ToolTip="2 stars" />
+                                        <Button Command="{Binding SetStarsCommand}" CommandParameter="3" Content="{Binding Stars, Converter={StaticResource StarGlyph}, ConverterParameter=3}" ToolTip="3 stars" />
+                                        <Button Command="{Binding SetStarsCommand}" CommandParameter="4" Content="{Binding Stars, Converter={StaticResource StarGlyph}, ConverterParameter=4}" ToolTip="4 stars" />
+                                        <Button Command="{Binding SetStarsCommand}" CommandParameter="5" Content="{Binding Stars, Converter={StaticResource StarGlyph}, ConverterParameter=5}" ToolTip="5 stars" />
+                                        <TextBlock Text="Mixed" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSubtle}"
+                                                   Visibility="{Binding RatingIsMixed, Converter={StaticResource BoolToVis}}" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <CheckBox Grid.Column="2" IsThreeState="True" IsChecked="{Binding Compilation}" VerticalAlignment="Center" Cursor="Hand">
+                                    <StackPanel Margin="4,0,0,0">
+                                        <TextBlock Text="Part of a compilation" FontWeight="SemiBold" />
+                                        <TextBlock Text="Groups various-artist albums under “Compilations” on the iPod instead of one entry per artist." FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSubtle}" />
+                                    </StackPanel>
+                                </CheckBox>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
             </TabItem>
 
             <TabItem Header="Sorting">
-                <StackPanel>
-                    <TextBlock Margin="0,0,0,14" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSubtle}"
-                               Text="Sort fields change where songs appear in lists and on the iPod without changing how their names are shown. Leave them empty to sort by the normal name (“The” is skipped automatically)." />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="18" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <ContentControl Content="{Binding SortTitle}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
-                            <ContentControl Content="{Binding SortAlbumArtist}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2">
-                            <ContentControl Content="{Binding SortArtist}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
-                            <ContentControl Content="{Binding SortAlbum}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
-                        </StackPanel>
-                    </Grid>
-                </StackPanel>
+                <ScrollViewer Style="{StaticResource TabScroll}">
+                    <StackPanel>
+                        <TextBlock Margin="0,0,0,14" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSubtle}"
+                                   Text="Sort fields change where songs appear in lists and on the iPod without changing how their names are shown. Leave them empty to sort by the normal name (“The” is skipped automatically)." />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="18" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <ContentControl Content="{Binding SortTitle}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
+                                <ContentControl Content="{Binding SortAlbumArtist}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <ContentControl Content="{Binding SortArtist}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
+                                <ContentControl Content="{Binding SortAlbum}" ContentTemplate="{StaticResource FieldTemplate}" Focusable="False" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
             </TabItem>
 
             <TabItem Header="File">
-                <StackPanel Margin="0,0,0,10">
-                    <TextBlock Text="{Binding FileDetails}" TextWrapping="Wrap" />
-                    <TextBox Margin="0,12,0,0" Style="{StaticResource FieldBox}" IsReadOnly="True" Text="{Binding FilePath, Mode=OneWay}"
-                             Visibility="{Binding FilePath, Converter={StaticResource NotEmptyToVis}}" />
-                </StackPanel>
+                <ScrollViewer Style="{StaticResource TabScroll}">
+                    <StackPanel Margin="0,0,0,10">
+                        <TextBlock Text="{Binding FileDetails}" TextWrapping="Wrap" />
+                        <TextBox Margin="0,12,0,0" Style="{StaticResource FieldBox}" IsReadOnly="True" Text="{Binding FilePath, Mode=OneWay}"
+                                 Visibility="{Binding FilePath, Converter={StaticResource NotEmptyToVis}}" />
+                    </StackPanel>
+                </ScrollViewer>
             </TabItem>
         </TabControl>
 
