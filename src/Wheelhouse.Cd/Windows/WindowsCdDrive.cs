@@ -6,7 +6,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Wheelhouse.Cd.Windows;
 
 /// <summary>
-/// A real CD drive, through Windows' own CD-ROM driver: the table of contents, CD-Text, raw audio sectors and eject. Opened for
+/// A real CD drive, through Windows' own CD-ROM driver: the table of contents, CD-Text, raw audio sectors, the reading speed and eject. Opened for
 /// reading only and shared with other programs; no administrator rights needed. One call at a time (a lock), so a page
 /// and an import can both hold it. The parsing and error rules are in <see cref="CdDriveData"/>, where they are checked.
 /// </summary>
@@ -93,6 +93,13 @@ public sealed unsafe class WindowsCdDrive : ICdDrive, IDisposable
         lock (_lock)
             if (!NativeCd.DeviceIoControl(_handle, NativeCd.IoctlStorageEjectMedia, null, 0, null, 0, out _, 0))
                 throw Error(-1, "The CD couldn't be ejected", Marshal.GetLastPInvokeError());
+    }
+
+    public bool TrySetSpeed(int? times)
+    {
+        var request = new NativeCd.SetSpeed { ReadSpeed = CdDriveData.SpeedKBps(times), WriteSpeed = CdDriveData.FullSpeed };
+        lock (_lock)
+            return !_handle.IsClosed && NativeCd.DeviceIoControl(_handle, NativeCd.IoctlCdromSetSpeed, &request, sizeof(NativeCd.SetSpeed), null, 0, out _, 0);
     }
 
     public void Dispose() { lock (_lock) _handle.Dispose(); }

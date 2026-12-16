@@ -65,7 +65,8 @@ public partial class App : Application
         // Debug builds only: WHEELHOUSE_DEBUG_OPEN=ipod|ipod-review|ipod-sync|ipod-selected|ipod-unsupported|music shows a
         // practice iPod instead of real ones (screenshots; "music" stays on the Music view; "ipod-unsupported" shows it as
         // an iPod nano (4th generation), so Sync is off with its reason), and WHEELHOUSE_DEBUG_THEME=Dark|Light picks the theme for this run.
-        // "cd" adds a practice CD and shows its page; "cd-import" also imports it, into the temp folder; "cd-cover" opens Look Up Cover.
+        // "cd" adds a practice CD and shows its page; "cd-play" plays it (muted); "cd-import" imports it, into the temp folder;
+        // "cd-cover" opens Look Up Cover.
         // Either way the settings are read from the usual place but saved only to a temp folder (removed on exit), so
         // settings.json is never touched. WHEELHOUSE_DEBUG_IPOD_MODEL=<model number> (e.g. MA107) makes the practice iPod
         // that model, to see its picture.
@@ -113,7 +114,9 @@ public partial class App : Application
         // The practice modes edit only their temp copy of the library: ratings, Get Info and Undo never write to the
         // real music files there. (Remove from Library's Recycle Bin is off there too: Recycler stays null below.)
         var editor = IsPracticeMode ? TagEditor.LibraryOnly(_library) : new TagEditor(_library);
-        _player = new NAudioPlayer();
+        // CD songs come straight from the drive; every other path is a file.
+        var cdPlayback = new CdPlaybackDrives();
+        _player = new NAudioPlayer(openStream: cdPlayback.Open);
         var ui = new WpfUiServices(Dispatcher);
         _viewModel = new MainViewModel(_library, scanner, editor, _player, ui, settings, settingsStore);
         _viewModel.ThemeChanged += (_, theme) => ApplyTheme(theme);
@@ -122,7 +125,7 @@ public partial class App : Application
         // iPods: the sidebar's DEVICES list and the sync page. Nothing here touches an iPod until one is plugged in,
         // and the app starts the same without one.
         var library = _library;
-        if (IsPracticeMode) AttachPracticeIpod(library, ui, settings, () => settingsStore.Save(settings));
+        if (IsPracticeMode) AttachPracticeIpod(library, ui, settings, () => settingsStore.Save(settings), cdPlayback);
         else
         {
             var records = new IpodDeviceRecordStore(IpodDeviceRecordStore.DefaultFolder);   // %LOCALAPPDATA%\Wheelhouse\Devices
@@ -145,11 +148,11 @@ public partial class App : Application
             _viewModel.AttachIpods(watcher, root => new IpodPageViewModel(root, library, access, ui, pageOptions));
             watcher.Start();
 
-            // Audio CDs: the same DEVICES list, and a page that imports them. The same IpodAccess as the iPod pages: it
+            // Audio CDs: the same DEVICES list, a page that plays them and one that imports them. The same IpodAccess as the iPod pages: it
             // holds the lock on the iPods' records. Nothing goes online until a CD is in a drive.
             var cds = CdImportServices.Online(library, access, FfmpegRipEncoder.TryCreate(), Cd.Windows.WindowsCdDrive.Open, settings,
                 () => settingsStore.Save(settings), ui, (what, e) => Log.Error(what, e),
-                fileReplaced: ArtworkCache.Forget);
+                fileReplaced: ArtworkCache.Forget, playback: cdPlayback);
             _cdServices = cds;
             var cdWatcher = new CdWatcher();
             _cdWatcher = cdWatcher;
@@ -186,7 +189,7 @@ public partial class App : Application
     }
 
     /// <summary>Debug builds: the WHEELHOUSE_DEBUG_OPEN practice mode ("ipod", "ipod-review", "ipod-sync",
-    /// "ipod-selected", "ipod-unsupported", "music", "cd", "cd-import", "cd-cover"), else null. Always null in Release.</summary>
+    /// "ipod-selected", "ipod-unsupported", "music", "cd", "cd-play", "cd-import", "cd-cover"), else null. Always null in Release.</summary>
     public static string? PracticeOpen { get; private set; }
 
     /// <summary>Debug builds with WHEELHOUSE_DEBUG_OPEN=ipod…: the page shows a practice iPod made in %TEMP%.</summary>
@@ -199,7 +202,7 @@ public partial class App : Application
 
     /// <summary>Debug builds only: hooks the DEVICES list to the practice iPod. No real drive, record store or runner
     /// is made, so %LOCALAPPDATA%\Wheelhouse\Devices is never created or used. Does nothing in Release.</summary>
-    private void AttachPracticeIpod(MusicLibrary library, IUiServices ui, AppSettings settings, Action saveSettings)
+    private void AttachPracticeIpod(MusicLibrary library, IUiServices ui, AppSettings settings, Action saveSettings, CdPlaybackDrives cdPlayback)
     {
 #if DEBUG
         var root = Practice.FakeIpod.Create(_debugFolder!);
@@ -210,7 +213,7 @@ public partial class App : Application
         var options = new IpodPageOptions { Trace = Log.Info };
         _viewModel!.AttachIpods(watcher, r => new IpodPageViewModel(r, library, access, ui, options));
         watcher.Start();
-        if (PracticeOpen is "cd" or "cd-import" or "cd-cover") AttachPracticeCd(library, access, ui, settings, saveSettings);
+        if (PracticeOpen is "cd" or "cd-play" or "cd-import" or "cd-cover") AttachPracticeCd(library, access, ui, settings, saveSettings, cdPlayback);
         Practice.UiStallWatch.Start(Dispatcher, TimeSpan.FromMinutes(2));
 #endif
     }
@@ -218,13 +221,13 @@ public partial class App : Application
 #if DEBUG
     /// <summary>Debug builds only: the practice CD beside the practice iPod. Its names, cover and AccurateRip answer are
     /// made up and no real drive is opened; the songs go to this run's temp folder (and the library's temp copy).</summary>
-    private void AttachPracticeCd(MusicLibrary library, IIpodAccess access, IUiServices ui, AppSettings settings, Action saveSettings)
+    private void AttachPracticeCd(MusicLibrary library, IIpodAccess access, IUiServices ui, AppSettings settings, Action saveSettings, CdPlaybackDrives cdPlayback)
     {
         Log.Info("Practice CD for screenshots (no drive is opened, nothing goes online)");
         string Folder(string name) => Directory.CreateDirectory(Path.Combine(_debugFolder!, name)).FullName;
         var cd = new PracticeCd(TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(600), cdText: true);
         var services = cd.Services(library, access, Practice.FakeIpod.RipEncoder(), settings, saveSettings, ui,
-            Folder("cd-music"), Folder("cd-work"), (what, e) => Log.Error(what, e));
+            Folder("cd-music"), Folder("cd-work"), (what, e) => Log.Error(what, e), cdPlayback);
         _cdServices = services;
         _viewModel!.AttachCds(cd.Watcher, disc => new CdPageViewModel(disc, services));
     }
@@ -240,9 +243,9 @@ public partial class App : Application
             // The queue and position, while the player still knows where it is.
             if (_viewModel is not null) _playbackStore?.Save(_viewModel.CapturePlaybackState());
             _viewModel?.Dispose();
-            _cdServices?.Dispose();    // after the pages that use it
             _watcher?.Dispose();
             _player?.Dispose();
+            _cdServices?.Dispose();    // after the pages and the player that use it; lets go of the CD drives
             _library?.Dispose(); // saves any pending changes
         }
         catch (Exception ex)

@@ -346,14 +346,24 @@ public sealed class PlaybackQueue
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>One of these songs is anywhere in the queue, its starting list or what Previous goes back to.</summary>
+    public bool Contains(IReadOnlySet<long> ids) =>
+        ids.Contains(Current) || _userQueue.Any(ids.Contains) || _order.Any(ids.Contains) || _context.Any(ids.Contains) || _history.Any(ids.Contains);
+
     public void RemoveTracks(IReadOnlySet<long> ids)
     {
         _nextRound = null;
         _userQueue.RemoveAll(ids.Contains);
         _context.RemoveAll(ids.Contains);
-        var currentPos = _pos >= 0 && _pos < _order.Count ? _order[_pos] : 0;
+        // The place in the list stays the same: what is left up to and including it has been played, the rest hasn't.
+        var keptUpToHere = 0;
+        for (var i = 0; i <= _pos && i < _order.Count; i++) if (!ids.Contains(_order[i])) keptUpToHere++;
         _order.RemoveAll(ids.Contains);
-        _pos = currentPos != 0 ? _order.IndexOf(currentPos) : -1;
+        _pos = keptUpToHere - 1;
+        // Nor does Previous go back to them.
+        var history = _history.Where(id => !ids.Contains(id)).Reverse().ToList();
+        _history.Clear();
+        foreach (var id in history) _history.Push(id);
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -396,7 +406,7 @@ public sealed class PlaybackQueue
 
         var current = state.CurrentId;
         var positionMs = Math.Max(0, state.PositionMs);
-        if (current <= 0 || !exists(current))
+        if (current == 0 || !exists(current))   // below 0 is a CD's song (CdTracks)
         {
             positionMs = 0;
             if (upNext.Count > 0)
@@ -433,7 +443,7 @@ public sealed class PlaybackQueue
     /// unchanged) when it has no song.</summary>
     public bool RestoreState(PlaybackQueueState state)
     {
-        if (state.CurrentId <= 0) return false;
+        if (state.CurrentId == 0) return false;
         _nextRound = null;
         _shuffleStartCopy = -1;
         _history.Clear();

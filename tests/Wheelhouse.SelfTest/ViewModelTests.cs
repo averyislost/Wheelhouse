@@ -114,6 +114,17 @@ internal sealed class FakePlayer : IAudioPlayer
         }
     }
 
+    /// <summary>As NAudioPlayer when the current song ends and the CD song got ready after it fails at once: by the time the
+    /// news arrives the player has no song any more.</summary>
+    public void FinishIntoFailure()
+    {
+        var (prev, failed) = (CurrentTrackId, NextId);
+        (CurrentTrackId, NextId) = (0, 0);
+        TrackStarted?.Invoke(this, new TrackStartedEventArgs(failed, prev, true));
+        State = PlayerState.Stopped;
+        Error?.Invoke(this, new PlaybackErrorEventArgs(failed, "test"));
+    }
+
     public void RaiseError(long id) => Error?.Invoke(this, new PlaybackErrorEventArgs(id, "test"));
 
     /// <summary>A device failure reported while the player keeps going (e.g. a failed device switch that fell back to

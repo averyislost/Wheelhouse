@@ -40,8 +40,9 @@ public sealed class PracticeCd(TimeSpan blockDelay, TimeSpan lookupDelay, bool c
     /// <summary>The page's services over this CD. The import settings start from their defaults and the songs go to
     /// <paramref name="folder"/>; Change… does nothing, so a real music folder can't be chosen.</summary>
     /// <param name="temp">Where the importer keeps its work files.</param>
+    /// <param name="playback">The one the player opens CD songs from.</param>
     public CdImportServices Services(MusicLibrary library, IIpodAccess? ipods, IRipEncoder? encoder, AppSettings settings, Action saveSettings,
-        IUiServices ui, string folder, string temp, Action<string, Exception>? onError = null)
+        IUiServices ui, string folder, string temp, Action<string, Exception>? onError = null, CdPlaybackDrives? playback = null)
     {
         (settings.RipFolder, settings.RipFormat, settings.RipBitrate, settings.RipAccuracy) = (folder, null, null, null);
         (settings.RipFolderLayout, settings.RipEjectWhenDone, settings.RipAddToIpod) = (null, null, null);
@@ -58,6 +59,7 @@ public sealed class PracticeCd(TimeSpan blockDelay, TimeSpan lookupDelay, bool c
             Ui = ui,
             PickFolder = _ => null,
             OnError = onError,
+            Playback = playback ?? new(),
         };
     }
 

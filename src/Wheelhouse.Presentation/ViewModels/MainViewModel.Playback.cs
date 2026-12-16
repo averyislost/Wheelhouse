@@ -27,10 +27,11 @@ public sealed partial class MainViewModel
     public string NowSubtitle => _nowPlaying is null
         ? (_library.Count == 0 ? "Add your music to get started" : "Double-click a song to play it")
         : NowPlayingDisplay.Line(_nowPlaying, _settings.NowPlayingLine);
-    public string? NowArtworkPath => _nowPlaying?.Path;
+    /// <summary>Null for a CD's song, see <see cref="NowArtworkPicture"/>.</summary>
+    public string? NowArtworkPath => CdTracks.IsCd(NowPlayingId) ? null : _nowPlaying?.Path;
 
     /// <summary>Format shown in place of the visualizer, e.g. "FLAC".</summary>
-    public string NowFormatName => _nowPlaying is null ? "" : Core.Formats.FormatInfo.ShortName(_nowPlaying.Format);
+    public string NowFormatName => _nowPlaying is null ? "" : CdTracks.IsCd(_nowPlaying.Id) ? "CD" : Core.Formats.FormatInfo.ShortName(_nowPlaying.Format);
 
     /// <summary>e.g. "24-bit · 44.1 kHz" for lossless, "256 kbps" for lossy.</summary>
     public string NowFormatDetail => _nowPlaying is null ? "" : FormatDetail(_nowPlaying);
@@ -230,8 +231,8 @@ public sealed partial class MainViewModel
         {
             var id = _queue.Current;
             if (id == 0) break;
-            var track = _library.Get(id);
-            if (track is not null && File.Exists(track.Path))
+            var track = FindTrack(id);
+            if (track is not null && CanPlayTrack(track))
             {
                 if (TryResumeHeld(track)) return;
                 _currentFinishedCounted = false;
@@ -260,6 +261,7 @@ public sealed partial class MainViewModel
                 break;
             default:
                 if (_queue.Current != 0) StartQueueCurrent();
+                else if (IsCdPlayerShown) CurrentCdPlayer?.PlaySelected();
                 else if (SelectedTrackList().FirstOrDefault() is { } sel) PlayRow(_tracks.FirstOrDefault(r => r.Id == sel.Id));
                 else if (ShowCoverFlow && CenterAlbum is { } album) PlayAlbum(album);
                 else if (_tracks.Count > 0) PlayRow(_tracks[0]);
@@ -319,20 +321,31 @@ public sealed partial class MainViewModel
     {
         if (e.PreviousFinished && e.PreviousTrackId != 0)
         {
-            if (FinishCountsAsPlay(e.PreviousTrackId)) _library.RecordPlay(e.PreviousTrackId);
+            if (FinishCountsAsPlay(e.PreviousTrackId)) RecordPlay(e.PreviousTrackId);
+            if (IsLate(e.TrackId))
+            {
+                PassMissedCdSong(e.PreviousTrackId, e.TrackId);
+                return;
+            }
             _queue.SyncTo(e.TrackId); // the player moved on by itself (gapless)
         }
+        if (IsLate(e.TrackId)) return;
         _currentFinishedCounted = false;
         _listenFromSeconds = 0;
         ClearHeldSong();
-        SetNowPlaying(_library.Get(e.TrackId));
+        SetNowPlaying(FindTrack(e.TrackId));
         IsPlaying = true;
         PreloadNext();
     }
 
+    /// <summary>A CD's song was stopped (its CD is being imported, ejected or has gone) or failed after the player said that it
+    /// began, but before that arrived here.</summary>
+    private bool IsLate(long id) => CdTracks.IsCd(id) && (_player.CurrentTrackId != id || FindTrack(id) is null);
+
     private void OnQueueEnded(long finishedId)
     {
-        if (finishedId != 0 && !_currentFinishedCounted && FinishCountsAsPlay(finishedId)) _library.RecordPlay(finishedId);
+        if (CdTracks.IsCd(finishedId) && finishedId != NowPlayingId) return;   // as above
+        if (finishedId != 0 && !_currentFinishedCounted && FinishCountsAsPlay(finishedId)) RecordPlay(finishedId);
         _currentFinishedCounted = true;
         if (StopForSleepTimer()) return;
         IsPlaying = false;
@@ -346,7 +359,7 @@ public sealed partial class MainViewModel
         {
             // Every other song would fail too: never walk the queue. Keep the song to play showing, held where it was,
             // so Play tries again once the device is back (and closing still saves the queue).
-            if (_player.State == PlayerState.Stopped && _library.Get(_queue.Current) is { } song)
+            if (_player.State == PlayerState.Stopped && FindTrack(_queue.Current) is { } song)
             {
                 // Where it was: the spot the player reported when it dropped out mid-song, else the held spot.
                 var at = e.Position is { } p && e.TrackId == song.Id ? p
@@ -359,6 +372,11 @@ public sealed partial class MainViewModel
                 ClearActivityLater(8);
             }
             // Not stopped: the player is going again (music is playing), so there is nothing to tell.
+            return;
+        }
+        if (CdTracks.IsCd(e.TrackId))
+        {
+            OnCdPlaybackError(e);
             return;
         }
         var name = _library.Get(e.TrackId)?.DisplayTitle;
@@ -378,8 +396,8 @@ public sealed partial class MainViewModel
         var listened = (IsHeld ? _heldPosition : _player.Position) - TimeSpan.FromSeconds(_listenFromSeconds);
         if (listened < TimeSpan.Zero) listened = TimeSpan.Zero;
         var outcome = ListenCounter.Classify(listened, _player.Duration > TimeSpan.Zero ? _player.Duration : _nowPlaying.Duration, finished);
-        if (outcome == ListenOutcome.Play) _library.RecordPlay(_nowPlaying.Id);
-        else if (outcome == ListenOutcome.Skip) _library.RecordSkip(_nowPlaying.Id);
+        if (outcome == ListenOutcome.Play) RecordPlay(_nowPlaying.Id);
+        else if (outcome == ListenOutcome.Skip) RecordSkip(_nowPlaying.Id);
         _currentFinishedCounted = true;
     }
 
@@ -399,10 +417,10 @@ public sealed partial class MainViewModel
     {
         if (_nowPlaying is null) return;
         var nextId = _queue.PeekNext();
-        var next = nextId == 0 ? null : _library.Get(nextId);
+        var next = nextId == 0 ? null : FindTrack(nextId);
         // "Stop after this song / album": hold the next song back, so the player stops at the end of this one.
         if (_sleep.StopsAfter(_nowPlaying, next, repeatOne: _queue.Repeat == RepeatMode.One)) _player.SetNext(null, 0);
-        else if (next is not null && File.Exists(next.Path))
+        else if (next is not null && CanPlayTrack(next))
             _player.SetNext(next.Path, next.Id, _settings.KeepAlbumsGapless && IsAlbumContinuation(_nowPlaying, next), LevellingGain(next));
         else _player.SetNext(null, 0);
     }
@@ -410,9 +428,9 @@ public sealed partial class MainViewModel
     /// <summary>The song's volume-levelling multiplier for the chosen setting (1 when levelling is off).</summary>
     private float LevellingGain(Track track) => VolumeLevelling.Gain(track, _settings.VolumeLevelling);
 
-    /// <summary>True when <paramref name="next"/> is the following track of the same album (same disc, next number).</summary>
+    /// <summary>True when <paramref name="next"/> is the following track of the same album (same disc, next number) or CD.</summary>
     public static bool IsAlbumContinuation(Track current, Track next) =>
-        current.AlbumKey == next.AlbumKey && current.Album.Trim().Length > 0 &&
+        (CdTracks.SameCd(current, next) || (current.AlbumKey == next.AlbumKey && current.Album.Trim().Length > 0)) &&
         Math.Max(current.DiscNumber, 1) == Math.Max(next.DiscNumber, 1) &&
         current.TrackNumber > 0 && next.TrackNumber == current.TrackNumber + 1;
 
@@ -432,6 +450,7 @@ public sealed partial class MainViewModel
         _ = _editor.RetryPendingRatingWritesAsync();   // a rating that couldn't be written while the old song played
         _seekTarget = -1;
         if (track is not null && _rows.TryGetValue(track.Id, out var newRow)) newRow.IsNowPlaying = true;
+        foreach (var cd in _cds) cd.Player.ShowNowPlaying(NowPlayingId);
         if (track is null)
         {
             IsPlaying = false;
@@ -457,6 +476,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(NowFormatName));
         OnPropertyChanged(nameof(NowFormatDetail));
         OnPropertyChanged(nameof(NowArtworkPath));
+        OnPropertyChanged(nameof(NowArtworkPicture));
     }
 
     private void ClearActivityLater(int seconds = 5)

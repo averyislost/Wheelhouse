@@ -8,7 +8,8 @@ using Microsoft.Win32.SafeHandles;
 namespace Wheelhouse.Cd.Windows;
 
 /// <summary>The Windows calls, codes and structs <see cref="WindowsCdDrive"/> uses (winioctl.h, ntddcdrm.h,
-/// ntddscsi.h). Every one of them only reads, except the eject. The self-test checks the codes and sizes.</summary>
+/// ntddscsi.h). Every one of them only reads, except the eject and the reading speed; none writes to a
+/// disc. The self-test checks the codes and sizes.</summary>
 internal static unsafe partial class NativeCd
 {
     public const uint GenericRead = 0x80000000, GenericWrite = 0x40000000;
@@ -16,6 +17,7 @@ internal static unsafe partial class NativeCd
 
     public const uint IoctlCdromReadTocEx = 0x00024054;
     public const uint IoctlCdromRawRead = 0x0002403E;
+    public const uint IoctlCdromSetSpeed = 0x00024060;
     public const uint IoctlStorageEjectMedia = 0x002D4808;
     public const uint IoctlScsiPassThroughDirect = 0x0004D014;
 
@@ -42,6 +44,15 @@ internal static unsafe partial class NativeCd
         public int TrackMode;
     }
 
+    /// <summary>CDROM_SET_SPEED. All zero but the speeds (kB/s, 0xFFFF = full speed): CdromSetSpeed, CdromDefaultRotation.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SetSpeed
+    {
+        public int RequestType;
+        public ushort ReadSpeed, WriteSpeed;
+        public int RotationControl;
+    }
+
     /// <summary>SCSI_PASS_THROUGH_DIRECT (as in Wheelhouse.IPod's <c>WindowsScsiInquiry</c>).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct ScsiPassThroughDirect
@@ -60,9 +71,9 @@ internal static unsafe partial class NativeCd
         private byte _element0;
     }
 
-    /// <summary>For the self-test: the three structs' sizes, and where the pass-through's data pointer sits.</summary>
-    public static (int Toc, int RawRead, int Scsi, int ScsiBufferAt) StructSizes =>
-        (sizeof(ReadTocEx), sizeof(RawReadInfo), sizeof(ScsiPassThroughDirect), (int)Marshal.OffsetOf<ScsiPassThroughDirect>(nameof(ScsiPassThroughDirect.DataBuffer)));
+    /// <summary>For the self-test: the four structs' sizes, and where the pass-through's data pointer sits.</summary>
+    public static (int Toc, int RawRead, int Speed, int Scsi, int ScsiBufferAt) StructSizes =>
+        (sizeof(ReadTocEx), sizeof(RawReadInfo), sizeof(SetSpeed), sizeof(ScsiPassThroughDirect), (int)Marshal.OffsetOf<ScsiPassThroughDirect>(nameof(ScsiPassThroughDirect.DataBuffer)));
 
     [SupportedOSPlatform("windows")]
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
@@ -95,6 +106,13 @@ internal static class CdDriveData
         if (typeOf(letter) != DriveType.CDRom) throw new ArgumentException($"{letter}: isn't a CD drive.");
         return letter;
     }
+
+    /// <summary>"As fast as the drive can", for <see cref="NativeCd.SetSpeed"/>.</summary>
+    public const ushort FullSpeed = 0xFFFF;
+
+    /// <summary>A multiple of playing speed (1x = 176.4 kB/s) as the drive wants it, in whole kB/s: at least 1x, and null or
+    /// more than fits = full speed.</summary>
+    public static ushort SpeedKBps(int? times) => times is { } x ? (ushort)Math.Min(Math.Max(x, 1) * 1764L / 10, FullSpeed) : FullSpeed;
 
     public static void CheckRead(int lba, int count, int bufferBytes)
     {

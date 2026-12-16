@@ -103,6 +103,7 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
 
     private bool _isDiscOut;
     private bool _isEjecting;
+    private string? _ejectProblem;
     private CancellationTokenSource? _importCts;
     private bool _isImporting;
     private string? _importFolder;
@@ -133,6 +134,9 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         LookUpAgainCommand = new RelayCommand(() => _ = LoadAsync(), () => CanLookUpAgain && IsEditable);
         LookUpCoverCommand = new RelayCommand(LookUpCover, () => CanLookUpCover);
     }
+
+    /// <summary>For the CD's player page.</summary>
+    internal CdImportServices Services => _services;
 
     /// <summary>The drive's root, "D:\".</summary>
     public string Drive { get; }
@@ -245,7 +249,7 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
     public string Genre { get => _genre; set => Edit(ref _genre, value ?? "", nameof(Genre)); }
     public bool Compilation { get => _compilation; set => Edit(ref _compilation, value, nameof(Compilation)); }
 
-    private int Year => int.TryParse(YearText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var y) && y is >= 1000 and <= 9999 ? y : 0;
+    internal int Year => int.TryParse(YearText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var y) && y is >= 1000 and <= 9999 ? y : 0;
 
     private bool Edit<T>(ref T field, T value, string name)
     {
@@ -778,8 +782,9 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
             }
             _lastSong = songs[^1].Number;
             foreach (var song in Songs) song.Reset();
-            (ResultText, ResultIsProblem) = (null, false);
+            (ResultText, ResultIsProblem, EjectProblem) = (null, false, null);
             ProgressStep = "Opening the CD…";
+            DriveNeeded?.Invoke(this, EventArgs.Empty);
             Track(Task.Run(() => RunImportAsync(Request, ct)));
         }
     }
@@ -799,16 +804,23 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
         RipResult? result = null;
         string? driveKey = null;
         ICdDrive? drive = null;
+        var hold = _services.Playback.Hold(Drive, out var free);
         try
         {
+            await free.WaitAsync(ct).ConfigureAwait(false);   // Stop needn't wait for a drive that is slow to let go
             drive = _services.OpenDrive(Drive);
             driveKey = drive.Identity.Key;
             result = await _services.Ripper.RunAsync(request(drive), new Updates(this), ct).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (drive is null) { result = new RipResult([], true, null); }
         // It couldn't be opened: what Windows said ("access denied" isn't "not connected").
         catch (Exception e) when (drive is null && e is CdReadException or ArgumentException) { result = RipResult.Refuse(Sentence(e.Message)); }
         catch (Exception e) { Report("Importing a CD failed", e); }   // the songs already imported stay
-        finally { Close(drive); }
+        finally
+        {
+            Close(drive);
+            hold.Dispose();
+        }
         await PostAsync(() => EndImport(result, driveKey)).ConfigureAwait(false);
     }
 
@@ -904,7 +916,13 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
 
     // ---------- Eject ----------
 
-    private bool IsEjecting { get => _isEjecting; set { _isEjecting = value; ImportMayHaveChanged(); } }
+    public bool IsEjecting { get => _isEjecting; private set { if (Set(ref _isEjecting, value)) ImportMayHaveChanged(); } }
+
+    /// <summary>Why the last Eject failed; null otherwise. Also in <see cref="ResultText"/>.</summary>
+    public string? EjectProblem { get => _ejectProblem; private set => Set(ref _ejectProblem, value); }
+
+    /// <summary>The drive is about to be used for an import or Eject: playback must let go of the CD.</summary>
+    internal event EventHandler? DriveNeeded;
 
     public bool CanEject => !IsImporting && !IsEjecting && !IsDiscOut;
 
@@ -912,13 +930,17 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
     {
         if (!CanEject) return;
         IsEjecting = true;
+        EjectProblem = null;
+        DriveNeeded?.Invoke(this, EventArgs.Empty);
         if (!HasResults) (ResultText, ResultIsProblem) = (null, false);
         Track(Task.Run(async () =>
         {
             string? problem = null;
             ICdDrive? drive = null;
+            var hold = _services.Playback.Hold(Drive, out var free);
             try
             {
+                await free.ConfigureAwait(false);
                 drive = _services.OpenDrive(Drive);
                 drive.Eject();
             }
@@ -928,11 +950,15 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
                 Report("Ejecting a CD failed", e);
                 problem = "The CD couldn't be ejected.";
             }
-            finally { Close(drive); }
+            finally
+            {
+                Close(drive);
+                hold.Dispose();
+            }
             await PostAsync(() =>
             {
                 IsEjecting = false;
-                if (problem is not null) (ResultText, ResultIsProblem) = (problem, true);
+                if (problem is not null) (ResultText, ResultIsProblem, EjectProblem) = (problem, true, problem);
                 else Ejected?.Invoke(this, EventArgs.Empty);
             }).ConfigureAwait(false);
         }));

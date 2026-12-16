@@ -36,7 +36,7 @@ public sealed partial class MainViewModel
         var i = 0;
         foreach (var (id, queued) in _queue.Upcoming(200))
         {
-            var t = _library.Get(id);
+            var t = FindTrack(id);
             if (t is not null) UpNext.Add(new QueueItemViewModel(i, t, queued));
             i++;
         }
@@ -72,17 +72,17 @@ public sealed partial class MainViewModel
     // ================= What the menu bar can do right now =================
 
     /// <summary>Play/Pause would do something: a song is loaded, or there is one to start (the selection, the list,
-    /// Cover Flow's centre album). Mirrors <see cref="PlayPause"/>.</summary>
+    /// Cover Flow's centre album, the CD on screen). Mirrors <see cref="PlayPause"/>.</summary>
     public bool CanPlayPause =>
-        HasNowPlaying || _queue.Current != 0 || HasSelection || _tracks.Count > 0 || (ShowCoverFlow && CenterAlbum is not null);
+        HasNowPlaying || _queue.Current != 0 || (IsCdPlayerShown ? CurrentCdPlayer!.CanPlay : HasSelection || _tracks.Count > 0 || (ShowCoverFlow && CenterAlbum is not null));
 
-    /// <summary>Show in File Explorer has a song to show: the selected one, else the one playing.</summary>
-    public bool CanShowInExplorer => HasSelection || HasNowPlaying;
+    /// <summary>Show in File Explorer has a song to show: the selected one, else the one playing (a CD's song has no file).</summary>
+    public bool CanShowInExplorer => HasSelection || (HasNowPlaying && !CdTracks.IsCd(NowPlayingId));
 
     /// <summary>Keeps <see cref="CanPlayPause"/> and <see cref="CanShowInExplorer"/> up to date (called once, from the constructor).</summary>
     private void TrackMenuState() => PropertyChanged += (_, e) =>
     {
-        if (e.PropertyName is nameof(HasNowPlaying) or nameof(HasSelection) or nameof(IsListEmpty) or nameof(CenterAlbum) or nameof(ShowCoverFlow))
+        if (e.PropertyName is nameof(HasNowPlaying) or nameof(NowPlayingId) or nameof(HasSelection) or nameof(IsListEmpty) or nameof(CenterAlbum) or nameof(ShowCoverFlow))
         {
             OnPropertyChanged(nameof(CanPlayPause));
             OnPropertyChanged(nameof(CanShowInExplorer));
@@ -155,13 +155,13 @@ public sealed partial class MainViewModel
             if (p is QueueItemViewModel item) _queue.RemoveUpcomingAt(item.Index);
         });
         ClearUpNextCommand = new RelayCommand(() => _queue.ClearUpcoming());
-        GetInfoCommand = new RelayCommand(GetInfo, () => HasSelection);
+        GetInfoCommand = new RelayCommand(GetInfo, () => CanEditSelection);
         SetRatingCommand = new RelayCommand(p => _ = SetRatingAsync(Convert.ToInt32(p, CultureInfo.InvariantCulture)));
         UndoCommand = new RelayCommand(() => _ = UndoAsync(), () => CanUndo);
         ShowInExplorerCommand = new RelayCommand(() =>
         {
             var t = SelectedTrackList().FirstOrDefault() ?? _nowPlaying;
-            if (t is not null) _ui.RevealInExplorer(t.Path);
+            if (t is not null && !CdTracks.IsCd(t.Id)) _ui.RevealInExplorer(t.Path);
         });
         AddMusicFolderCommand = new RelayCommand(() => _ = AddMusicFolderAsync());
         RescanCommand = new RelayCommand(() => _ = ScanAsync(_library.WatchFolders, "Checking your music folders"), () => !_isScanning);
@@ -200,6 +200,13 @@ public sealed partial class MainViewModel
         FocusNowPlayingCommand = new RelayCommand(() =>
         {
             if (_nowPlaying is null) return;
+            if (CdOf(_nowPlaying.Id) is { } cd)
+            {
+                // Its page shows it, unless the CD is being imported (and then it isn't playing).
+                Show(cd.Player, import: false);
+                cd.Player.Focus(_nowPlaying.Id);
+                return;
+            }
             if (!IsMusicSource) SelectedSource = MusicSource;
             if (ShowCoverFlow)
             {
@@ -216,14 +223,17 @@ public sealed partial class MainViewModel
     /// <summary>Asks the view to scroll the list to a song.</summary>
     public event EventHandler<long>? NowPlayingFocusRequested;
 
-    private void QueueSelection(bool next)
+    private void QueueSelection(bool next) => QueueTracks(SelectedTrackList(), next);
+
+    /// <summary>Play Next / Add to Up Next, also for a CD's songs.</summary>
+    internal void QueueTracks(IReadOnlyList<Track> tracks, bool next)
     {
-        var ids = SelectedTrackList().Select(t => t.Id).ToList();
+        var ids = tracks.Select(t => t.Id).ToList();
         if (ids.Count == 0) return;
         if (_queue.Current == 0)
         {
             // Nothing playing: just play them.
-            PlayFrom(SelectedTrackList(), 0, "Up Next");
+            PlayFrom(tracks, 0, "Up Next");
             return;
         }
         if (next) _queue.PlayNext(ids);
@@ -234,7 +244,7 @@ public sealed partial class MainViewModel
     private async void GetInfo()
     {
         var tracks = SelectedTrackList();
-        if (tracks.Count == 0) return;
+        if (tracks.Count == 0 || !CanEditSelection) return;
         var vm = new GetInfoViewModel(tracks);
         if (!_ui.ShowGetInfo(vm)) return;
         var edit = vm.BuildEdit();
@@ -263,8 +273,9 @@ public sealed partial class MainViewModel
 
     private async Task SetRatingAsync(int stars)
     {
-        var ids = SelectedTrackList().Select(t => t.Id).ToList();
-        if (ids.Count == 0 && _nowPlaying is not null) ids.Add(_nowPlaying.Id);
+        // The list keeps its selection while an iPod's or CD's page is in front: songs nobody sees aren't changed.
+        var ids = CanEditSelection ? SelectedTrackList().Select(t => t.Id).ToList() : [];
+        if (ids.Count == 0 && _nowPlaying is not null && !CdTracks.IsCd(_nowPlaying.Id)) ids.Add(_nowPlaying.Id);
         await RateAsync(ids, stars);   // the same edit as clicking the stars in a row
     }
 

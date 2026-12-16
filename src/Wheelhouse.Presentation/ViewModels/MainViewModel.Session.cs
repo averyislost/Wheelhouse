@@ -9,7 +9,7 @@ public sealed partial class MainViewModel
 {
     /// <summary>
     /// What to save when Wheelhouse closes: the song, how far into it, Up Next, the list it plays from and the shuffle
-    /// order. Null when nothing is loaded (the old file is then removed).
+    /// order. Null when nothing is loaded (the old file is then removed). A CD's songs are left out.
     /// </summary>
     public PlaybackQueueState? CapturePlaybackState()
     {
@@ -18,7 +18,9 @@ public sealed partial class MainViewModel
         if (state is null) return null;
         var position = IsHeld ? _heldPosition : _player.Position;
         state.PositionMs = Math.Max(0, (long)position.TotalMilliseconds);
-        return state;
+        // The next run may have another CD in the drive: only library songs are kept. (An older list of songs has none to lose.)
+        var hasCd = CdTracks.IsCd(state.CurrentId) || state.Order.Any(CdTracks.IsCd) || state.UpNext.Any(CdTracks.IsCd) || state.Context.Any(CdTracks.IsCd);
+        return hasCd ? PlaybackQueue.Clean(state, id => !CdTracks.IsCd(id), _queue.Repeat == RepeatMode.All) : state;
     }
 
     /// <summary>
@@ -73,8 +75,8 @@ public sealed partial class MainViewModel
         {
             var id = _queue.Current;
             if (id == 0) break;
-            var track = _library.Get(id);
-            var result = track is not null && File.Exists(track.Path)
+            var track = FindTrack(id);
+            var result = track is not null && CanPlayTrack(track)
                 ? _player.Load(track.Path, track.Id, position, LevellingGain(track))
                 : LoadResult.FileFailed;
             if (result == LoadResult.Ok)

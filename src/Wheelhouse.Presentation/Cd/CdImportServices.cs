@@ -28,6 +28,8 @@ public sealed class CdImportServices : IDisposable
     public Func<string, string?>? PickFolder { get; init; }
     /// <summary>Logs something unforeseen (what failed, the exception).</summary>
     public Action<string, Exception>? OnError { get; init; }
+    /// <summary>The CDs the player can play. An import and Eject have the drive freed here before they open it.</summary>
+    public CdPlaybackDrives Playback { get; init; } = new();
 
     private IReadOnlyList<IDisposable> _owned = [];
 
@@ -37,9 +39,10 @@ public sealed class CdImportServices : IDisposable
     /// <param name="encoder">Null when ffmpeg isn't there.</param>
     /// <param name="handler">The tests pass a fake; disposed with the services.</param>
     /// <param name="fileReplaced"><see cref="CdRipper.FileReplaced"/>.</param>
+    /// <param name="playback">The one the player opens CD songs from.</param>
     public static CdImportServices Online(MusicLibrary library, IIpodAccess ipods, IRipEncoder? encoder, Func<string, ICdDrive> openDrive,
         AppSettings settings, Action saveSettings, IUiServices ui, Action<string, Exception>? onError = null, HttpMessageHandler? handler = null,
-        Action<string>? fileReplaced = null)
+        Action<string>? fileReplaced = null, CdPlaybackDrives? playback = null)
     {
         handler ??= NewHandler();
         var releases = new MusicBrainzClient(handler);
@@ -57,6 +60,7 @@ public sealed class CdImportServices : IDisposable
             WatchFolders = () => library.WatchFolders,
             Ui = ui,
             OnError = onError,
+            Playback = playback ?? new(),
             _owned = [releases, covers, accurateRip, handler],
         };
     }
@@ -66,6 +70,7 @@ public sealed class CdImportServices : IDisposable
 
     public void Dispose()
     {
+        Playback.Dispose();
         foreach (var owned in _owned) owned.Dispose();
         _owned = [];
     }

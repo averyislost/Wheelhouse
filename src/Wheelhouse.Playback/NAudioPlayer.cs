@@ -29,10 +29,13 @@ public sealed class NAudioPlayer : IAudioPlayer
     private int _pauseGeneration;
     private bool _disposed;
 
-    public NAudioPlayer(Func<string, WaveStream>? openReader = null)
+    /// <param name="openReader">Opens a file; null = Media Foundation.</param>
+    /// <param name="openStream">Opens songs that aren't files (an audio CD's); null, or a null answer = the path is a file.</param>
+    public NAudioPlayer(Func<string, WaveStream>? openReader = null, Func<string, IPcmStream?>? openStream = null)
     {
         _context = SynchronizationContext.Current;
-        _openReader = openReader ?? (path => new MediaFoundationReader(path));
+        var openFile = openReader ?? (path => new MediaFoundationReader(path));
+        _openReader = path => openStream?.Invoke(path) is { } stream ? new PcmWaveStream(stream) : openFile(path);
     }
 
     public event EventHandler<TrackStartedEventArgs>? TrackStarted;
@@ -374,8 +377,22 @@ public sealed class NAudioPlayer : IAudioPlayer
     private void OnTransitioned(TrackSource finished, TrackSource started) =>
         Post(() => Raise(TrackStarted, new TrackStartedEventArgs(started.TrackId, finished.TrackId, true)));
 
-    private void OnFailed(TrackSource source, Exception ex) =>
-        Post(() => RaiseError(source.TrackId, $"Playback stopped: {ex.Message}"));
+    private void OnFailed(TrackSource source, Exception ex)
+    {
+        if (!source.IsStream)
+        {
+            Post(() => RaiseError(source.TrackId, $"Playback stopped: {ex.Message}"));
+            return;
+        }
+        var gapless = _gapless;
+        Post(() =>
+        {
+            // Ignore if a new track was started in the meantime.
+            if (!ReferenceEquals(gapless, _gapless)) return;
+            Stop();
+            RaiseError(source.TrackId, ex.Message);   // written to be shown as it is ("The CD was taken out.")
+        });
+    }
 
     private void OnEnded(TrackSource finished)
     {

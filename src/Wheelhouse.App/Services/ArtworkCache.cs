@@ -122,6 +122,13 @@ public static class ArtworkCache
         return image;
     }
 
+    /// <summary>A cover that isn't in a file (a CD's), read in the background and not kept; null if it can't be read.</summary>
+    public static Task<ImageSource?> DecodeAsync(byte[] picture, int size) => Task.Run(() =>
+    {
+        try { return Decode(picture, size); }
+        catch { return null; }   // unreadable image data: show the placeholder
+    });
+
     private static ImageSource? Decode(byte[] bytes, int size)
     {
         using var stream = new MemoryStream(bytes);

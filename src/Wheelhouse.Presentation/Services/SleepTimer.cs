@@ -80,9 +80,9 @@ public sealed class SleepTimer
     };
 
     /// <summary>True when <paramref name="next"/> belongs to the same album as <paramref name="current"/>. Songs with
-    /// no album name never count as one album.</summary>
+    /// no album name never count as one album; a CD always does.</summary>
     public static bool SameAlbum(Track current, Track next) =>
-        current.Album.Trim().Length > 0 && current.AlbumKey == next.AlbumKey;
+        CdTracks.SameCd(current, next) || (current.Album.Trim().Length > 0 && current.AlbumKey == next.AlbumKey);
 
     /// <summary>True once the minutes have run out (only for <see cref="SleepTimerMode.AfterMinutes"/>).</summary>
     public bool IsDue => Mode == SleepTimerMode.AfterMinutes && Clock() >= _endsAtUtc;

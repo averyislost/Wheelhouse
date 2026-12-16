@@ -157,6 +157,9 @@ public static class IpodTests
         CdDriveTests.Run(t);              // CD ripping: the Windows drive's byte parsing, error mapping and --cd-toc
         CdWatcherTests.RunAsync(t).GetAwaiter().GetResult();    // CD ripping: discs arriving and leaving
         CdPageTests.RunAsync(t).GetAwaiter().GetResult();       // CD ripping: the page, the sidebar entry, closing, the taskbar
+        CdPlaybackDriveTests.Run(t);      // CD playback: reading ahead, seeking, bad sectors, letting go of the drive
+        CdStreamTests.Run(t);             // CD playback: CD songs in the player's chain
+        CdPlaybackTests.RunAsync(t).GetAwaiter().GetResult();   // CD playback: the page, the queue, Now Playing
     }
 
     /// <summary>

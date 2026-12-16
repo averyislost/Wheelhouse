@@ -47,10 +47,15 @@ internal static class CdDriveTests
         static uint Ctl(uint device, uint function, uint method, uint access) => device << 16 | access << 14 | function << 2 | method;
         t.Equal("IOCTL_CDROM_READ_TOC_EX", Ctl(2, 0x15, 0, 1), NativeCd.IoctlCdromReadTocEx);
         t.Equal("IOCTL_CDROM_RAW_READ", Ctl(2, 0x0F, 2, 1), NativeCd.IoctlCdromRawRead);
+        t.Equal("IOCTL_CDROM_SET_SPEED", Ctl(2, 0x18, 0, 1), NativeCd.IoctlCdromSetSpeed);
         t.Equal("IOCTL_STORAGE_EJECT_MEDIA", Ctl(0x2D, 0x202, 0, 1), NativeCd.IoctlStorageEjectMedia);
         t.Equal("IOCTL_SCSI_PASS_THROUGH_DIRECT", Ctl(4, 0x405, 0, 3), NativeCd.IoctlScsiPassThroughDirect);
-        var (toc, raw, scsi, buffer) = NativeCd.StructSizes;
-        t.True("struct sizes as Windows has them", toc == 4 && raw == 16 && scsi == (IntPtr.Size == 8 ? 56 : 44) && buffer == (IntPtr.Size == 8 ? 24 : 20), $"{toc} {raw} {scsi} {buffer}");
+        var (toc, raw, speed, scsi, buffer) = NativeCd.StructSizes;
+        t.True("struct sizes as Windows has them", toc == 4 && raw == 16 && speed == 12 && scsi == (IntPtr.Size == 8 ? 56 : 44) && buffer == (IntPtr.Size == 8 ? 24 : 20), $"{toc} {raw} {speed} {scsi} {buffer}");
+        foreach (var (times, kBps) in new (int?, int)[] { (1, 176), (8, 1411), (48, 8467), (null, 0xFFFF), (0, 176), (-5, 176), (400, 0xFFFF), (int.MaxValue, 0xFFFF), (int.MinValue, 176) })
+            t.Equal($"reading speed: {times?.ToString() ?? "full"}x in kB/s", kBps, CdDriveData.SpeedKBps(times));
+        ICdDrive simple = new CdTests.FakeCdDrive(new CdToc([new CdTrack(1, 0, true)], 1000));
+        t.True("reading speed: a drive that can't be asked refuses", !simple.TrySetSpeed(8) && !simple.TrySetSpeed(null));
         t.True("INQUIRY asks for the standard page only, 36 bytes (the bytes after them can hold a serial number)",
             CdDriveData.InquiryCdb.SequenceEqual(new byte[] { 0x12, 0, 0, 0, 36, 0 }));
     }

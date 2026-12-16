@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Wheelhouse.App.Controls;
 using Wheelhouse.App.Interop;
 using Wheelhouse.Core.Library;
+using Wheelhouse.Presentation.Mvvm;
 using Wheelhouse.Presentation.Services;
 using Wheelhouse.Presentation.ViewModels;
 
@@ -49,7 +50,7 @@ public partial class MainWindow : Window
         // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback|smart|folders opens that dialog at startup, for screenshots and
         // checks ("folders" only shows the Music Folders window; it never removes anything by itself);
         // ipod, ipod-review, ipod-sync, ipod-selected and ipod-unsupported open the practice iPod's page (see App.AttachPracticeIpod);
-        // cd and cd-import open the practice CD's page (see App.AttachPracticeCd);
+        // cd, cd-play, cd-import and cd-cover open the practice CD's pages (see App.AttachPracticeCd);
         // music runs the same practice mode but stays on the Music view.
         if (App.PracticeOpen is { } mode)   // matched once, in App (Practice.FakeIpod.ModeFor)
         {
@@ -92,7 +93,8 @@ public partial class MainWindow : Window
 
 #if DEBUG
     /// <summary>Debug hook: selects the practice iPod, then (by mode) opens Review, starts the scripted sync, or picks
-    /// a playlist and an artist in Selected mode. In the CD modes it selects the practice CD; "cd-import" imports it.</summary>
+    /// a playlist and an artist in Selected mode. In the CD modes it selects the practice CD; "cd-play" plays it, muted, and
+    /// "cd-import" imports it.</summary>
     private async Task OpenPracticeIpodAsync(string mode)
     {
         if (mode == "music")
@@ -101,16 +103,25 @@ public partial class MainWindow : Window
             _vm.SelectedSource = _vm.MusicSource;
             return;
         }
-        var cd = mode is "cd" or "cd-import" or "cd-cover";
+        var cd = mode is "cd" or "cd-play" or "cd-import" or "cd-cover";
         SourceItem? Wanted() => _vm.DeviceSources.FirstOrDefault(s => s.IsCd == cd);
         for (var i = 0; i < 100 && Wanted() is null; i++) await Task.Delay(100);
         if (Wanted() is not { } device) return;
         _vm.SelectedSource = device;
         if (cd)
         {
-            if (mode == "cd" || _vm.CurrentCdPage is not { } cdPage) return;
+            if (mode == "cd" || _vm.CurrentCdPage is not { } cdPage || _vm.CurrentCdPlayer is not { } cdPlayer) return;
+            if (mode != "cd-play") _vm.ShowCdImport(cdPlayer);
             // The names first, then (started by them) the cover.
             for (var i = 0; i < 100 && (cdPage.IsLookingUp || cdPage.IsGettingCover); i++) await Task.Delay(100);
+            if (mode == "cd-play")
+            {
+                // Muted (this run's settings aren't kept): its tones are only for the pictures and the visualizer.
+                _vm.Volume = 0;
+                _vm.ShowUpNext = true;
+                cdPlayer.PlaySong(cdPlayer.Songs[1]);
+                return;
+            }
             if (mode == "cd-cover")
             {
                 cdPage.LookUpCoverCommand.Execute(null);
@@ -675,6 +686,45 @@ public partial class MainWindow : Window
 
     private static MenuItem Item(string header, ICommand command, string? gesture = null) =>
         new() { Header = header, Command = command, InputGestureText = gesture ?? "" };
+
+    // ---------- Sidebar devices ----------
+
+    /// <summary>The CD that was selected already when the mouse button went down on it.</summary>
+    private SourceItem? _pressedCd;
+
+    private void OnDevicePress(object sender, MouseButtonEventArgs e)
+    {
+        var item = DeviceAt(e.OriginalSource);
+        _pressedCd = item is { IsCd: true } && ReferenceEquals(item, _vm.SelectedSource) ? item : null;
+    }
+
+    /// <summary>A click on the selected CD goes back from its import page to the page that plays it.</summary>
+    private void OnDeviceClick(object sender, MouseButtonEventArgs e)
+    {
+        if (_pressedCd is { } cd && ReferenceEquals(DeviceAt(e.OriginalSource), cd)) _vm.CdClicked(cd);
+        _pressedCd = null;
+    }
+
+    /// <summary>A CD's menu; an iPod has none.</summary>
+    private void OnDeviceContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        var menu = DeviceList.ContextMenu!;
+        menu.Items.Clear();
+        // The menu key has no place: it is for the selected one.
+        var item = DeviceAt(e.OriginalSource) ?? (e.CursorLeft < 0 ? DeviceList.SelectedItem as SourceItem : null);
+        if (item is null || _vm.CdPlayerFor(item) is not { } cd)
+        {
+            e.Handled = true;
+            return;
+        }
+        menu.Items.Add(Item("Play", new RelayCommand(() => _vm.PlayCd(cd), () => cd.CanPlay)));
+        menu.Items.Add(Item("Import CD…", cd.ImportCommand));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Look Up Cover…", cd.Page.LookUpCoverCommand));
+        menu.Items.Add(Item("Eject", cd.Page.EjectCommand));
+    }
+
+    private static SourceItem? DeviceAt(object source) => FindAncestor<ListBoxItem>(source as DependencyObject)?.DataContext as SourceItem;
 
     // ---------- Sidebar playlists ----------
 

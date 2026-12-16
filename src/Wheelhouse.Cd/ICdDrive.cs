@@ -27,6 +27,11 @@ public interface ICdDrive
     void ReadSectors(int lba, int count, Span<byte> into);
 
     void Eject();
+
+    /// <summary>Asks the drive to read at about <paramref name="times"/> × playing speed, which is quieter; null = full speed
+    /// again. False = it refused (or can't be asked) and runs at its own speed. Never throws for the disc or the drive, and
+    /// writes nothing to the disc.</summary>
+    bool TrySetSpeed(int? times) => false;
 }
 
 /// <summary>Why a read failed.</summary>

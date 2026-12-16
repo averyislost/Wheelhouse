@@ -211,6 +211,8 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsIpodSource));
         OnSelectedSourceChangedForCds(value);
         OnPropertyChanged(nameof(ShowSongList));
+        OnPropertyChanged(nameof(CanEditSelection));
+        GetInfoCommand.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(ShowCoverFlow));
         OnPropertyChanged(nameof(ShowBrowser));
     }

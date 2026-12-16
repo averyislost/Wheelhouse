@@ -70,9 +70,15 @@ internal sealed class TrackSource : IDisposable
         {
             for (var i = 0; i < frames * 2; i++) buffer[offset + i] *= gain;
         }
-        FramesPlayed += frames;
+        // A CD that is slow to answer gives silence meanwhile. That isn't part of the song, so the fades and the start
+        // of an overlap wait for it too.
+        if (Reader is PcmWaveStream stream) FramesPlayed = stream.PositionFrames * Samples.WaveFormat.SampleRate / PcmWaveStream.Rate;
+        else FramesPlayed += frames;
         return n;
     }
+
+    /// <summary>A song from an <see cref="IPcmStream"/> (an audio CD), not a file.</summary>
+    public bool IsStream => Reader is PcmWaveStream;
 
     public long TrackId { get; }
     public string Path { get; }
@@ -219,7 +225,8 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
     /// <summary>Raised on the audio thread when the last track finished and nothing was queued.</summary>
     public event Action<TrackSource>? Ended;
 
-    /// <summary>Raised on the audio thread when a file fails while decoding.</summary>
+    /// <summary>Raised on the audio thread when a song fails while it is read. After a file the next song follows (or
+    /// <see cref="Ended"/>); after a CD song (<see cref="TrackSource.IsStream"/>) there is only silence.</summary>
     public event Action<TrackSource, Exception>? Failed;
 
     public TrackSource? Current
@@ -380,7 +387,17 @@ internal sealed class GaplessSampleProvider : ISampleProvider, IDisposable
                 }
                 catch (Exception ex)
                 {
-                    Failed?.Invoke(_current, ex);
+                    var failed = _current;
+                    Failed?.Invoke(failed, ex);
+                    if (failed.IsStream)
+                    {
+                        // The CD is gone, and the next song is probably on it too: nothing follows by itself.
+                        DisposeLater(failed);
+                        DisposeLater(_next);
+                        _current = null;
+                        _next = null;
+                        continue;
+                    }
                     read = 0;
                 }
 

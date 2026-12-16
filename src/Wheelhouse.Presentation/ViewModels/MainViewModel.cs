@@ -256,11 +256,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             GetInfoCommand.RaiseCanExecuteChanged();
             RemoveFromLibraryCommand.RaiseCanExecuteChanged();
             OnPropertyChanged(nameof(HasSelection));
+            OnPropertyChanged(nameof(CanEditSelection));
             OnPropertyChanged(nameof(SelectionStars));
         }
     }
 
     public bool HasSelection => SelectedTrackList().Count > 0;
+
+    /// <summary>Songs are selected and their list is on screen, so Get Info and Rating may change them.</summary>
+    public bool CanEditSelection => ShowSongList && HasSelection;
 
     public int SelectionStars
     {
@@ -482,7 +486,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     ScheduleRefresh(_isScanning ? TimeSpan.FromSeconds(1.5) : TimeSpan.FromMilliseconds(400));
                     break;
                 case LibraryChangeKind.WatchFoldersChanged:
-                    _currentCdPage?.RefreshSettings();   // CDs are imported into the first one unless another folder was chosen
+                    CurrentCdPage?.RefreshSettings();   // CDs are imported into the first one unless another folder was chosen
                     break;
             }
         });

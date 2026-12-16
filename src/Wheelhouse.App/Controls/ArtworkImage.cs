@@ -11,6 +11,9 @@ public sealed class ArtworkImage : Image
     public static readonly DependencyProperty TrackPathProperty = DependencyProperty.Register(
         nameof(TrackPath), typeof(string), typeof(ArtworkImage), new PropertyMetadata(null, (d, _) => ((ArtworkImage)d).Reload()));
 
+    public static readonly DependencyProperty PictureProperty = DependencyProperty.Register(
+        nameof(Picture), typeof(byte[]), typeof(ArtworkImage), new PropertyMetadata(null, (d, _) => ((ArtworkImage)d).Reload()));
+
     public static readonly DependencyProperty DecodeSizeProperty = DependencyProperty.Register(
         nameof(DecodeSize), typeof(int), typeof(ArtworkImage), new PropertyMetadata(200, (d, _) => ((ArtworkImage)d).Reload()));
 
@@ -31,6 +34,13 @@ public sealed class ArtworkImage : Image
         set => SetValue(TrackPathProperty, value);
     }
 
+    /// <summary>A cover that isn't in a file (a CD's): shown in place of <see cref="TrackPath"/>'s.</summary>
+    public byte[]? Picture
+    {
+        get => (byte[]?)GetValue(PictureProperty);
+        set => SetValue(PictureProperty, value);
+    }
+
     public int DecodeSize
     {
         get => (int)GetValue(DecodeSizeProperty);
@@ -44,6 +54,13 @@ public sealed class ArtworkImage : Image
     {
         var path = TrackPath;
         var size = DecodeSize;
+        if (Picture is { Length: > 0 } picture)
+        {
+            Apply(null);
+            var own = await ArtworkCache.DecodeAsync(picture, size);
+            if (ReferenceEquals(picture, Picture) && size == DecodeSize) Apply(own);
+            return;
+        }
         if (string.IsNullOrEmpty(path))
         {
             Apply(null);
@@ -58,7 +75,7 @@ public sealed class ArtworkImage : Image
 
         Apply(null);
         var image = await ArtworkCache.GetAsync(path, size);
-        if (path == TrackPath && size == DecodeSize) Apply(image); // still wanted?
+        if (path == TrackPath && size == DecodeSize && Picture is not { Length: > 0 }) Apply(image); // still wanted?
     }
 
     private void Apply(ImageSource? image)
