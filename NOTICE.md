@@ -33,17 +33,24 @@ The iTunesDB test fixtures in `tests/Wheelhouse.SelfTest/Fixtures/iTunesDB` are 
 | NAudio | MIT | Audio decoding and output |
 | TagLib# (TagLibSharp) | LGPL-2.1 | Reading and writing song tags |
 
-## Online services used for CDs
+## Online services
 
 When an audio CD is put in, Wheelhouse looks it up with numbers worked out from its table of contents, and asks
 for the cover with the ids MusicBrainz answered. Only if you use "Look Up Cover…" (right-click on the cover) are the artist
 and album in that window sent to MusicBrainz too. Nothing else is sent (no account, no drive serial). None of these services' code is part of Wheelhouse.
 
+Artists shows album art. Only when you right-click an artist and use "Choose Artist Photo…" does Wheelhouse look for photos. It
+sends the artist's name and up to three of their album titles to MusicBrainz, then ids, file names and category names to Wikidata
+and Wikimedia Commons; if that finds nothing, it searches Wikimedia Commons for the artist's name. A picture you pick with "Choose from File…" isn't sent anywhere. The photo you choose is kept
+in `%LOCALAPPDATA%\Wheelhouse\ArtistPhotos`; "Use Album Art" deletes it.
+
 | Service | Use | Terms |
 |---|---|---|
-| MusicBrainz (<https://musicbrainz.org>) | Album, artist and song names; finding an album by name for "Look Up Cover…" | The core data is CC0 (public domain); genres come from its users' tags, which MusicBrainz offers under CC BY-NC-SA 3.0 |
+| MusicBrainz (<https://musicbrainz.org>) | Album, artist and song names; finding an album by name for "Look Up Cover…"; finding an artist for a photo | The core data is CC0 (public domain); genres come from its users' tags, which MusicBrainz offers under CC BY-NC-SA 3.0 |
 | Cover Art Archive (<https://coverartarchive.org>) | The front cover | The covers belong to their copyright holders; used under the Cover Art Archive's terms |
 | AccurateRip (<http://www.accuraterip.com>) | Checksums that tell whether a song was read perfectly | Only the look-up service is used; the checksum code is Wheelhouse's own |
+| Wikidata (<https://www.wikidata.org>) | Which picture shows an artist | CC0 (public domain) |
+| Wikimedia Commons (<https://commons.wikimedia.org>) | The artist's photo | Each photo has its own licence; right-click the artist ▸ Photo Credit… shows the author, the licence and the file page |
 
 ## ffmpeg (shipped next to the app)
 

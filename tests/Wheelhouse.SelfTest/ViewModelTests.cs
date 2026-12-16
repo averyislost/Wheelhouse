@@ -162,6 +162,17 @@ internal sealed class FakePlayer : IAudioPlayer
 
 internal sealed class FakeUi : IUiServices
 {
+    /// <summary>Every photo credit shown.</summary>
+    /// <summary>Runs when the Choose Artist Photo window would show; its answer is "Use This Photo" (true) or Cancel.</summary>
+    public Func<ArtistPhotoViewModel, bool>? OnArtistPhotos { get; set; }
+    public bool ShowArtistPhotos(ArtistPhotoViewModel viewModel) => OnArtistPhotos?.Invoke(viewModel) ?? false;
+    /// <summary>The picture file chosen (null = cancelled), and what it holds (null = not a picture).</summary>
+    public string? PictureAnswer { get; set; }
+    public byte[]? PictureBytes { get; set; }
+    public string? PickPicture(string title) => PictureAnswer;
+    public byte[]? ReadPicture(string path) => PictureBytes;
+    public List<(string Title, string Message, string Page)> PhotoCredits { get; } = [];
+    public void ShowPhotoCredit(string title, string message, string page) => PhotoCredits.Add((title, message, page));
     public Func<GetInfoViewModel, bool>? OnGetInfo { get; set; }
     public string? PromptAnswer { get; set; }
     public List<string> Errors { get; } = new();

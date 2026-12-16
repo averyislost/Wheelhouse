@@ -5,10 +5,12 @@ using Wheelhouse.App.Interop;
 using Wheelhouse.App.Services;
 using Wheelhouse.App.Views;
 using Wheelhouse.Core.Library;
+using Wheelhouse.Core.Models;
 using Wheelhouse.Core.Tags;
 using Wheelhouse.IPod.Device;
 using Wheelhouse.IPod.Models;
 using Wheelhouse.Playback;
+using Wheelhouse.Presentation.ArtistPhotos;
 using Wheelhouse.Presentation.Cd;
 using Wheelhouse.Presentation.Services;
 using Wheelhouse.Presentation.Sync;
@@ -63,7 +65,7 @@ public partial class App : Application
         var artworkFolder = Path.Combine(DataFolder, "ArtworkCache");
 #if DEBUG
         // Debug builds only: WHEELHOUSE_DEBUG_OPEN=ipod|ipod-review|ipod-sync|ipod-selected|ipod-unsupported|music shows a
-        // practice iPod instead of real ones (screenshots; "music" stays on the Music view; "ipod-unsupported" shows it as
+        // practice iPod instead of real ones (screenshots; "music" stays on the Music view, "recent" opens Recently Added, "artists", "albums" and "genres" those pages; "ipod-unsupported" shows it as
         // an iPod nano (4th generation), so Sync is off with its reason), and WHEELHOUSE_DEBUG_THEME=Dark|Light picks the theme for this run.
         // "cd" adds a practice CD and shows its page; "cd-play" plays it (muted); "cd-import" imports it, into the temp folder;
         // "cd-cover" opens Look Up Cover.
@@ -86,8 +88,10 @@ public partial class App : Application
             // The practice iPod works on a copy of the library and its own cover cache, so playing or editing in a
             // practice run never saves to the real library.json or ArtworkCache. Both go with the temp folder on exit.
             libraryFolder = Directory.CreateDirectory(Path.Combine(_debugFolder!, "library")).FullName;
-            foreach (var f in Directory.GetFiles(DataFolder, "library*.json"))
-                File.Copy(f, Path.Combine(libraryFolder, Path.GetFileName(f)));
+            // WHEELHOUSE_DEBUG_LIBRARY=50000: made-up songs (added below) instead of a copy of the real library.
+            if (MadeUpSongCount() == 0)
+                foreach (var f in Directory.GetFiles(DataFolder, "library*.json"))
+                    File.Copy(f, Path.Combine(libraryFolder, Path.GetFileName(f)));
             artworkFolder = Path.Combine(_debugFolder!, "ArtworkCache");
         }
 #endif
@@ -110,6 +114,9 @@ public partial class App : Application
             _library = new MusicLibrary(new LibraryStore(libraryFolder));
         }
 
+#if DEBUG
+        if (IsPracticeMode && MadeUpSongCount() is > 0 and var made) _library.AddOrUpdateFromScan(MadeUpSongs(made));
+#endif
         var scanner = new LibraryScanner(_library);
         // The practice modes edit only their temp copy of the library: ratings, Get Info and Undo never write to the
         // real music files there. (Remove from Library's Recycle Bin is off there too: Recycler stays null below.)
@@ -125,7 +132,14 @@ public partial class App : Application
         // iPods: the sidebar's DEVICES list and the sync page. Nothing here touches an iPod until one is plugged in,
         // and the app starts the same without one.
         var library = _library;
-        if (IsPracticeMode) AttachPracticeIpod(library, ui, settings, () => settingsStore.Save(settings), cdPlayback);
+        if (IsPracticeMode)
+        {
+            AttachPracticeIpod(library, ui, settings, () => settingsStore.Save(settings), cdPlayback);
+#if DEBUG
+            // Photos to choose are drawn by the app itself (no request); the real finder is only attached in the else branch below.
+            _viewModel.AttachArtistPhotos(new Practice.DrawnPhotos(Dispatcher), new ArtistPhotoStore(Path.Combine(_debugFolder!, "ArtistPhotos")), (what, e) => Log.Error(what, e));
+#endif
+        }
         else
         {
             var records = new IpodDeviceRecordStore(IpodDeviceRecordStore.DefaultFolder);   // %LOCALAPPDATA%\Wheelhouse\Devices
@@ -154,6 +168,7 @@ public partial class App : Application
                 () => settingsStore.Save(settings), ui, (what, e) => Log.Error(what, e),
                 fileReplaced: ArtworkCache.Forget, playback: cdPlayback);
             _cdServices = cds;
+            _viewModel.AttachArtistPhotos(cds.ArtistPhotos!, new ArtistPhotoStore(Path.Combine(DataFolder, "ArtistPhotos")), (what, e) => Log.Error(what, e));
             var cdWatcher = new CdWatcher();
             _cdWatcher = cdWatcher;
             _viewModel.AttachCds(cdWatcher, disc => new CdPageViewModel(disc, cds));
@@ -189,7 +204,7 @@ public partial class App : Application
     }
 
     /// <summary>Debug builds: the WHEELHOUSE_DEBUG_OPEN practice mode ("ipod", "ipod-review", "ipod-sync",
-    /// "ipod-selected", "ipod-unsupported", "music", "cd", "cd-play", "cd-import", "cd-cover"), else null. Always null in Release.</summary>
+    /// "ipod-selected", "ipod-unsupported", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover"), else null. Always null in Release.</summary>
     public static string? PracticeOpen { get; private set; }
 
     /// <summary>Debug builds with WHEELHOUSE_DEBUG_OPEN=ipod…: the page shows a practice iPod made in %TEMP%.</summary>
@@ -198,6 +213,26 @@ public partial class App : Application
 #if DEBUG
     /// <summary>Debug builds: the temp folder for this run's settings (and the practice iPod), removed on exit.</summary>
     private string? _debugFolder;
+
+#if DEBUG
+    /// <summary>WHEELHOUSE_DEBUG_LIBRARY=<c>n</c> (practice mode only): the number of made-up songs, 0 = none.</summary>
+    private static int MadeUpSongCount() =>
+        int.TryParse(Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_LIBRARY"), out var n) && n > 0 ? n : 0;
+
+    /// <summary>Made-up songs, ten to an album, 1,500 artists and 30 genres at 50,000 (paths under the debug folder; no files).</summary>
+    private IEnumerable<Track> MadeUpSongs(int count) => Enumerable.Range(0, count).Select(i =>
+    {
+        var album = i / 10;
+        var artist = $"Artist {album % 1500:0000}";
+        return new Track
+        {
+            Path = Path.Combine(_debugFolder!, "made-up", artist, $"Album {album:0000}", $"{i % 10 + 1} Song {i}.mp3"),
+            Title = $"Song {i}", Artist = artist, AlbumArtist = artist, Album = $"Album {album:0000}", TrackNumber = i % 10 + 1,
+            Genre = $"Genre {album % 30:00}", Year = 1960 + album % 60, DurationMs = 200_000, FileSize = 1000,
+            DateAddedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(i),
+        };
+    }).ToList();
+#endif
 #endif
 
     /// <summary>Debug builds only: hooks the DEVICES list to the practice iPod. No real drive, record store or runner

@@ -52,7 +52,7 @@
             <MenuItem Header="_Edit">
                 <MenuItem Header="{Binding UndoLabel}" Command="{Binding UndoCommand}" InputGestureText="Ctrl+Z" />
                 <Separator />
-                <MenuItem Header="Select _All" Click="OnSelectAllClick" InputGestureText="Ctrl+A" IsEnabled="{Binding ShowSongList}" />
+                <MenuItem Header="Select _All" Click="OnSelectAllClick" InputGestureText="Ctrl+A" IsEnabled="{Binding ShowsSongs}" />
                 <Separator />
                 <MenuItem Header="Get _Info" Command="{Binding GetInfoCommand}" InputGestureText="Ctrl+I" />
                 <MenuItem Header="_Rating" IsEnabled="{Binding CanEditSelection}">
@@ -63,7 +63,7 @@
                     <MenuItem Header="★☆☆☆☆" Command="{Binding SetRatingCommand}" CommandParameter="1" />
                     <MenuItem Header="None" Command="{Binding SetRatingCommand}" CommandParameter="0" InputGestureText="Ctrl+0" />
                 </MenuItem>
-                <MenuItem Header="Remove from _Library…" Command="{Binding RemoveFromLibraryCommand}" IsEnabled="{Binding ShowSongList}" />
+                <MenuItem Header="Remove from _Library…" Command="{Binding RemoveFromLibraryCommand}" IsEnabled="{Binding ShowsSongs}" />
                 <Separator />
                 <MenuItem Header="Playback _Settings…" Command="{Binding PlaybackSettingsCommand}" InputGestureText="Ctrl+," />
             </MenuItem>
@@ -330,19 +330,20 @@
                         <ListBox Style="{StaticResource SidebarList}" ItemsSource="{Binding LibrarySources}" SelectedItem="{Binding SelectedSource, Converter={StaticResource SourceForList}, ConverterParameter=Library}">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Path Data="{StaticResource IconMusic}" Style="{StaticResource ListStrokeIcon}" Tag="{DynamicResource AccentBrush}" StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" />
+                                    <StackPanel x:Name="Line" Orientation="Horizontal">
+                                        <Path x:Name="Glyph" Data="{StaticResource IconMusic}" Style="{StaticResource ListStrokeIcon}" Tag="{DynamicResource AccentBrush}" StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" />
                                         <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
                                     </StackPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsNested}" Value="True"><Setter TargetName="Line" Property="Margin" Value="18,0,0,0" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Artists"><Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconArtists}" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Albums"><Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconAlbums}" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Genres"><Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconGenres}" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="RecentlyAdded"><Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconRecent}" /></DataTrigger>
+                                    </DataTemplate.Triggers>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                        <Button Style="{StaticResource LinkButton}" Command="{Binding AddMusicFolderCommand}" HorizontalContentAlignment="Left" Margin="0,2,0,0" Padding="10,7" ToolTip="Ctrl+O">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource IconFolderAdd}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Width="15" Height="15" Stretch="Uniform" Margin="0,0,10,0" />
-                                <TextBlock Text="Add Music Folder…" />
-                            </StackPanel>
-                        </Button>
 
                         <TextBlock Text="DEVICES" Style="{StaticResource SectionHeader}" />
                         <ListBox x:Name="DeviceList" Style="{StaticResource SidebarList}" ItemsSource="{Binding DeviceSources}" SelectedItem="{Binding SelectedSource, Converter={StaticResource SourceForList}, ConverterParameter=Devices}"
@@ -500,7 +501,7 @@
                 </Border>
 
                 <!-- Playlist title -->
-                <Border Padding="20,16,20,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding IsPlaylistSource, Converter={StaticResource BoolToVis}}">
+                <Border Padding="20,16,20,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Visibility="{Binding ShowSourceTitle, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="{Binding SourceTitle}" FontSize="22" FontWeight="Bold" />
                 </Border>
 
@@ -621,18 +622,34 @@
                         <TextBlock x:Name="TypeJumpText" FontSize="12" Foreground="{DynamicResource SeekPreviewText}" />
                     </Border>
 
-                    <!-- First run: empty library -->
-                    <Border Background="{DynamicResource ContentBackground}" Visibility="{Binding IsLibraryEmpty, Converter={StaticResource BoolToVis}}">
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
-                            <Path Data="{StaticResource IconMusic}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.4" Width="44" Height="44" Stretch="Uniform" HorizontalAlignment="Center" />
-                            <TextBlock Text="Add your music" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,14,0,6" />
-                            <TextBlock TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextMuted}"
-                                       Text="Choose the folder where your music lives. Wheelhouse reads it where it is (nothing is moved or copied) and keeps watching it for new songs." />
-                            <Button Style="{StaticResource AccentButton}" Content="Add Music Folder…" Command="{Binding AddMusicFolderCommand}" HorizontalAlignment="Center" Margin="0,18,0,0" Height="38" Padding="20,0" />
-                            <TextBlock Text="or drag folders onto this window" FontSize="12" Foreground="{DynamicResource TextSubtle}" HorizontalAlignment="Center" Margin="0,10,0,0" />
-                        </StackPanel>
-                    </Border>
                 </Grid>
+
+                <!-- The Artists, Albums and Genres pages. Above the welcome screen: what comes later is drawn on top. -->
+                <v:LibraryPage x:Name="TilePage" Grid.RowSpan="2" DataContext="{Binding CurrentTilePage}"
+                               Visibility="{Binding DataContext.IsTilePage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+
+                <!-- First run: empty library (it covers a page's header too) -->
+                <Border Background="{DynamicResource ContentBackground}" Visibility="{Binding ShowWelcome, Converter={StaticResource BoolToVis}}">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Grid.Row" Value="1" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsTilePage}" Value="True">
+                                    <Setter Property="Grid.Row" Value="0" />
+                                    <Setter Property="Grid.RowSpan" Value="2" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+                        <Path Data="{StaticResource IconMusic}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.4" Width="44" Height="44" Stretch="Uniform" HorizontalAlignment="Center" />
+                        <TextBlock Text="Add your music" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,14,0,6" />
+                        <TextBlock TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextMuted}"
+                                   Text="Choose the folder where your music lives. Wheelhouse reads it where it is (nothing is moved or copied) and keeps watching it for new songs." />
+                        <Button Style="{StaticResource AccentButton}" Content="Add Music Folder…" Command="{Binding AddMusicFolderCommand}" HorizontalAlignment="Center" Margin="0,18,0,0" Height="38" Padding="20,0" />
+                        <TextBlock Text="or drag folders onto this window" FontSize="12" Foreground="{DynamicResource TextSubtle}" HorizontalAlignment="Center" Margin="0,10,0,0" />
+                    </StackPanel>
+                </Border>
 
                 <!-- The selected iPod's page -->
                 <v:IpodPage Grid.RowSpan="2" DataContext="{Binding CurrentIpodPage}"

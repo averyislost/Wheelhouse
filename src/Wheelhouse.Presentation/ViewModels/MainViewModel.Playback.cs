@@ -262,6 +262,7 @@ public sealed partial class MainViewModel
             default:
                 if (_queue.Current != 0) StartQueueCurrent();
                 else if (IsCdPlayerShown) CurrentCdPlayer?.PlaySelected();
+                else if (CurrentTilePage is { } page) page.PlayWhatIsHere();
                 else if (SelectedTrackList().FirstOrDefault() is { } sel) PlayRow(_tracks.FirstOrDefault(r => r.Id == sel.Id));
                 else if (ShowCoverFlow && CenterAlbum is { } album) PlayAlbum(album);
                 else if (_tracks.Count > 0) PlayRow(_tracks[0]);

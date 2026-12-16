@@ -1,5 +1,6 @@
 using Wheelhouse.Cd;
 using Wheelhouse.Core.Library;
+using Wheelhouse.Presentation.ArtistPhotos;
 using Wheelhouse.Presentation.Services;
 using Wheelhouse.Presentation.Sync;
 
@@ -30,6 +31,9 @@ public sealed class CdImportServices : IDisposable
     public Action<string, Exception>? OnError { get; init; }
     /// <summary>The CDs the player can play. An import and Eject have the drive freed here before they open it.</summary>
     public CdPlaybackDrives Playback { get; init; } = new();
+    /// <summary>Artist photos from the same MusicBrainz client, so CDs and photos share its one request a second.
+    /// Null in the tests and the practice mode, which have their own.</summary>
+    public IArtistPhotoSearch? ArtistPhotos { get; private init; }
 
     private IReadOnlyList<IDisposable> _owned = [];
 
@@ -48,6 +52,7 @@ public sealed class CdImportServices : IDisposable
         var releases = new MusicBrainzClient(handler);
         var covers = new CoverArtClient(handler);
         var accurateRip = new AccurateRipClient(handler);
+        var wikimedia = new WikimediaClient(handler);
         return new CdImportServices
         {
             Releases = releases,
@@ -61,7 +66,8 @@ public sealed class CdImportServices : IDisposable
             Ui = ui,
             OnError = onError,
             Playback = playback ?? new(),
-            _owned = [releases, covers, accurateRip, handler],
+            ArtistPhotos = new ArtistPhotoFinder(releases, wikimedia),
+            _owned = [releases, covers, accurateRip, wikimedia, handler],
         };
     }
 

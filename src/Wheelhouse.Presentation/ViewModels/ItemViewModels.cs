@@ -53,6 +53,18 @@ public sealed class TrackRowViewModel : ObservableObject
     public void Refresh() => OnPropertyChanged(string.Empty);
 }
 
+/// <summary>Two letters shown where there is no picture.</summary>
+public static class TileText
+{
+    public static string Initials(string name)
+    {
+        var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => !w.Equals("the", StringComparison.OrdinalIgnoreCase) && char.IsLetterOrDigit(w[0])).ToList();
+        if (words.Count == 0) return "♪";
+        return words.Count == 1 ? words[0][..Math.Min(2, words[0].Length)] : $"{words[0][0]}{words[1][0]}";
+    }
+}
+
 public sealed class AlbumViewModel
 {
     public AlbumViewModel(LibraryQuery.AlbumGroup group) => Group = group;
@@ -68,16 +80,7 @@ public sealed class AlbumViewModel
     public string ArtworkPath => Group.FirstTrack.Path;
 
     /// <summary>Two letters shown on albums with no artwork.</summary>
-    public string Initials
-    {
-        get
-        {
-            var words = Group.Title.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .Where(w => !w.Equals("the", StringComparison.OrdinalIgnoreCase) && char.IsLetterOrDigit(w[0])).ToList();
-            if (words.Count == 0) return "♪";
-            return words.Count == 1 ? words[0][..Math.Min(2, words[0].Length)] : $"{words[0][0]}{words[1][0]}";
-        }
-    }
+    public string Initials => TileText.Initials(Group.Title);
 }
 
 /// <summary>An entry in a column of the column browser. Value null means "All".</summary>
@@ -95,6 +98,12 @@ public enum SourceKind
     Ipod,
     /// <summary>An audio CD in a drive (also under DEVICES, with its own page).</summary>
     Cd,
+    /// <summary>The pages of tiles under Music.</summary>
+    Artists,
+    Albums,
+    Genres,
+    /// <summary>The song list with the newest songs.</summary>
+    RecentlyAdded,
 }
 
 public sealed class SourceItem : ObservableObject
@@ -120,10 +129,14 @@ public sealed class SourceItem : ObservableObject
     /// <summary>Which sidebar list shows it: "Library", "Devices" or "Playlists".</summary>
     public string Group => Kind switch
     {
-        SourceKind.Music => "Library",
+        SourceKind.Music or SourceKind.Artists or SourceKind.Albums or SourceKind.Genres or SourceKind.RecentlyAdded => "Library",
         SourceKind.Ipod or SourceKind.Cd => "Devices",
         _ => "Playlists",
     };
+    /// <summary>Shown indented under Music.</summary>
+    public bool IsNested => Kind is SourceKind.Artists or SourceKind.Albums or SourceKind.Genres or SourceKind.RecentlyAdded;
+    /// <summary>A page of tiles in place of the song list.</summary>
+    public bool IsTilePage => Kind is SourceKind.Artists or SourceKind.Albums or SourceKind.Genres;
     public bool IsPlaylist => Kind is SourceKind.Playlist or SourceKind.SmartPlaylist;
     public bool IsSmart => Kind == SourceKind.SmartPlaylist;
     public bool CanAcceptSongs => Kind == SourceKind.Playlist;

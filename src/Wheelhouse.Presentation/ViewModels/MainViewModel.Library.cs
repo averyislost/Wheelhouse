@@ -3,6 +3,7 @@ using Wheelhouse.Core.Models;
 using Wheelhouse.Core.Util;
 using Wheelhouse.Presentation.Mvvm;
 using Wheelhouse.Presentation.Services;
+using Wheelhouse.Presentation.ViewModels.Library;
 
 namespace Wheelhouse.Presentation.ViewModels;
 
@@ -49,6 +50,7 @@ public sealed partial class MainViewModel
     {
         null => HasSelection,
         AlbumViewModel => true,
+        LibraryTile tile => tile.Kind != TileKind.Genre,
         BrowserTarget b => b.Item.Value is not null && b.Column != BrowserColumn.Genre,
         _ => false,
     };
@@ -380,6 +382,11 @@ public static class LibraryRemoval
         {
             case AlbumViewModel a:
                 return (InOrder(library.Where(t => t.AlbumKey == a.Key)), $"the album “{a.Title}”", false);
+            case LibraryTile { Album: { } album }:
+                return WholeTarget(library, album, selectedArtist);
+            case LibraryTile { Kind: TileKind.Artist } tile:   // its key is the album artist, trimmed and lower case; "" = none
+                return (InOrder(library.Where(t => Same(t.EffectiveAlbumArtist, tile.Key))),
+                    tile.Key.Length == 0 ? "everything without an artist" : $"everything by “{tile.Title}”", false);
             case BrowserTarget { Column: BrowserColumn.Artist, Item.Value: { } artist }:
                 return (InOrder(library.Where(t => Same(t.EffectiveAlbumArtist, artist))), $"everything by “{artist}”", false);
             case BrowserTarget { Column: BrowserColumn.Album, Item.Value: { } album }:

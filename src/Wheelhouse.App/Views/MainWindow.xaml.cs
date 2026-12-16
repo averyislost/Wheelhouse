@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         SongGrid.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(OnSongGridDragPress));
         SetUpColumns();   // the remembered columns (MainWindow.Columns)
         SetUpTaskbar();   // thumbnail buttons and progress (MainWindow.Taskbar)
+        SetUpTilePage();   // menus, drags and stars of the Artists, Albums and Genres pages (MainWindow.LibraryPages)
         // The seek bar's hover time closes with the window going to the back or being minimised.
         Deactivated += (_, _) => SeekPreviewPopup.IsOpen = false;
         StateChanged += (_, _) => SeekPreviewPopup.IsOpen = false;
@@ -60,6 +61,7 @@ public partial class MainWindow : Window
                 catch (Exception ex) { Services.Log.Error("Debug open " + mode, ex); }
             };
         }
+        if (App.PracticeOpen is not null) Practice.ShotHook.Start(this);   // WHEELHOUSE_DEBUG_SHOTS: pictures of this window
         switch (Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_OPEN"))
         {
             case "playback":
@@ -93,7 +95,7 @@ public partial class MainWindow : Window
 
 #if DEBUG
     /// <summary>Debug hook: selects the practice iPod, then (by mode) opens Review, starts the scripted sync, or picks
-    /// a playlist and an artist in Selected mode. In the CD modes it selects the practice CD; "cd-play" plays it, muted, and
+    /// a playlist and an artist in Selected mode. "recent" opens the Recently Added page. In the CD modes it selects the practice CD; "cd-play" plays it, muted, and
     /// "cd-import" imports it.</summary>
     private async Task OpenPracticeIpodAsync(string mode)
     {
@@ -101,6 +103,15 @@ public partial class MainWindow : Window
         {
             // Same safe practice run, but the main Music view stays in front (screenshots of the menu bar, dividers…).
             _vm.SelectedSource = _vm.MusicSource;
+            return;
+        }
+        SourceKind? view = mode switch
+        {
+            "artists" => SourceKind.Artists, "albums" => SourceKind.Albums, "genres" => SourceKind.Genres, "recent" => SourceKind.RecentlyAdded, _ => null,
+        };
+        if (view is { } kind)
+        {
+            _vm.SelectedSource = _vm.LibrarySources.First(s => s.Kind == kind);
             return;
         }
         var cd = mode is "cd" or "cd-play" or "cd-import" or "cd-cover";
@@ -367,7 +378,8 @@ public partial class MainWindow : Window
         if (typing && e.Key == Key.Escape && ReferenceEquals(Keyboard.FocusedElement, SearchBox))
         {
             _vm.SearchText = "";
-            SongGrid.Focus();
+            if (_vm.IsTilePage) TilePage.Focus();
+            else SongGrid.Focus();
             e.Handled = true;
             return;
         }
@@ -382,7 +394,7 @@ public partial class MainWindow : Window
                 case Key.Z when !typing: _vm.UndoCommand.Execute(null); e.Handled = true; return;
                 case Key.Right when !typing: _vm.Next(); e.Handled = true; return;
                 case Key.Left when !typing: _vm.Previous(); e.Handled = true; return;
-                case Key.A when !typing && _vm.ShowSongList: SelectAllSongs(); e.Handled = true; return;   // in the search box it selects the text
+                case Key.A when !typing && _vm.ShowsSongs: SelectAllSongs(); e.Handled = true; return;   // in the search box it selects the text
                 case Key.Up: _vm.Volume += VolumeStep; e.Handled = true; return;
                 case Key.Down: _vm.Volume -= VolumeStep; e.Handled = true; return;
                 case Key.L: _vm.FocusNowPlayingCommand.Execute(null); e.Handled = true; return;
@@ -480,7 +492,7 @@ public partial class MainWindow : Window
         else if (e.Key == Key.Delete && Keyboard.Modifiers == ModifierKeys.None)
         {
             // Music: remove from the library (asks first). A regular playlist: remove from the playlist only.
-            if (_vm.IsMusicSource) _vm.RemoveFromLibraryCommand.Execute(null);
+            if (_vm.DeleteMeansLibrary) _vm.RemoveFromLibraryCommand.Execute(null);
             else if (_vm.SelectedSource?.Kind == SourceKind.Playlist) _vm.RemoveFromPlaylistCommand.Execute(null);
             e.Handled = true;
         }
@@ -599,7 +611,12 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        FillSongMenu(menu);
+    }
 
+    /// <summary>The menu of the selected songs: the song list's, and a page of tiles' open album's.</summary>
+    private void FillSongMenu(ContextMenu menu)
+    {
         menu.Items.Add(Item("Play", _vm.PlaySelectedCommand, "Enter"));
         menu.Items.Add(Item("Play Next", _vm.PlayNextCommand));
         menu.Items.Add(Item("Add to Up Next", _vm.AddToUpNextCommand));
@@ -633,7 +650,7 @@ public partial class MainWindow : Window
         var inPlaylist = _vm.SelectedSource?.Kind == SourceKind.Playlist;
         if (inPlaylist)
             menu.Items.Add(Item("Remove from Playlist", _vm.RemoveFromPlaylistCommand, "Delete"));
-        menu.Items.Add(Item("Remove from Library…", _vm.RemoveFromLibraryCommand, _vm.IsMusicSource ? "Delete" : null));
+        menu.Items.Add(Item("Remove from Library…", _vm.RemoveFromLibraryCommand, _vm.DeleteMeansLibrary ? "Delete" : null));
 
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Show in File Explorer", _vm.ShowInExplorerCommand));
@@ -857,6 +874,11 @@ public partial class MainWindow : Window
 
     private void SelectAllSongs()
     {
+        if (_vm.CurrentTilePage is { } page)
+        {
+            page.SelectAll();
+            return;
+        }
         if (!_vm.ShowSongList) return;
         SongGrid.Focus();
         SongGrid.SelectAll();

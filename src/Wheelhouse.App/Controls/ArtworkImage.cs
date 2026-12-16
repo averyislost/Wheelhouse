@@ -22,10 +22,22 @@ public sealed class ArtworkImage : Image
 
     public static readonly DependencyProperty HasArtworkProperty = HasArtworkKey.DependencyProperty;
 
+    private ArtworkCache.Request? _request;
+    private bool _again;
+
     public ArtworkImage()
     {
         Stretch = Stretch.UniformToFill;
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible && _request is { IsDropped: false } waiting)
+            {
+                waiting.Drop();
+                _again = true;
+            }
+            else if (IsVisible && _again) Reload();
+        };
     }
 
     public string? TrackPath
@@ -52,6 +64,9 @@ public sealed class ArtworkImage : Image
 
     private async void Reload()
     {
+        _request?.Drop();
+        _request = null;
+        _again = false;
         var path = TrackPath;
         var size = DecodeSize;
         if (Picture is { Length: > 0 } picture)
@@ -74,7 +89,10 @@ public sealed class ArtworkImage : Image
         }
 
         Apply(null);
-        var image = await ArtworkCache.GetAsync(path, size);
+        var request = _request = new ArtworkCache.Request();
+        var image = await ArtworkCache.GetAsync(path, size, request);
+        if (request.IsDropped) return;   // scrolled away, or another cover is wanted now
+        if (ReferenceEquals(request, _request)) _request = null;
         if (path == TrackPath && size == DecodeSize && Picture is not { Length: > 0 }) Apply(image); // still wanted?
     }
 

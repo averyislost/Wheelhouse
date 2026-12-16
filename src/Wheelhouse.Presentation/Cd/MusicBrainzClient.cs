@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Wheelhouse.Cd;
+using Wheelhouse.Presentation.ArtistPhotos;
 
 namespace Wheelhouse.Presentation.Cd;
 
@@ -26,17 +27,22 @@ public sealed class MusicBrainzClient(HttpMessageHandler handler, LookupOptions?
 
     public async Task<ReleaseLookupResult> LookupAsync(CdToc toc, CancellationToken ct)
     {
-        var discId = DiscIds.MusicBrainz(toc);
-        var audioCount = toc.AudioTracks.Count;
-        var byId = await _http.GetAsync($"{Root}{Uri.EscapeDataString(discId)}?{Inc}", "application/json", ct).ConfigureAwait(false);
-        if (byId.Ok && Parse(byId.Body!, discId, audioCount) is { Count: > 0 } known) return new ReleaseLookupResult(known, false);
-        if (!byId.Ok && !byId.NotFound) return ReleaseLookupResult.Unavailable;
-        // Not known, or an answer without releases: MusicBrainz sends its "CD stub" (names someone typed in, not a release) when that is all it has.
+        Interlocked.Increment(ref _forCds);
+        try
+        {
+            var discId = DiscIds.MusicBrainz(toc);
+            var audioCount = toc.AudioTracks.Count;
+            var byId = await _http.GetAsync($"{Root}{Uri.EscapeDataString(discId)}?{Inc}", "application/json", ct).ConfigureAwait(false);
+            if (byId.Ok && Parse(byId.Body!, discId, audioCount) is { Count: > 0 } known) return new ReleaseLookupResult(known, false);
+            if (!byId.Ok && !byId.NotFound) return ReleaseLookupResult.Unavailable;
+            // Not known, or an answer without releases: MusicBrainz sends its "CD stub" (names someone typed in, not a release) when that is all it has.
 
-        var tocText = DiscIds.MusicBrainzToc(toc).Replace(' ', '+');
-        var fuzzy = await _http.GetAsync($"{Root}-?toc={tocText}&{Inc}", "application/json", ct).ConfigureAwait(false);
-        if (fuzzy.Ok) return new ReleaseLookupResult(Parse(fuzzy.Body!, discId, audioCount), false);
-        return fuzzy.NotFound ? ReleaseLookupResult.NotFound : ReleaseLookupResult.Unavailable;
+            var tocText = DiscIds.MusicBrainzToc(toc).Replace(' ', '+');
+            var fuzzy = await _http.GetAsync($"{Root}-?toc={tocText}&{Inc}", "application/json", ct).ConfigureAwait(false);
+            if (fuzzy.Ok) return new ReleaseLookupResult(Parse(fuzzy.Body!, discId, audioCount), false);
+            return fuzzy.NotFound ? ReleaseLookupResult.NotFound : ReleaseLookupResult.Unavailable;
+        }
+        finally { Interlocked.Decrement(ref _forCds); }
     }
 
     // ---------- For "Look Up Cover…": by name, only when the person asks ----------
@@ -45,17 +51,27 @@ public sealed class MusicBrainzClient(HttpMessageHandler handler, LookupOptions?
     /// <paramref name="artist"/> is left out of the question.</summary>
     internal async Task<IReadOnlyList<string>?> FindAlbumsAsync(string artist, string album, CancellationToken ct)
     {
-        var query = $"releasegroup:{Phrase(album)}" + (string.IsNullOrWhiteSpace(artist) ? "" : $" AND artist:{Phrase(artist)}");
-        var answer = await _http.GetAsync($"{AlbumRoot}?query={Uri.EscapeDataString(query)}&fmt=json&limit=10", "application/json", ct).ConfigureAwait(false);
-        return answer.Ok ? Items(answer.Body!, "release-groups", g => NullIfEmpty(Text(g, "id"))) : null;
+        Interlocked.Increment(ref _forCds);
+        try
+        {
+            var query = $"releasegroup:{Phrase(album)}" + (string.IsNullOrWhiteSpace(artist) ? "" : $" AND artist:{Phrase(artist)}");
+            var answer = await _http.GetAsync($"{AlbumRoot}?query={Uri.EscapeDataString(query)}&fmt=json&limit=10", "application/json", ct).ConfigureAwait(false);
+            return answer.Ok ? Items(answer.Body!, "release-groups", g => NullIfEmpty(Text(g, "id"))) : null;
+        }
+        finally { Interlocked.Decrement(ref _forCds); }
     }
 
     /// <summary>The editions of an album that have a front cover in the Cover Art Archive; null = no answer.</summary>
     internal async Task<IReadOnlyList<CoverEdition>?> EditionsWithCoverAsync(string releaseGroupId, CancellationToken ct)
     {
         if (!Guid.TryParseExact(releaseGroupId, "D", out var id)) return [];
-        var answer = await _http.GetAsync($"{ReleaseRoot}?release-group={id:D}&fmt=json&limit=100", "application/json", ct).ConfigureAwait(false);
-        return answer.Ok ? Items(answer.Body!, "releases", Edition) : null;
+        Interlocked.Increment(ref _forCds);
+        try
+        {
+            var answer = await _http.GetAsync($"{ReleaseRoot}?release-group={id:D}&fmt=json&limit=100", "application/json", ct).ConfigureAwait(false);
+            return answer.Ok ? Items(answer.Body!, "releases", Edition) : null;
+        }
+        finally { Interlocked.Decrement(ref _forCds); }
     }
 
     private static CoverEdition? Edition(JsonElement release)
@@ -64,6 +80,47 @@ public sealed class MusicBrainzClient(HttpMessageHandler handler, LookupOptions?
             || !release.TryGetProperty("cover-art-archive", out var art) || art.ValueKind != JsonValueKind.Object
             || !art.TryGetProperty("front", out var front) || front.ValueKind != JsonValueKind.True) return null;
         return new CoverEdition(id, ReleaseChoice.Describe(Text(release, "title"), Year(Text(release, "date")), Text(release, "country"), Text(release, "disambiguation")));
+    }
+
+    // ---------- For artist photos ----------
+
+    private int _forCds;
+    /// <summary>A CD's look-up is running or waiting: photo look-ups let it go first.</summary>
+    public bool IsBusyWithCd => Volatile.Read(ref _forCds) > 0;
+
+    /// <summary>The MusicBrainz id of the artist who made one of these albums; Found = false when there is none or more than
+    /// one, null = no answer.</summary>
+    internal async Task<(bool Found, string Id)?> FindArtistAsync(string artist, IReadOnlyList<string> albums, CancellationToken ct)
+    {
+        var query = $"artist:{Phrase(artist)} AND ({string.Join(" OR ", albums.Select(a => "releasegroup:" + Phrase(a)))})";
+        var answer = await _http.GetAsync($"{AlbumRoot}?query={Uri.EscapeDataString(query)}&fmt=json&limit=25", "application/json", ct).ConfigureAwait(false);
+        if (!answer.Ok) return null;
+        return MatchArtist(answer.Body!, artist, albums) is { } id ? (true, id) : (false, "");
+    }
+
+    /// <summary>The one artist credited alone, with this name, on an album with one of these titles.</summary>
+    internal static string? MatchArtist(byte[] json, string artist, IReadOnlyList<string> albums)
+    {
+        var ids = Items(json, "release-groups", group =>
+        {
+            if (!albums.Any(a => ArtistNames.SameTitle(a, Text(group, "title") ?? ""))) return null;
+            if (!group.TryGetProperty("artist-credit", out var credit) || credit.ValueKind != JsonValueKind.Array || credit.GetArrayLength() != 1) return null;
+            var one = credit[0];
+            if (one.ValueKind != JsonValueKind.Object || !one.TryGetProperty("artist", out var by) || by.ValueKind != JsonValueKind.Object) return null;
+            var wanted = ArtistNames.Plain(artist);
+            return ArtistNames.Plain(Text(one, "name") ?? "") == wanted || ArtistNames.Plain(Text(by, "name") ?? "") == wanted ? NullIfEmpty(Text(by, "id")) : null;
+        }).Distinct().ToList();
+        return ids.Count == 1 ? ids[0] : null;
+    }
+
+    /// <summary>The artist's Wikidata entry ("Q…"); "" when MusicBrainz has no link to one, null = no answer.</summary>
+    internal async Task<string?> WikidataIdAsync(string artistId, CancellationToken ct)
+    {
+        if (!Guid.TryParseExact(artistId, "D", out var id)) return "";
+        var answer = await _http.GetAsync($"https://musicbrainz.org/ws/2/artist/{id:D}?inc=url-rels&fmt=json", "application/json", ct).ConfigureAwait(false);
+        if (!answer.Ok) return answer.NotFound ? "" : null;
+        return Items(answer.Body!, "relations", r => Text(r, "type") == "wikidata" && r.TryGetProperty("url", out var url) && url.ValueKind == JsonValueKind.Object
+            ? Text(url, "resource")?.Split('/')[^1] : null).FirstOrDefault(q => q is ['Q', .. var digits] && digits.All(char.IsAsciiDigit)) ?? "";
     }
 
     /// <summary>A text as a quoted phrase of MusicBrainz's search language.</summary>

@@ -60,10 +60,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _libraryRefreshTimer = new Timer(_ => _ui.Post(() => Refresh()), null, Timeout.Infinite, Timeout.Infinite);
 
         MusicSource = new SourceItem(SourceKind.Music, "Music");
-        LibrarySources = new ObservableCollection<SourceItem> { MusicSource };
+        LibrarySources = new ObservableCollection<SourceItem> { MusicSource, new(SourceKind.Artists, "Artists"),
+            new(SourceKind.Albums, "Albums"), new(SourceKind.Genres, "Genres"), new(SourceKind.RecentlyAdded, "Recently Added") };
         Playlists = new ObservableCollection<SourceItem>();
         UpNext = new ObservableCollection<QueueItemViewModel>();
         InitDevices();
+        InitTilePages();
 
         CreateCommands();
         CreateSleepTimerCommands();
@@ -99,6 +101,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(ShowBrowser));
             OnPropertyChanged(nameof(SourceTitle));
             OnSelectedSourceChangedForDevices(value);
+            OnSelectedSourceChangedForViews();
             Refresh();
         }
     }
@@ -118,7 +121,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var again = Playlists.FirstOrDefault(p => p.PlaylistId == selectedId);
             _selectedSource = again ?? MusicSource;
             OnPropertyChanged(nameof(SelectedSource));
-            if (again is null) Refresh();
+            if (again is null)
+            {
+                OnSelectedSourceChangedForViews();
+                Refresh();
+            }
         }
     }
 
@@ -244,6 +251,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(IsLibraryEmpty));
         OnPropertyChanged(nameof(NowSubtitle));
+        OnPropertyChanged(nameof(ShowWelcome));
     }
 
     /// <summary>The view keeps this in sync with the list's selection.</summary>
@@ -264,7 +272,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool HasSelection => SelectedTrackList().Count > 0;
 
     /// <summary>Songs are selected and their list is on screen, so Get Info and Rating may change them.</summary>
-    public bool CanEditSelection => ShowSongList && HasSelection;
+    public bool CanEditSelection => ShowsSongs && HasSelection;
 
     public int SelectionStars
     {
@@ -275,21 +283,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public TrackSortColumn SortColumn => _settings.SortColumn;
-    public bool SortAscending => _settings.SortAscending;
+    public TrackSortColumn SortColumn => IsRecentSource ? _recentSort : _settings.SortColumn;
+    public bool SortAscending => IsRecentSource ? _recentAscending : _settings.SortAscending;
 
     public void SortBy(TrackSortColumn column)
     {
-        if (_settings.SortColumn == column) _settings.SortAscending = !_settings.SortAscending;
-        else
-        {
-            _settings.SortColumn = column;
-            _settings.SortAscending = column is not (TrackSortColumn.Rating or TrackSortColumn.Plays or TrackSortColumn.DateAdded or TrackSortColumn.LastPlayed or TrackSortColumn.Skips);
-        }
-        OnPropertyChanged(nameof(SortColumn));
-        OnPropertyChanged(nameof(SortAscending));
+        var ascending = SortColumn == column
+            ? !SortAscending
+            : column is not (TrackSortColumn.Rating or TrackSortColumn.Plays or TrackSortColumn.DateAdded or TrackSortColumn.LastPlayed or TrackSortColumn.Skips);
+        SetSort(column, ascending);
         if (ShowCoverFlow) SetViewMode(LibraryViewMode.Browser); // Cover Flow always lists the album in order
         else Refresh();
+    }
+
+    private void SetSort(TrackSortColumn column, bool ascending)
+    {
+        if (IsRecentSource) (_recentSort, _recentAscending) = (column, ascending);
+        else (_settings.SortColumn, _settings.SortAscending) = (column, ascending);
+        OnPropertyChanged(nameof(SortColumn));
+        OnPropertyChanged(nameof(SortAscending));
     }
 
     /// <summary>
@@ -298,9 +310,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool ClearSortIfBy(TrackSortColumn column)
     {
-        if (column == TrackSortColumn.None || _settings.SortColumn != column) return false;
-        _settings.SortColumn = TrackSortColumn.None;
-        _settings.SortAscending = true;
+        if (column == TrackSortColumn.None) return false;
+        var shown = SortColumn == column;
+        if (_recentSort == column) (_recentSort, _recentAscending) = (TrackSortColumn.None, true);
+        var saved = _settings.SortColumn == column;
+        if (saved) (_settings.SortColumn, _settings.SortAscending) = (TrackSortColumn.None, true);
+        if (!shown) return saved;
         OnPropertyChanged(nameof(SortColumn));
         OnPropertyChanged(nameof(SortAscending));
         if (!ShowCoverFlow) Refresh();
@@ -370,10 +385,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             UpdateStatus();
             return;
         }
+        if (CurrentTilePage is { } page) { await RefreshTilePage(page, version); return; }
         var search = _searchText;
         var mode = _settings.ViewMode;
-        var sortColumn = _settings.SortColumn;
-        var ascending = _settings.SortAscending;
+        var sortColumn = SortColumn;
+        var ascending = SortAscending;
         var genre = _selectedGenre?.Value;
         var artist = _selectedArtist?.Value;
         var album = _selectedAlbumItem?.Value;
@@ -384,9 +400,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             result = await Task.Run(() =>
             {
-                IReadOnlyList<Track> baseList = source.Kind == SourceKind.Music
-                    ? _library.Snapshot()
-                    : _library.GetPlaylistTracks(source.PlaylistId);
+                IReadOnlyList<Track> baseList = source.Kind switch
+                {
+                    SourceKind.Music => _library.Snapshot(),
+                    SourceKind.RecentlyAdded => LibraryQuery.RecentlyAdded(_library.Snapshot()),
+                    _ => _library.GetPlaylistTracks(source.PlaylistId),
+                };
                 var filtered = LibraryQuery.Search(baseList, search);
 
                 if (source.Kind != SourceKind.Music)
@@ -520,6 +539,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string BaseStatus()
     {
         if (_activity is not null) return _activity;
+        if (CurrentTilePage is { } page && _library.Count > 0) return page.StatusText;
         var totals = _selectedSource?.IsDevice == true && _libraryTotals is { } library ? library : ListTotals.Of(_tracks.Select(r => r.Track));
         if (totals.Songs == 0)
             return _library.Count == 0 ? "Your library is empty. Choose Add Music Folder to get started." : "No songs";

@@ -17,9 +17,17 @@ public static class ArtworkCache
     private static readonly object Lock = new();
     private static readonly Dictionary<string, LinkedListNode<(string key, ImageSource? image)>> Memory = new();
     private static readonly LinkedList<(string key, ImageSource? image)> Recent = new();
-    private static readonly Dictionary<string, Task<ImageSource?>> InFlight = new();
+    private static readonly Dictionary<string, (Task<ImageSource?> Task, List<Request> Waiting)> InFlight = new();
     private static readonly SemaphoreSlim Throttle = new(3);
     private static string _diskFolder = Path.Combine(Path.GetTempPath(), "WheelhouseArtwork");
+
+    /// <summary>Someone waiting for a cover. <see cref="Drop"/> when it has scrolled away: a cover nobody waits for is not read.</summary>
+    public sealed class Request
+    {
+        private volatile bool _dropped;
+        public bool IsDropped => _dropped;
+        public void Drop() => _dropped = true;
+    }
 
     public static void Initialize(string diskFolder)
     {
@@ -57,15 +65,20 @@ public static class ArtworkCache
             }
     }
 
-    public static Task<ImageSource?> GetAsync(string trackPath, int size)
+    public static Task<ImageSource?> GetAsync(string trackPath, int size, Request? request = null)
     {
         if (TryGetCached(trackPath, size, out var cached)) return Task.FromResult(cached);
         var key = Key(trackPath, size);
         lock (Lock)
         {
-            if (InFlight.TryGetValue(key, out var running)) return running;
+            request ??= new Request();
+            if (InFlight.TryGetValue(key, out var running))
+            {
+                running.Waiting.Add(request);
+                return running.Task;
+            }
             var task = Task.Run(() => LoadAsync(trackPath, size, key));
-            InFlight[key] = task;
+            InFlight[key] = (task, [request]);
             return task;
         }
     }
@@ -73,6 +86,13 @@ public static class ArtworkCache
     private static async Task<ImageSource?> LoadAsync(string trackPath, int size, string key)
     {
         await Throttle.WaitAsync().ConfigureAwait(false);
+        lock (Lock)
+            if (InFlight.TryGetValue(key, out var load) && load.Waiting.TrueForAll(r => r.IsDropped))
+            {
+                InFlight.Remove(key);   // in the same lock as the check: a newcomer starts a new load
+                Throttle.Release();
+                return null;            // not remembered as "no cover"
+            }
         ImageSource? image = null;
         try
         {
@@ -129,6 +149,14 @@ public static class ArtworkCache
         catch { return null; }   // unreadable image data: show the placeholder
     });
 
+    /// <summary>An artist's photo file, read and decoded in the background at its own size (the store already keeps it small);
+    /// null if it can't be read.</summary>
+    public static Task<ImageSource?> DecodePhotoAsync(string path) => Task.Run(() =>
+    {
+        try { return Decode(File.ReadAllBytes(path), 0); }
+        catch { return null; }   // missing or unreadable: show the album art
+    });
+
     private static ImageSource? Decode(byte[] bytes, int size)
     {
         using var stream = new MemoryStream(bytes);
@@ -136,7 +164,7 @@ public static class ArtworkCache
         bmp.BeginInit();
         bmp.CacheOption = BitmapCacheOption.OnLoad;
         bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-        bmp.DecodePixelWidth = size;
+        if (size > 0) bmp.DecodePixelWidth = size;
         bmp.StreamSource = stream;
         bmp.EndInit();
         bmp.Freeze(); // lets the UI thread use an image made on a background thread

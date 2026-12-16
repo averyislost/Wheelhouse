@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Wheelhouse.Core.Library;
 using Wheelhouse.Core.Models;
 using Wheelhouse.IPod.ITunesDb;
 
@@ -93,10 +94,5 @@ public static class IpodSongFacts
     /// The genre the iPod gets: only the first of several ("Hip hop; Reggae; Rock" → "Hip hop"), so the iPod's Genres
     /// menu doesn't fill up with combinations (averyislost's choice; the library keeps them all).
     /// </summary>
-    public static string IpodGenre(string? genre)
-    {
-        var text = genre ?? "";
-        var cut = text.IndexOf("; ", StringComparison.Ordinal);
-        return (cut < 0 ? text : text[..cut]).Trim();
-    }
+    public static string IpodGenre(string? genre) => GenreText.First(genre);
 }

@@ -8,6 +8,18 @@ public enum RemoveChoice { Cancel, LibraryOnly, RecycleBin }
 /// <summary>Things only the window layer can do. The WPF app implements this.</summary>
 public interface IUiServices
 {
+    /// <summary>Shows the "Choose Artist Photo" window (modal). True if the person clicked "Use This Photo".</summary>
+    bool ShowArtistPhotos(ArtistPhotoViewModel viewModel);
+
+    /// <summary>Asks for a picture file; null = cancelled.</summary>
+    string? PickPicture(string title);
+
+    /// <summary>The file as a JPEG or PNG of a sensible size; null = not a picture. Slow: not for the UI thread.</summary>
+    byte[]? ReadPicture(string path);
+
+    /// <summary>Shows a photo's credit; "Open File Page" opens <paramref name="page"/> in the browser.</summary>
+    void ShowPhotoCredit(string title, string message, string page);
+
     /// <summary>Runs an action on the UI thread.</summary>
     void Post(Action action);
 

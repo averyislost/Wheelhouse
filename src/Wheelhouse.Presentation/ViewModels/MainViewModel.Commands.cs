@@ -74,7 +74,7 @@ public sealed partial class MainViewModel
     /// <summary>Play/Pause would do something: a song is loaded, or there is one to start (the selection, the list,
     /// Cover Flow's centre album, the CD on screen). Mirrors <see cref="PlayPause"/>.</summary>
     public bool CanPlayPause =>
-        HasNowPlaying || _queue.Current != 0 || (IsCdPlayerShown ? CurrentCdPlayer!.CanPlay : HasSelection || _tracks.Count > 0 || (ShowCoverFlow && CenterAlbum is not null));
+        HasNowPlaying || _queue.Current != 0 || (IsCdPlayerShown ? CurrentCdPlayer!.CanPlay : CurrentTilePage is { IsEmpty: false } || HasSelection || _tracks.Count > 0 || (ShowCoverFlow && CenterAlbum is not null));
 
     /// <summary>Show in File Explorer has a song to show: the selected one, else the one playing (a CD's song has no file).</summary>
     public bool CanShowInExplorer => HasSelection || (HasNowPlaying && !CdTracks.IsCd(NowPlayingId));
@@ -82,7 +82,8 @@ public sealed partial class MainViewModel
     /// <summary>Keeps <see cref="CanPlayPause"/> and <see cref="CanShowInExplorer"/> up to date (called once, from the constructor).</summary>
     private void TrackMenuState() => PropertyChanged += (_, e) =>
     {
-        if (e.PropertyName is nameof(HasNowPlaying) or nameof(NowPlayingId) or nameof(HasSelection) or nameof(IsListEmpty) or nameof(CenterAlbum) or nameof(ShowCoverFlow))
+        if (e.PropertyName is nameof(HasNowPlaying) or nameof(NowPlayingId) or nameof(HasSelection) or nameof(IsListEmpty) or nameof(CenterAlbum) or nameof(ShowCoverFlow)
+            or nameof(CurrentTilePage) or nameof(StatusText))
         {
             OnPropertyChanged(nameof(CanPlayPause));
             OnPropertyChanged(nameof(CanShowInExplorer));
@@ -141,7 +142,11 @@ public sealed partial class MainViewModel
         ShowBrowserCommand = new RelayCommand(() => SetViewMode(LibraryViewMode.Browser));
         PlayRowCommand = new RelayCommand(p => PlayRow(p as TrackRowViewModel));
         PlayAlbumCommand = new RelayCommand(p => PlayAlbum(p as AlbumViewModel ?? CenterAlbum));
-        PlaySelectedCommand = new RelayCommand(() => PlayRow(_selectedRows.OfType<TrackRowViewModel>().FirstOrDefault()));
+        PlaySelectedCommand = new RelayCommand(() =>
+        {
+            if (CurrentTilePage is { } page) page.PlayWhatIsHere();
+            else PlayRow(_selectedRows.OfType<TrackRowViewModel>().FirstOrDefault());
+        });
         PlayNextCommand = new RelayCommand(() => QueueSelection(next: true));
         AddToUpNextCommand = new RelayCommand(() => QueueSelection(next: false));
         PlayFromUpNextCommand = new RelayCommand(p =>

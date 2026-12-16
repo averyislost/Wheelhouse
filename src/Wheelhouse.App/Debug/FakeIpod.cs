@@ -23,11 +23,13 @@ public static class FakeIpod
 
     /// <summary>The WHEELHOUSE_DEBUG_OPEN values that run the practice mode (App and MainWindow both match through
     /// <see cref="ModeFor"/>). "music" runs it the same way (temp library copy and settings, no scan, no real iPod
-    /// watcher, the practice iPod under DEVICES) but stays on the Music view, for screenshots of the main window.
+    /// watcher, the practice iPod under DEVICES) but stays on the Music view, for screenshots of the main window;
+    /// "recent" does the same but opens the Recently Added page, and "artists", "albums" and "genres" open those pages.
+    /// With WHEELHOUSE_DEBUG_LIBRARY=<n> (say 50000) the library is n made-up songs instead of a copy of the real one.
     /// "ipod-unsupported" shows the practice iPod as an iPod nano (4th generation), so Sync is off with its reason.
     /// "cd" adds a practice CD (<c>PracticeCd</c> in Presentation) and shows the page that plays it; "cd-play" also plays
     /// it, muted; "cd-import" imports it, into the temp folder; "cd-cover" opens its Look Up Cover window (made-up covers).</summary>
-    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-unsupported", "music", "cd", "cd-play", "cd-import", "cd-cover"];
+    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-unsupported", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover"];
 
     /// <summary>The practice CD's converter: the usual one, else the copy in the project's tools\ffmpeg (build.cmd puts
     /// it beside the app, a Debug build doesn't). Null when neither is there: Import is then off with its reason.</summary>
@@ -220,6 +222,50 @@ public sealed class PracticeIpodAccess : IIpodAccess
         public IpodSyncResult Run(string ipodRoot, IpodSyncPlan plan, IpodSyncInput input,
             IProgress<IpodSyncProgress>? progress = null, CancellationToken ct = default, bool startFresh = false) =>
             throw new InvalidOperationException("The practice iPod never syncs for real.");
+    }
+}
+
+/// <summary>
+/// Practice mode (WHEELHOUSE_DEBUG_OPEN=artists…): stands in for the online photo search, and makes no request of any kind.
+/// It draws seven photos, on the dispatcher, 300 ms apart: plain colours with the artist's initials, by turns 990 x 360 and
+/// 400 x 600 (to see them cropped from the middle). One artist in three has none.
+/// </summary>
+public sealed class DrawnPhotos(System.Windows.Threading.Dispatcher dispatcher) : Wheelhouse.Presentation.ArtistPhotos.IArtistPhotoSearch
+{
+    public async Task<bool> SearchAsync(Wheelhouse.Presentation.ArtistPhotos.ArtistPhotoQuestion question, Action<Wheelhouse.Presentation.ArtistPhotos.ArtistPhoto> found, CancellationToken ct)
+    {
+        var hash = question.Artist.Sum(c => c);   // the same artist always gets the same answer
+        for (var i = 0; i < 7; i++)
+        {
+            await Task.Delay(300, ct);
+            if (hash % 3 == 2) continue;
+            var (wide, n) = (i % 2 == 0, hash + i * 11);
+            var bytes = await dispatcher.InvokeAsync(() => Draw(question.Artist, wide ? 990 : 400, wide ? 360 : 600, n));
+            found(new Wheelhouse.Presentation.ArtistPhotos.ArtistPhoto(bytes, "Practice", "Made up", "practice://made-up", $"Made-up photo {i + 1}"));   // not a Commons address: "Open File Page" does nothing
+        }
+        return true;
+    }
+
+    private static byte[] Draw(string artist, int width, int height, int hash)
+    {
+        var colour = System.Windows.Media.Color.FromRgb((byte)(60 + hash * 37 % 140), (byte)(60 + hash * 71 % 140), (byte)(60 + hash * 113 % 140));
+        var visual = new System.Windows.Media.DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(new System.Windows.Media.SolidColorBrush(colour), null, new System.Windows.Rect(0, 0, width, height));
+            // A white frame a tenth in from the edge, so cropping from the middle can be seen.
+            dc.DrawRectangle(null, new System.Windows.Media.Pen(System.Windows.Media.Brushes.White, 6), new System.Windows.Rect(width * 0.1, height * 0.1, width * 0.8, height * 0.8));
+            var text = new System.Windows.Media.FormattedText(Wheelhouse.Presentation.ViewModels.TileText.Initials(artist), System.Globalization.CultureInfo.InvariantCulture,
+                System.Windows.FlowDirection.LeftToRight, new System.Windows.Media.Typeface("Segoe UI"), height * 0.4, System.Windows.Media.Brushes.White, 1.0);
+            dc.DrawText(text, new System.Windows.Point((width - text.Width) / 2, (height - text.Height) / 2));
+        }
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var encoder = new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = 90 };
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
     }
 }
 #endif

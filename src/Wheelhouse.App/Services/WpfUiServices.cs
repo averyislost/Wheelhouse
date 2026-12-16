@@ -115,6 +115,32 @@ public sealed class WpfUiServices : IUiServices
             _ => Presentation.Cd.ExistingSongsAnswer.Cancel,
         };
 
+    public bool ShowArtistPhotos(ArtistPhotoViewModel viewModel)
+    {
+        var window = new ArtistPhotoWindow { DataContext = viewModel, Owner = Owner };
+        return window.ShowDialog() == true;
+    }
+
+    public string? PickPicture(string title)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = title, Filter = "Pictures|*.jpg;*.jpeg;*.jfif;*.png;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.avif|All files|*.*",
+        };
+        var ok = Owner is { } owner ? dialog.ShowDialog(owner) : dialog.ShowDialog();
+        return ok == true ? dialog.FileName : null;
+    }
+
+    public byte[]? ReadPicture(string path) => PictureFile.Read(path);
+
+    public void ShowPhotoCredit(string title, string message, string page)
+    {
+        if (!MessageWindow.Ask(Owner, title, message, "Open File Page", "Close")
+            || !page.StartsWith("https://commons.wikimedia.org/", StringComparison.Ordinal)) return;
+        try { Process.Start(new ProcessStartInfo(page) { UseShellExecute = true }); }
+        catch (Exception ex) { ShowError("Couldn't open the file page", ex.Message); }
+    }
+
     public void RevealInExplorer(string path)
     {
         try

@@ -29,7 +29,7 @@ public enum TrackSortColumn
 }
 
 /// <summary>Searching, sorting and grouping. Pure functions over a snapshot, safe to run on a background thread.</summary>
-public static class LibraryQuery
+public static partial class LibraryQuery
 {
     /// <summary>Every word must appear somewhere in title, artist, album artist, album, genre or composer.</summary>
     public static List<Track> Search(IEnumerable<Track> tracks, string? text)
