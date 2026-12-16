@@ -129,7 +129,7 @@
         <GradientStop Offset="0" Color="#E5E9EE" />
         <GradientStop Offset="1" Color="#FFFFFF" />
     </LinearGradientBrush>
-    <!-- The joined Cover Flow | Browser | Up Next strip (ViewSegment): its outline and dividers, the icons, the pushed-in
+    <!-- The joined button strips on the top bar (ToolSegment, SegmentStrip): the outline and dividers, the icons, the pushed-in
          part that is on with the shadow inside its top, and the light line under the strip. -->
     <SolidColorBrush x:Key="SegmentBorder" Color="#5F656D" />
     <SolidColorBrush x:Key="SegmentIcon" Color="#33373C" />

@@ -63,6 +63,13 @@ public static class ToolbarLayoutTests
         t.True("every width from the minimum up: nothing below its minimum", neverBelow);
         t.True("Now Playing only goes below its comfortable width once the others are at their smallest", comfortableFirst);
 
+        var middle = ToolbarLayout.NowPlayingGaps(340, 310, 640);
+        t.Equal("Now Playing in the window's middle: both sides take the same room", 340 + middle.Left, 310 + middle.Right);
+        var other = ToolbarLayout.NowPlayingGaps(300, 330, 500);
+        t.Equal("Now Playing in the window's middle: also with the wider controls on the right", 300 + other.Left, 330 + other.Right);
+        var tight = ToolbarLayout.NowPlayingGaps(340, 250, ToolbarLayout.NowPlayingComfortable);
+        t.True("narrow: no width given up for being in the middle", tight.Left == ToolbarLayout.NowPlayingGap && tight.Right == ToolbarLayout.NowPlayingGap);
+
         t.Equal("wide: full search hint", "Search library (Ctrl+F)", wide.SearchHint);
         t.Equal("narrow: short search hint (not cut off)", "Search (Ctrl+F)", d.SearchHint);
 

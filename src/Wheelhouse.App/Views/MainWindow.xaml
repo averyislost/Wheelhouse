@@ -12,6 +12,11 @@
         AllowDrop="True" DragOver="OnWindowDragOver" Drop="OnWindowDrop"
         PreviewKeyDown="OnWindowPreviewKeyDown"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
+    <!-- The top bar is the title bar too (MainWindow.TitleBar sets CaptionHeight to the bar's height). The thin glass frame
+         keeps Windows' shadow and rounded corners. -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="30" GlassFrameThickness="0,0,0,1" CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
     <Window.Resources>
         <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
         <conv:SourceForListConverter x:Key="SourceForList" />
@@ -20,7 +25,7 @@
         <conv:HexToBrushConverter x:Key="HexToBrush" />
     </Window.Resources>
 
-    <Grid>
+    <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -30,11 +35,11 @@
 
         <!-- ================= Menu bar =================
              The shortcuts shown here are handled in OnWindowPreviewKeyDown (and Enter / Delete in OnSongGridKeyDown).
-             It sits on the toolbar (which spans its row too), above the playback buttons, so Now Playing starts just
-             under the title bar instead of under a separate menu strip. FitToolbar keeps the playback buttons below it
+             It sits on the toolbar (which spans its row too), above the playback buttons, on the same line as the
+             window buttons: there is no separate title bar. FitToolbar keeps the rest of the bar below it
              and the left column at least as wide as it. -->
         <Menu x:Name="MainMenu" Panel.ZIndex="1" HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent"
-              SizeChanged="OnToolbarSizeChanged">
+              WindowChrome.IsHitTestVisibleInChrome="True" SizeChanged="OnToolbarSizeChanged">
             <MenuItem Header="_File">
                 <MenuItem Header="New _Playlist" Command="{Binding NewPlaylistCommand}" InputGestureText="Ctrl+N" />
                 <MenuItem Header="New Playlist from _Selection" Command="{Binding NewPlaylistFromSelectionCommand}" InputGestureText="Ctrl+Shift+N"
@@ -138,9 +143,36 @@
             </MenuItem>
         </Menu>
 
-        <!-- ================= Toolbar ================= -->
-        <Border x:Name="ToolbarBorder" Grid.Row="0" Grid.RowSpan="2" Background="{DynamicResource ToolbarBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,4,14,10">
-            <Grid x:Name="ToolbarGrid" SizeChanged="OnToolbarSizeChanged">
+        <!-- The app's name, in the middle of the menus' line and in their font, like iTunes. Dragging it drags the window. -->
+        <Border Grid.RowSpan="2" Panel.ZIndex="1" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Top"
+                Height="{Binding ActualHeight, ElementName=MainMenu}">
+            <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"
+                       FontSize="{Binding FontSize, ElementName=MainMenu}" VerticalAlignment="Center">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource TextSubtle}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Border>
+
+        <!-- Window buttons (MainWindow.TitleBar) -->
+        <StackPanel Grid.RowSpan="2" Panel.ZIndex="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+            <c:CaptionButton x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="OnMinimizeClick" AutomationProperties.Name="Minimize" />
+            <c:CaptionButton x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" Content="&#xE922;" Click="OnMaximizeClick" AutomationProperties.Name="Maximize" />
+            <c:CaptionButton x:Name="CloseButton" Style="{StaticResource CaptionCloseButton}" Content="&#xE8BB;" Click="OnCloseClick" AutomationProperties.Name="Close" />
+        </StackPanel>
+
+        <!-- ================= Toolbar =================
+             Its empty parts drag the window; the controls opt out with IsHitTestVisibleInChrome (which their children inherit). -->
+        <Border x:Name="ToolbarBorder" Grid.Row="0" Grid.RowSpan="2" Background="{DynamicResource ToolbarBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,0,14,10">
+            <!-- Below the menus and the name (FitToolbar sets the top margin to the menu's height). -->
+            <Grid x:Name="ToolbarGrid" Margin="0,30,0,0" SizeChanged="OnToolbarSizeChanged">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -148,8 +180,8 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Playback controls -->
-                <!-- Under the menu (FitToolbar sets the top margin to the menu's height and MinWidth to its width). -->
-                <StackPanel x:Name="LeftControls" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,26,0,0" SizeChanged="OnToolbarSizeChanged">
+                <!-- At least as wide as the menu above it (FitToolbar sets MinWidth). -->
+                <StackPanel x:Name="LeftControls" WindowChrome.IsHitTestVisibleInChrome="True" Orientation="Horizontal" VerticalAlignment="Center" SizeChanged="OnToolbarSizeChanged">
                     <Button Style="{StaticResource RaisedRoundButton}" Command="{Binding PreviousCommand}" ToolTip="Previous (Ctrl+Left)">
                         <Path Data="{StaticResource IconPrevious}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="12" Height="12" Stretch="Uniform" />
                     </Button>
@@ -165,16 +197,32 @@
                         <Path Data="{StaticResource IconNext}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="12" Height="12" Stretch="Uniform" />
                     </Button>
 
-                    <ToggleButton Style="{StaticResource ToolToggleCompact}" IsChecked="{Binding Shuffle}" ToolTip="Shuffle" Margin="14,0,0,0">
-                        <Path Data="{StaticResource IconShuffle}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.8" Width="13" Height="13" Stretch="Uniform" />
-                    </ToggleButton>
-                    <Button Style="{StaticResource ToolButtonCompact}" Command="{Binding CycleRepeatCommand}" Tag="{Binding IsRepeatOn}" ToolTip="{Binding RepeatLabel}" Margin="5,0,0,0">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource IconRepeat}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" Width="13" Height="13" Stretch="Uniform" />
-                            <TextBlock Text="1" FontSize="10" FontWeight="Bold" Margin="2,0,0,0" VerticalAlignment="Center"
-                                       Visibility="{Binding IsRepeatOne, Converter={StaticResource BoolToVis}}" />
-                        </StackPanel>
-                    </Button>
+                    <!-- Shuffle | Repeat: joined like the view buttons on the right -->
+                    <ContentControl Style="{StaticResource SegmentStrip}" Width="64" Margin="14,0,0,0">
+                        <UniformGrid Rows="1">
+                            <UniformGrid.Clip>
+                                <RectangleGeometry Rect="0,0,62,20" RadiusX="3" RadiusY="3" />
+                            </UniformGrid.Clip>
+                            <ToggleButton Style="{StaticResource ToolSegment}" BorderThickness="0" IsChecked="{Binding Shuffle}" Tag="{Binding Shuffle}"
+                                          AutomationProperties.Name="Shuffle" ToolTip="Shuffle">
+                                <Grid Width="15" Height="11">
+                                    <Path Data="{StaticResource IconShuffleLines}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.4" />
+                                    <Path Data="{StaticResource IconShuffleHeads}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                                </Grid>
+                            </ToggleButton>
+                            <Button Style="{StaticResource ToolSegment}" BorderThickness="1,0,0,0" Command="{Binding CycleRepeatCommand}" Tag="{Binding IsRepeatOn}"
+                                    AutomationProperties.Name="{Binding RepeatLabel}" ToolTip="{Binding RepeatLabel}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Grid Width="15" Height="11">
+                                        <Path Data="{StaticResource IconRepeatLines}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" />
+                                        <Path Data="{StaticResource IconRepeatHeads}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </Grid>
+                                    <TextBlock Text="1" FontSize="10" FontWeight="Bold" Margin="2,0,0,0" VerticalAlignment="Center"
+                                               Visibility="{Binding IsRepeatOne, Converter={StaticResource BoolToVis}}" />
+                                </StackPanel>
+                            </Button>
+                        </UniformGrid>
+                    </ContentControl>
 
                     <TextBlock Text="&#xE767;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="16,0,6,0" ToolTip="Volume (Ctrl+Up / Ctrl+Down)" />
                     <Slider x:Name="VolumeSlider" Style="{StaticResource SlimSlider}" Width="96" Minimum="0" Maximum="1" Value="{Binding Volume}" VerticalAlignment="Center" ToolTip="Volume" />
@@ -182,8 +230,8 @@
 
                 <!-- Now Playing display -->
                 <!-- Grows with the window up to ToolbarLayout.NowPlayingMax (640; FitToolbar sets MaxWidth from it) and
-                     shrinks to 300 in a narrow window. -->
-                <Border x:Name="NowPlayingDisplay" Grid.Column="1" MaxWidth="640" MinWidth="300" Margin="20,0" Height="70"
+                     shrinks to 300 in a narrow window. FitToolbar's margins keep it in the middle of the window, under the name. -->
+                <Border x:Name="NowPlayingDisplay" WindowChrome.IsHitTestVisibleInChrome="True" Grid.Column="1" MaxWidth="640" MinWidth="300" Margin="20,0" Height="62"
                         Background="{DynamicResource LcdBackground}" BorderBrush="{DynamicResource LcdBorder}" BorderThickness="1" CornerRadius="8">
                     <Grid>
                         <!-- top inner shadow: the display looks set into the toolbar -->
@@ -195,7 +243,7 @@
                                 </LinearGradientBrush>
                             </Border.BorderBrush>
                         </Border>
-                        <Grid Margin="12,6,10,6">
+                        <Grid Margin="12,3,10,3">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -218,25 +266,29 @@
                                 </Grid>
                             </Border>
                             <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
-                                <!-- Title and second line scroll slowly when too long (MarqueeText; not with Windows animations off). -->
-                                <c:MarqueeText Text="{Binding NowTitle}" FontWeight="SemiBold" Foreground="{DynamicResource LcdText}" />
-                                <!-- Click the second line: "Artist — Album" → "Album" → "Year · Genre" (remembered). -->
-                                <Border Background="Transparent">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding HasNowPlaying}" Value="True">
-                                                    <Setter Property="Cursor" Value="Hand" />
-                                                    <Setter Property="ToolTip" Value="Click to show the album, or the year and genre" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <c:MarqueeText Text="{Binding NowSubtitle}" FontSize="12" Foreground="{DynamicResource LcdSubtext}" />
-                                    <Border.InputBindings>
-                                        <MouseBinding Gesture="LeftClick" Command="{Binding CycleLineCommand}" />
-                                    </Border.InputBindings>
-                                </Border>
+                                <!-- FitToolbar's margin makes up for the visualizer being wider than the cover, so both lines are in
+                                     the middle of the window, under the app's name. -->
+                                <StackPanel x:Name="NowPlayingLines">
+                                    <!-- Title and second line scroll slowly when too long (MarqueeText; not with Windows animations off). -->
+                                    <c:MarqueeText Text="{Binding NowTitle}" FontWeight="SemiBold" Foreground="{DynamicResource LcdText}" />
+                                    <!-- Click the second line: "Artist — Album" → "Album" → "Year · Genre" (remembered). -->
+                                    <Border Background="Transparent">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasNowPlaying}" Value="True">
+                                                        <Setter Property="Cursor" Value="Hand" />
+                                                        <Setter Property="ToolTip" Value="Click to show the album, or the year and genre" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <c:MarqueeText Text="{Binding NowSubtitle}" FontSize="12" Foreground="{DynamicResource LcdSubtext}" />
+                                        <Border.InputBindings>
+                                            <MouseBinding Gesture="LeftClick" Command="{Binding CycleLineCommand}" />
+                                        </Border.InputBindings>
+                                    </Border>
+                                </StackPanel>
                                 <Grid Margin="0,2,0,0" Visibility="{Binding HasNowPlaying, Converter={StaticResource BoolToVis}}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="40" />
@@ -283,32 +335,28 @@
                 <!-- View switches, Up Next, menu, search -->
                 <!-- In a narrow window the search box shrinks and then the volume slider shortens, so Now Playing keeps its
                      room (FitToolbar, using ToolbarLayout). -->
-                <StackPanel x:Name="RightControls" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel x:Name="RightControls" WindowChrome.IsHitTestVisibleInChrome="True" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Cover Flow | Browser | Up Next: one joined strip like iTunes 8's View buttons. The first two switch between
                          each other; Up Next turns on and off by itself. -->
-                    <Grid Width="94" Height="22" VerticalAlignment="Center" UseLayoutRounding="True" SnapsToDevicePixels="True">
-                        <Border CornerRadius="4" Background="{DynamicResource SegmentEtch}" Margin="0,1,0,-1" />
-                        <Grid>
-                            <Grid.Clip>
-                                <RectangleGeometry Rect="0,0,94,22" RadiusX="4" RadiusY="4" />
-                            </Grid.Clip>
-                            <UniformGrid Rows="1" Margin="1,0">
-                                <Button Style="{StaticResource ViewSegment}" BorderThickness="0" Command="{Binding ShowCoverFlowCommand}" Tag="{Binding ShowCoverFlow}"
-                                        AutomationProperties.Name="Cover Flow" ToolTip="Cover Flow: browse albums by cover">
-                                    <Path Data="{StaticResource IconCoverFlow}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="15" Height="10" />
-                                </Button>
-                                <Button Style="{StaticResource ViewSegment}" BorderThickness="1,0,0,0" Command="{Binding ShowBrowserCommand}" Tag="{Binding ShowBrowser}"
-                                        AutomationProperties.Name="Browser" ToolTip="Browser: browse by genre, artist and album">
-                                    <Path Data="{StaticResource IconBrowser}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="14" Height="10" />
-                                </Button>
-                                <ToggleButton Style="{StaticResource ViewSegment}" BorderThickness="1,0,0,0" IsChecked="{Binding ShowUpNext}" Tag="{Binding ShowUpNext}"
-                                              AutomationProperties.Name="Up Next" ToolTip="Show or hide Up Next">
-                                    <Path Data="{StaticResource IconUpNext}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Width="14" Height="10" />
-                                </ToggleButton>
-                            </UniformGrid>
-                        </Grid>
-                        <Border CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource SegmentBorder}" IsHitTestVisible="False" />
-                    </Grid>
+                    <ContentControl Style="{StaticResource SegmentStrip}" Width="95">
+                        <UniformGrid Rows="1">
+                            <UniformGrid.Clip>
+                                <RectangleGeometry Rect="0,0,93,20" RadiusX="3" RadiusY="3" />
+                            </UniformGrid.Clip>
+                            <Button Style="{StaticResource ToolSegment}" BorderThickness="0" Command="{Binding ShowCoverFlowCommand}" Tag="{Binding ShowCoverFlow}"
+                                    AutomationProperties.Name="Cover Flow" ToolTip="Cover Flow: browse albums by cover">
+                                <Path Data="{StaticResource IconCoverFlow}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="15" Height="10" />
+                            </Button>
+                            <Button Style="{StaticResource ToolSegment}" BorderThickness="1,0,0,0" Command="{Binding ShowBrowserCommand}" Tag="{Binding ShowBrowser}"
+                                    AutomationProperties.Name="Browser" ToolTip="Browser: browse by genre, artist and album">
+                                <Path Data="{StaticResource IconBrowser}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="14" Height="10" />
+                            </Button>
+                            <ToggleButton Style="{StaticResource ToolSegment}" BorderThickness="1,0,0,0" IsChecked="{Binding ShowUpNext}" Tag="{Binding ShowUpNext}"
+                                          AutomationProperties.Name="Up Next" ToolTip="Show or hide Up Next">
+                                <Path Data="{StaticResource IconUpNext}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Width="14" Height="10" />
+                            </ToggleButton>
+                        </UniformGrid>
+                    </ContentControl>
                     <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}" Width="210" Margin="10,0,0,0" Tag="Search library (Ctrl+F)"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" />
                 </StackPanel>

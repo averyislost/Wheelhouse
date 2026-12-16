@@ -24,6 +24,51 @@ internal static class NativeMethods
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+    // ---------- The main window's own title bar (MainWindow.TitleBar) ----------
+
+    public const int WM_NCHITTEST = 0x0084, WM_NCMOUSEMOVE = 0x00A0, WM_NCLBUTTONDOWN = 0x00A1, WM_NCLBUTTONUP = 0x00A2,
+                     WM_NCLBUTTONDBLCLK = 0x00A3, WM_NCMOUSELEAVE = 0x02A2;
+    public const int HTMINBUTTON = 8, HTMAXBUTTON = 9, HTCLOSE = 20;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TRACKMOUSEEVENT
+    {
+        public int cbSize;
+        public uint dwFlags;
+        public IntPtr hwndTrack;
+        public uint dwHoverTime;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT e);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    /// <summary>Asks for one WM_NCMOUSELEAVE when the mouse leaves the title bar area.</summary>
+    public static bool TrackNonClientLeave(IntPtr hwnd)
+    {
+        const uint TME_LEAVE = 0x2, TME_NONCLIENT = 0x10;
+        var e = new TRACKMOUSEEVENT { cbSize = Marshal.SizeOf<TRACKMOUSEEVENT>(), dwFlags = TME_LEAVE | TME_NONCLIENT, hwndTrack = hwnd };
+        return TrackMouseEvent(ref e);
+    }
+
+    /// <summary>How far a maximized window reaches past the screen's edges (the width of its invisible frame).</summary>
+    public static Thickness MaximizedOverhang(Window window)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero) return default;
+        const int SM_CXSIZEFRAME = 32, SM_CYSIZEFRAME = 33, SM_CXPADDEDBORDER = 92;
+        var dpi = GetDpiForWindow(hwnd);
+        var padded = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+        var x = (GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + padded) * 96.0 / dpi;
+        var y = (GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + padded) * 96.0 / dpi;
+        return new Thickness(x, y, x, y);
+    }
+
     /// <summary>Makes the Windows title bar dark or light to match the app (Windows 10 20H1+ / 11).</summary>
     public static void SetDarkTitleBar(Window window, bool dark)
     {

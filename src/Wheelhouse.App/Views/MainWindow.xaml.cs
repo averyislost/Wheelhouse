@@ -47,6 +47,7 @@ public partial class MainWindow : Window
         // The seek bar's hover time closes with the window going to the back or being minimised.
         Deactivated += (_, _) => SeekPreviewPopup.IsOpen = false;
         StateChanged += (_, _) => SeekPreviewPopup.IsOpen = false;
+        SetUpTitleBar();   // the top bar as title bar (MainWindow.TitleBar)
         RestorePlacement();
 #if DEBUG
         // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback|smart|folders opens that dialog at startup, for screenshots and
@@ -181,8 +182,9 @@ public partial class MainWindow : Window
     private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e) => FitToolbar();
 
     /// <summary>
-    /// Sizes the search box and volume slider, so Now Playing keeps its room (the order is <see cref="ToolbarLayout"/>'s). Also raises the window's minimum width if this screen's fonts
-    /// need more than the XAML value, so nothing in the bar can overlap.
+    /// Sizes the search box and volume slider, so Now Playing keeps its room (the order is <see cref="ToolbarLayout"/>'s).
+    /// Also raises the window's minimum width if this screen's fonts need more than the XAML value, so nothing in the bar
+    /// can overlap.
     /// </summary>
     private void FitToolbar()
     {
@@ -192,12 +194,12 @@ public partial class MainWindow : Window
         if (NowPlayingDisplay.MaxWidth != ToolbarLayout.NowPlayingMax) NowPlayingDisplay.MaxWidth = ToolbarLayout.NowPlayingMax;
         if (NowPlayingDisplay.MinWidth != ToolbarLayout.NowPlayingMin) NowPlayingDisplay.MinWidth = ToolbarLayout.NowPlayingMin;
 
-        // The menu bar sits on the toolbar's top-left: the playback buttons go just below it, and the left column is
-        // at least as wide as the menu so Now Playing never slides under it.
+        // The menus, the app's name and the window buttons share the bar's first line; everything else goes below it.
+        // The left column is at least as wide as the menu.
         if (MainMenu.ActualHeight > 0)
         {
             var below = Math.Max(0, Math.Ceiling(MainMenu.ActualHeight - ToolbarBorder.Padding.Top));
-            if (Math.Abs(LeftControls.Margin.Top - below) >= 1) LeftControls.Margin = new Thickness(0, below, 0, 0);
+            if (Math.Abs(ToolbarGrid.Margin.Top - below) >= 1) ToolbarGrid.Margin = new Thickness(0, below, 0, 0);
             var wide = Math.Max(0, Math.Ceiling(MainMenu.ActualWidth - ToolbarBorder.Padding.Left));
             if (Math.Abs(LeftControls.MinWidth - wide) >= 1) LeftControls.MinWidth = wide;
         }
@@ -206,13 +208,22 @@ public partial class MainWindow : Window
         // (When the menu is wider than the buttons, the volume slider can't win room back from it.)
         double leftFixed = Math.Max(LeftControls.ActualWidth - VolumeSlider.ActualWidth, LeftControls.MinWidth - ToolbarLayout.VolumeNarrow);
         double rightFixed = RightControls.ActualWidth - SearchBox.ActualWidth;
-        double margins = NowPlayingDisplay.Margin.Left + NowPlayingDisplay.Margin.Right;
+        double margins = 2 * ToolbarLayout.NowPlayingGap;
         double room = ToolbarGrid.ActualWidth - leftFixed - rightFixed - margins;
 
         var fit = ToolbarLayout.Fit(room);
         if (SearchBox.Width != fit.SearchWidth) SearchBox.Width = fit.SearchWidth;
         if (VolumeSlider.Width != fit.VolumeWidth) VolumeSlider.Width = fit.VolumeWidth;
         if (!Equals(SearchBox.Tag, fit.SearchHint)) SearchBox.Tag = fit.SearchHint;
+
+        // Now Playing sits in the middle of the window, under the app's name, while there's room for that.
+        var (gapLeft, gapRight) = ToolbarLayout.NowPlayingGaps(leftFixed + fit.VolumeWidth, rightFixed + fit.SearchWidth, fit.NowPlayingWidth);
+        if (Math.Abs(NowPlayingDisplay.Margin.Left - gapLeft) >= 0.5 || Math.Abs(NowPlayingDisplay.Margin.Right - gapRight) >= 0.5)
+            NowPlayingDisplay.Margin = new Thickness(gapLeft, 0, gapRight, 0);
+        // The visualizer's side of the display is 28 wider than the cover's (70 + 12 against 44 + 10); a narrow display keeps the room.
+        double shown = Math.Min(ToolbarLayout.NowPlayingMax, room - fit.SearchWidth - fit.VolumeWidth + margins - gapLeft - gapRight);
+        double even = Math.Clamp(shown - ToolbarLayout.NowPlayingComfortable, 0, 28);
+        if (Math.Abs(NowPlayingLines.Margin.Right - even) >= 0.5) NowPlayingLines.Margin = new Thickness(0, 0, even, 0);
 
         // The window can't get narrower than the bar's smallest layout (plus the window frame around the bar).
         double frame = ActualWidth - ToolbarGrid.ActualWidth;

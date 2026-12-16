@@ -31,6 +31,19 @@ public static class ToolbarLayout
     /// <summary>On a wide window Now Playing grows into the free space up to this width (was 580 before Dec 11 2026).</summary>
     public const double NowPlayingMax = 640;
 
+    /// <summary>Space between Now Playing and the controls on each side of it.</summary>
+    public const double NowPlayingGap = 20;
+
+    /// <summary>
+    /// The gaps left and right of Now Playing. The side with the narrower controls gets a wider gap, so the display is in
+    /// the middle of the window; it gives up width for that, but never goes below <see cref="NowPlayingComfortable"/>.
+    /// </summary>
+    public static (double Left, double Right) NowPlayingGaps(double leftControls, double rightControls, double nowPlaying)
+    {
+        double extra = Math.Min(Math.Abs(leftControls - rightControls), Math.Max(0, nowPlaying - NowPlayingComfortable));
+        return leftControls > rightControls ? (NowPlayingGap, NowPlayingGap + extra) : (NowPlayingGap + extra, NowPlayingGap);
+    }
+
     /// <param name="room">
     /// Width for Now Playing, the search box and the volume slider together: the bar's inner width minus everything
     /// that never changes size (the playback buttons, the view buttons, gaps and margins).

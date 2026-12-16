@@ -34,6 +34,7 @@ public sealed class CoverFlowView : FrameworkElement
     private readonly Dictionary<int, CoverVisual> _realized = new();
     private double _position;   // animated, fractional
     private double _target;
+    private Size _size;          // what we were last arranged to: ActualWidth/Height still hold the old size during ArrangeOverride
     private bool _animating;
     private TimeSpan _lastFrame;
 
@@ -83,6 +84,7 @@ public sealed class CoverFlowView : FrameworkElement
     protected override Size ArrangeOverride(Size finalSize)
     {
         _stage.Arrange(new Rect(finalSize));
+        _size = finalSize;
         Layout();
         return finalSize;
     }
@@ -251,8 +253,8 @@ public sealed class CoverFlowView : FrameworkElement
     private void Layout()
     {
         var items = ItemsSource;
-        var width = ActualWidth;
-        var height = ActualHeight;
+        var width = _size.Width;
+        var height = _size.Height;
         if (items is null || items.Count == 0 || width <= 0 || height <= 0)
         {
             foreach (var v in _realized.Values) _stage.Children.Remove(v);
