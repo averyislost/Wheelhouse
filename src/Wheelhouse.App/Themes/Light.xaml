@@ -129,6 +129,20 @@
         <GradientStop Offset="0" Color="#E5E9EE" />
         <GradientStop Offset="1" Color="#FFFFFF" />
     </LinearGradientBrush>
+    <!-- The joined Cover Flow | Browser | Up Next strip (ViewSegment): its outline and dividers, the icons, the pushed-in
+         part that is on with the shadow inside its top, and the light line under the strip. -->
+    <SolidColorBrush x:Key="SegmentBorder" Color="#5F656D" />
+    <SolidColorBrush x:Key="SegmentIcon" Color="#33373C" />
+    <SolidColorBrush x:Key="SegmentOnIcon" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SegmentEtch" Color="#B0FFFFFF" />
+    <LinearGradientBrush x:Key="SegmentOn" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#5B6067" />
+        <GradientStop Offset="1" Color="#7A8087" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="SegmentOnShadow" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#50000000" />
+        <GradientStop Offset="0.25" Color="#00000000" />
+    </LinearGradientBrush>
     <LinearGradientBrush x:Key="ToolbarBackground" StartPoint="0,0" EndPoint="0,1">
         <GradientStop Offset="0" Color="#F7F8FA" />
         <GradientStop Offset="1" Color="#ECEFF3" />

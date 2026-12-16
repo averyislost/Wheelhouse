@@ -176,15 +176,12 @@ public partial class MainWindow : Window
 
     // ===== Top bar in a narrow window =====
 
-    /// <summary>How much wider Cover Flow / Browser / Up Next are with their names than icon-only (measured while the names show).</summary>
-    private double _buttonNamesWidth = double.NaN;
     private double _baseMinWidth = double.NaN;
 
     private void OnToolbarSizeChanged(object sender, SizeChangedEventArgs e) => FitToolbar();
 
     /// <summary>
-    /// Sizes the search box and volume slider and picks names or icons for the view buttons, so Now Playing keeps its
-    /// room (the order is <see cref="ToolbarLayout"/>'s). Also raises the window's minimum width if this screen's fonts
+    /// Sizes the search box and volume slider, so Now Playing keeps its room (the order is <see cref="ToolbarLayout"/>'s). Also raises the window's minimum width if this screen's fonts
     /// need more than the XAML value, so nothing in the bar can overlap.
     /// </summary>
     private void FitToolbar()
@@ -205,33 +202,17 @@ public partial class MainWindow : Window
             if (Math.Abs(LeftControls.MinWidth - wide) >= 1) LeftControls.MinWidth = wide;
         }
 
-        bool iconOnly = CoverFlowIcon.Visibility == Visibility.Visible;
-        if (!iconOnly && CoverFlowName.ActualWidth > 0)
-        {
-            _buttonNamesWidth = Math.Max(0, CoverFlowName.ActualWidth - CoverFlowIcon.Width)
-                              + Math.Max(0, BrowserName.ActualWidth - BrowserIcon.Width)
-                              + UpNextName.ActualWidth + UpNextName.Margin.Left;
-        }
-        double names = double.IsNaN(_buttonNamesWidth) ? 150 : _buttonNamesWidth;
-
         // Everything in the bar that keeps its size whatever the width.
         // (When the menu is wider than the buttons, the volume slider can't win room back from it.)
         double leftFixed = Math.Max(LeftControls.ActualWidth - VolumeSlider.ActualWidth, LeftControls.MinWidth - ToolbarLayout.VolumeNarrow);
-        double rightFixed = RightControls.ActualWidth - SearchBox.ActualWidth - (iconOnly ? 0 : names);
+        double rightFixed = RightControls.ActualWidth - SearchBox.ActualWidth;
         double margins = NowPlayingDisplay.Margin.Left + NowPlayingDisplay.Margin.Right;
         double room = ToolbarGrid.ActualWidth - leftFixed - rightFixed - margins;
 
-        var fit = ToolbarLayout.Fit(room, names);
+        var fit = ToolbarLayout.Fit(room);
         if (SearchBox.Width != fit.SearchWidth) SearchBox.Width = fit.SearchWidth;
         if (VolumeSlider.Width != fit.VolumeWidth) VolumeSlider.Width = fit.VolumeWidth;
         if (!Equals(SearchBox.Tag, fit.SearchHint)) SearchBox.Tag = fit.SearchHint;
-        if (fit.IconOnlyButtons != iconOnly)
-        {
-            var labels = fit.IconOnlyButtons ? Visibility.Collapsed : Visibility.Visible;
-            var icons = fit.IconOnlyButtons ? Visibility.Visible : Visibility.Collapsed;
-            CoverFlowName.Visibility = BrowserName.Visibility = UpNextName.Visibility = labels;
-            CoverFlowIcon.Visibility = BrowserIcon.Visibility = icons;
-        }
 
         // The window can't get narrower than the bar's smallest layout (plus the window frame around the bar).
         double frame = ActualWidth - ToolbarGrid.ActualWidth;

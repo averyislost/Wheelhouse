@@ -16,10 +16,12 @@
     <Geometry x:Key="IconPause">M6,4.5 H10 V19.5 H6 Z M14,4.5 H18 V19.5 H14 Z</Geometry>
     <Geometry x:Key="IconShuffle">M3,6 H7 L17,18 H21 M3,18 H7 L10,14.4 M14,9.6 L17,6 H21 M18,3 L21,6 L18,9 M18,15 L21,18 L18,21</Geometry>
     <Geometry x:Key="IconRepeat">M4,12 V9 A3,3 0 0 1 7,6 H20 M17,3 L20,6 L17,9 M20,12 V15 A3,3 0 0 1 17,18 H4 M7,21 L4,18 L7,15</Geometry>
-    <Geometry x:Key="IconUpNext">M4,6 H15 M4,12 H15 M4,18 H11 M18,14 V21 M15,18 H21</Geometry>
-    <!-- Cover Flow: one cover facing you with a tilted one on each side. Browser: three columns. -->
-    <Geometry x:Key="IconCoverFlow">M8.5,5 H15.5 V19 H8.5 Z M2.5,7.5 L6,6.5 V17.5 L2.5,16.5 Z M21.5,7.5 L18,6.5 V17.5 L21.5,16.5 Z</Geometry>
-    <Geometry x:Key="IconBrowser">M3,5 H21 V19 H3 Z M9,5 V19 M15,5 V19</Geometry>
+    <!-- The view strip's solid icons, drawn pixel for pixel (15x10 and 14x10), so they are shown at that size. Cover Flow: the
+         cover in front with the edges of others beside it. Browser: three columns above the song list. Up Next: a list
+         with a play arrow at the top. -->
+    <Geometry x:Key="IconCoverFlow">M0,0 H1 V10 H0 Z M2,1 H3 V9 H2 Z M4,1 H11 V9 H4 Z M12,1 H13 V9 H12 Z M14,0 H15 V10 H14 Z</Geometry>
+    <Geometry x:Key="IconBrowser">M0,0 H4 V5 H0 Z M5,0 H9 V5 H5 Z M10,0 H14 V5 H10 Z M0,6 H14 V7 H0 Z M0,9 H14 V10 H0 Z</Geometry>
+    <Geometry x:Key="IconUpNext">M0,0 L4,2.5 L0,5 Z M6,2 H14 V3 H6 Z M0,6 H14 V7 H0 Z M0,9 H14 V10 H0 Z</Geometry>
     <Geometry x:Key="IconMusic">M9,18 V5 L20,3 V16 M9,18 A3,3 0 1 1 3,18 A3,3 0 1 1 9,18 Z M20,16 A3,3 0 1 1 14,16 A3,3 0 1 1 20,16 Z</Geometry>
     <Geometry x:Key="IconArtists">M12,4 A4,4 0 1 1 12,12 A4,4 0 1 1 12,4 Z M4,20.5 A8,6.5 0 0 1 20,20.5</Geometry>
     <Geometry x:Key="IconAlbums">M4,4 H11 V11 H4 Z M13,4 H20 V11 H13 Z M4,13 H11 V20 H4 Z M13,13 H20 V20 H13 Z</Geometry>
@@ -229,7 +231,7 @@
         </Style.Triggers>
     </Style>
 
-    <!-- Small grey glass tool button (Repeat, view switches). Tag = True means "on": pushed in (the darker-at-the-top
+    <!-- Small grey glass tool button (Repeat). Tag = True means "on": pushed in (the darker-at-the-top
          GlassButtonOn, lighter GlassButtonOnHover while hovered, no highlight) with the icon/text in the accent colour. -->
     <Style x:Key="ToolButton" TargetType="Button">
         <Setter Property="Height" Value="32" />
@@ -297,7 +299,7 @@
         </Style.Triggers>
     </Style>
 
-    <!-- Same look for on/off toggles (Shuffle, Cover Flow / Browser, Up Next): checked = pushed in, accent icon/text -->
+    <!-- Same look for on/off toggles (Shuffle): checked = pushed in, accent icon/text -->
     <Style x:Key="ToolToggle" TargetType="ToggleButton">
         <Setter Property="Height" Value="32" />
         <Setter Property="MinWidth" Value="34" />
@@ -363,7 +365,7 @@
         </Style.Triggers>
     </Style>
 
-    <!-- Smaller versions for the top bar's secondary buttons (shuffle, repeat, view switches, Up Next), so the
+    <!-- Smaller versions for the top bar's secondary buttons (shuffle, repeat), so the
          playback buttons and Now Playing stand out. -->
     <Style x:Key="ToolButtonCompact" TargetType="Button" BasedOn="{StaticResource ToolButton}">
         <Setter Property="Height" Value="26" />
@@ -376,6 +378,45 @@
         <Setter Property="MinWidth" Value="28" />
         <Setter Property="Padding" Value="7,0" />
         <Setter Property="FontSize" Value="11" />
+    </Style>
+
+    <!-- One part of the joined Cover Flow | Browser | Up Next strip, after iTunes 8's View buttons: grey glass with a
+         solid dark icon; Tag = True means "on": pushed-in dark grey with a white icon (grey whatever the accent).
+         For Button and ToggleButton alike. The strip around them draws the outline and rounds the ends. -->
+    <Style x:Key="ViewSegment" TargetType="ButtonBase">
+        <Setter Property="Foreground" Value="{DynamicResource SegmentIcon}" />
+        <Setter Property="Background" Value="{DynamicResource GlassButtonBackground}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SegmentBorder}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisualRound}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ButtonBase">
+                    <!-- BorderThickness is the divider on the left (none on the first part) -->
+                    <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                        <Grid>
+                            <Border x:Name="InnerShadow" Background="{DynamicResource SegmentOnShadow}" Visibility="Hidden" IsHitTestVisible="False" />
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{StaticResource True}">
+                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource SegmentOn}" />
+                            <Setter TargetName="InnerShadow" Property="Visibility" Value="Visible" />
+                            <Setter Property="Foreground" Value="{DynamicResource SegmentOnIcon}" />
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource GlassButtonHover}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{DynamicResource GlassButtonPressed}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- Flat link-style button (Clear, + New Playlist) -->

@@ -281,29 +281,34 @@
                 </Border>
 
                 <!-- View switches, Up Next, menu, search -->
-                <!-- In a narrow window the search box shrinks, the names below give way to their icons and the volume
-                     slider shortens, so Now Playing keeps its room (FitToolbar, using ToolbarLayout). -->
+                <!-- In a narrow window the search box shrinks and then the volume slider shortens, so Now Playing keeps its
+                     room (FitToolbar, using ToolbarLayout). -->
                 <StackPanel x:Name="RightControls" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Style="{StaticResource ToolButtonCompact}" Command="{Binding ShowCoverFlowCommand}" Tag="{Binding ShowCoverFlow}" ToolTip="Cover Flow: browse albums by cover">
+                    <!-- Cover Flow | Browser | Up Next: one joined strip like iTunes 8's View buttons. The first two switch between
+                         each other; Up Next turns on and off by itself. -->
+                    <Grid Width="94" Height="22" VerticalAlignment="Center" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                        <Border CornerRadius="4" Background="{DynamicResource SegmentEtch}" Margin="0,1,0,-1" />
                         <Grid>
-                            <TextBlock x:Name="CoverFlowName" Text="Cover Flow" VerticalAlignment="Center" />
-                            <Path x:Name="CoverFlowIcon" Data="{StaticResource IconCoverFlow}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1.6" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform" Visibility="Collapsed" />
+                            <Grid.Clip>
+                                <RectangleGeometry Rect="0,0,94,22" RadiusX="4" RadiusY="4" />
+                            </Grid.Clip>
+                            <UniformGrid Rows="1" Margin="1,0">
+                                <Button Style="{StaticResource ViewSegment}" BorderThickness="0" Command="{Binding ShowCoverFlowCommand}" Tag="{Binding ShowCoverFlow}"
+                                        AutomationProperties.Name="Cover Flow" ToolTip="Cover Flow: browse albums by cover">
+                                    <Path Data="{StaticResource IconCoverFlow}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="15" Height="10" />
+                                </Button>
+                                <Button Style="{StaticResource ViewSegment}" BorderThickness="1,0,0,0" Command="{Binding ShowBrowserCommand}" Tag="{Binding ShowBrowser}"
+                                        AutomationProperties.Name="Browser" ToolTip="Browser: browse by genre, artist and album">
+                                    <Path Data="{StaticResource IconBrowser}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="14" Height="10" />
+                                </Button>
+                                <ToggleButton Style="{StaticResource ViewSegment}" BorderThickness="1,0,0,0" IsChecked="{Binding ShowUpNext}" Tag="{Binding ShowUpNext}"
+                                              AutomationProperties.Name="Up Next" ToolTip="Show or hide Up Next">
+                                    <Path Data="{StaticResource IconUpNext}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Width="14" Height="10" />
+                                </ToggleButton>
+                            </UniformGrid>
                         </Grid>
-                    </Button>
-                    <Button Style="{StaticResource ToolButtonCompact}" Command="{Binding ShowBrowserCommand}" Tag="{Binding ShowBrowser}" Margin="4,0,0,0" ToolTip="Browser: browse by genre, artist and album">
-                        <Grid>
-                            <TextBlock x:Name="BrowserName" Text="Browser" VerticalAlignment="Center" />
-                            <Path x:Name="BrowserIcon" Data="{StaticResource IconBrowser}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1.6" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform" Visibility="Collapsed" />
-                        </Grid>
-                    </Button>
-                    <ToggleButton Style="{StaticResource ToolToggleCompact}" IsChecked="{Binding ShowUpNext}" Margin="8,0,0,0" ToolTip="Show or hide Up Next">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource IconUpNext}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.8" Width="12" Height="12" Stretch="Uniform" />
-                            <TextBlock x:Name="UpNextName" Text="Up Next" Margin="5,0,0,0" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </ToggleButton>
+                        <Border CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource SegmentBorder}" IsHitTestVisible="False" />
+                    </Grid>
                     <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}" Width="210" Margin="10,0,0,0" Tag="Search library (Ctrl+F)"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" />
                 </StackPanel>
