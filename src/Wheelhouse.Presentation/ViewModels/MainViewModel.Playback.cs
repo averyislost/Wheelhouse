@@ -316,6 +316,16 @@ public sealed partial class MainViewModel
         SeekPlayer(seconds);
     }
 
+    /// <summary>The Left and Right keys: moves within the current song, playing or paused, never past its start or end.
+    /// False when no song is loaded: the keys are then free for moving through covers and tiles.</summary>
+    public bool SkipSeconds(double seconds)
+    {
+        if (_nowPlaying is null) return false;
+        if (_isSeeking || _durationSeconds <= 0) return true;   // the seek bar is being dragged, or the length isn't known
+        SeekTo(Math.Clamp(_positionSeconds + seconds, 0, _durationSeconds));
+        return true;
+    }
+
     // ---------- Player events ----------
 
     private void OnTrackStarted(TrackStartedEventArgs e)

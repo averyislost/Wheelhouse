@@ -421,6 +421,12 @@ public partial class MainWindow : Window
                     _vm.PlayPause();
                     e.Handled = true;
                     break;
+                // Without a song loaded, Left and Right go on to Cover Flow and the tile pages. One press is one jump:
+                // the repeats of a held key would run through the whole song in a second.
+                case Key.Left or Key.Right when Keyboard.Modifiers == ModifierKeys.None && _vm.HasNowPlaying:
+                    if (!e.IsRepeat) _vm.SkipSeconds(e.Key == Key.Right ? SkipStep : -SkipStep);
+                    e.Handled = true;
+                    break;
                 case Key.F5:
                     _vm.RescanCommand.Execute(null);
                     e.Handled = true;
@@ -903,6 +909,7 @@ public partial class MainWindow : Window
 
     /// <summary>Ctrl+Up / Ctrl+Down and the Controls menu change the volume by this much.</summary>
     private const double VolumeStep = 0.05;
+    private const double SkipStep = 10;   // seconds, the Left and Right keys
 
     private void OnShortcutsClick(object sender, RoutedEventArgs e) => ShowShortcuts();
 
@@ -910,6 +917,7 @@ public partial class MainWindow : Window
 
     private void ShowShortcuts() => MessageWindow.Inform(this, "Keyboard Shortcuts",
         "Space\tPlay / Pause\n" +
+        "Right / Left\tForward / back 10 seconds in the current song\n" +
         "Ctrl+Right / Left\tNext / Previous song\n" +
         "Ctrl+Up / Down\tVolume\n" +
         "Enter\tPlay the selected song\n" +
@@ -927,7 +935,7 @@ public partial class MainWindow : Window
         "Ctrl+N\tNew playlist (Ctrl+Shift+N from selection)\n" +
         "Ctrl+O\tAdd a music folder\n" +
         "F5\tCheck music folders for changes\n" +
-        "Left / Right (in Cover Flow)\tPrevious / next album\n" +
+        "Left / Right (with no song loaded)\tMove through Cover Flow, or the tiles of Artists, Albums and Genres\n" +
         "Type letters (song list, browser)\tJump to the first match in the sorted column\n" +
         "Alt\tThe menu bar (Alt+F for File, and so on)\n\n" +
         "Media keys work in the background too. Windows sends them to the app that played last.");

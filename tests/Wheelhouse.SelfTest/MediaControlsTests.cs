@@ -61,6 +61,7 @@ public static class MediaControlsTests
         vm.OnMediaButton(MediaButton.Next);
         vm.OnMediaButton(MediaButton.Previous);
         vm.OnMediaSeek(TimeSpan.FromSeconds(30));
+        t.True("nothing loaded: Left and Right are left to the lists", !vm.SkipSeconds(10) && !vm.SkipSeconds(-10));
         t.True("nothing loaded: Pause, Next, Previous and seeking do nothing", vm.MediaSong is null && player.PlayCalls == 0 && vm.PositionSeconds == 0);
 
         Track Song(int n, string title, string artist)
@@ -98,6 +99,29 @@ public static class MediaControlsTests
         t.Equal("seek bar: never past the end", 200.0, vm.PositionSeconds);
         vm.OnMediaSeek(TimeSpan.FromSeconds(-5));
         t.Equal("seek bar: never before the start", 0.0, vm.PositionSeconds);
+
+        // The Left and Right keys.
+        vm.SeekTo(50);
+        t.True("Right: 10 s on, and says it took the key", vm.SkipSeconds(10) && player.Position == TimeSpan.FromSeconds(60) && vm.PositionSeconds == 60, $"{player.Position}");
+        vm.SkipSeconds(10);
+        vm.SkipSeconds(10);
+        t.Equal("Right twice more: 20 s further", 80.0, vm.PositionSeconds);
+        vm.SkipSeconds(-10);
+        t.True("Left: 10 s back", player.Position == TimeSpan.FromSeconds(70) && vm.PositionSeconds == 70, $"{player.Position}");
+        vm.OnMediaButton(MediaButton.Pause);
+        vm.SkipSeconds(10);
+        t.True("Right while paused: moves, and stays paused", player.Position == TimeSpan.FromSeconds(80) && vm.PositionSeconds == 80 && player.State == PlayerState.Paused && !vm.IsPlaying);
+        vm.OnMediaButton(MediaButton.Play);
+        vm.SeekTo(4);
+        vm.SkipSeconds(-10);
+        t.Equal("Left near the start: stops at 0:00", 0.0, vm.PositionSeconds);
+        vm.SeekTo(195);
+        vm.SkipSeconds(10);
+        t.Equal("Right near the end: stops at the end", 200.0, vm.PositionSeconds);
+        vm.SeekTo(50);
+        vm.IsSeeking = true;
+        t.True("Right while the seek bar is dragged: the drag wins", vm.SkipSeconds(10) && vm.PositionSeconds == 50);
+        vm.IsSeeking = false;
 
         vm.OnMediaButton(MediaButton.Next);
         await Showing(2);
