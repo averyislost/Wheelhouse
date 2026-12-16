@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using Wheelhouse.Presentation.Services;
 
 namespace Wheelhouse.App.Interop;
 
@@ -42,33 +43,30 @@ internal static class NativeMethods
 }
 
 /// <summary>
-/// Makes the keyboard's media keys (play/pause, next, previous, stop) work even when Wheelhouse isn't the
-/// active window. If another app already owns them, the keys still work while Wheelhouse has focus.
+/// The keyboard's media keys (play/pause, next, previous, stop) while Wheelhouse is the active window. Normally Windows sends
+/// them to the app that plays (Services/WindowsMediaControls). Without that, "global" takes them for Wheelhouse even when it
+/// isn't the active window (unless another app already has them).
 /// </summary>
 internal sealed class MediaKeys : IDisposable
 {
     private readonly IntPtr _hwnd;
     private readonly HwndSource? _source;
     private readonly List<int> _registered = new();
-    private readonly Action _playPause, _next, _previous, _stop;
+    private readonly Action<MediaButton> _pressed;
 
-    public MediaKeys(Window window, Action playPause, Action next, Action previous, Action stop)
+    public MediaKeys(Window window, Action<MediaButton> pressed, bool global)
     {
-        _playPause = playPause;
-        _next = next;
-        _previous = previous;
-        _stop = stop;
+        _pressed = pressed;
         _hwnd = new WindowInteropHelper(window).Handle;
         _source = HwndSource.FromHwnd(_hwnd);
         _source?.AddHook(Hook);
+        if (!global) return;
 
         Register(1, NativeMethods.VK_MEDIA_PLAY_PAUSE);
         Register(2, NativeMethods.VK_MEDIA_NEXT_TRACK);
         Register(3, NativeMethods.VK_MEDIA_PREV_TRACK);
         Register(4, NativeMethods.VK_MEDIA_STOP);
     }
-
-    public bool IsGlobal => _registered.Count > 0;
 
     private void Register(int id, uint vk)
     {
@@ -81,10 +79,10 @@ internal sealed class MediaKeys : IDisposable
         {
             switch (wParam.ToInt32())
             {
-                case 1: _playPause(); handled = true; break;
-                case 2: _next(); handled = true; break;
-                case 3: _previous(); handled = true; break;
-                case 4: _stop(); handled = true; break;
+                case 1: _pressed(MediaButton.PlayPause); handled = true; break;
+                case 2: _pressed(MediaButton.Next); handled = true; break;
+                case 3: _pressed(MediaButton.Previous); handled = true; break;
+                case 4: _pressed(MediaButton.Stop); handled = true; break;
             }
         }
         else if (msg == NativeMethods.WM_APPCOMMAND)
@@ -93,12 +91,12 @@ internal sealed class MediaKeys : IDisposable
             var cmd = (int)((lParam.ToInt64() >> 16) & 0x0FFF);
             switch (cmd)
             {
-                case 14: _playPause(); handled = true; break; // APPCOMMAND_MEDIA_PLAY_PAUSE
-                case 46: _playPause(); handled = true; break; // APPCOMMAND_MEDIA_PLAY
-                case 47: _playPause(); handled = true; break; // APPCOMMAND_MEDIA_PAUSE
-                case 11: _next(); handled = true; break;      // APPCOMMAND_MEDIA_NEXTTRACK
-                case 12: _previous(); handled = true; break;  // APPCOMMAND_MEDIA_PREVIOUSTRACK
-                case 13: _stop(); handled = true; break;      // APPCOMMAND_MEDIA_STOP
+                case 14: _pressed(MediaButton.PlayPause); handled = true; break; // APPCOMMAND_MEDIA_PLAY_PAUSE
+                case 46: _pressed(MediaButton.Play); handled = true; break; // APPCOMMAND_MEDIA_PLAY
+                case 47: _pressed(MediaButton.Pause); handled = true; break; // APPCOMMAND_MEDIA_PAUSE
+                case 11: _pressed(MediaButton.Next); handled = true; break;      // APPCOMMAND_MEDIA_NEXTTRACK
+                case 12: _pressed(MediaButton.Previous); handled = true; break;  // APPCOMMAND_MEDIA_PREVIOUSTRACK
+                case 13: _pressed(MediaButton.Stop); handled = true; break;      // APPCOMMAND_MEDIA_STOP
             }
             if (handled) return new IntPtr(1);
         }

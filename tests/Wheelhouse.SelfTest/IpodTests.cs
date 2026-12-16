@@ -141,6 +141,7 @@ public static class IpodTests
         PracticeModeTests.Run(t);
         MenuStateTests.Run(t);
         ToolbarLayoutTests.Run(t);
+        MediaControlsTests.Run(t);    // Windows' media controls: the song, the buttons, the position
         PlaybackPolishTests.Run(t);   // UI polish group A: volume levelling, remembered queue, sleep timer
         ListPolishTests.Run(t);       // UI polish group B: Now Playing clicks, click-to-rate, type to jump
         LibraryViewsTests.Run(t);         // Artists, Albums, Genres, Recently Added

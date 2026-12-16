@@ -25,8 +25,8 @@ back to Claude and it will fix the problem. To update to a newer version later, 
 - **Cover Flow and Browser views**: album covers come from the files themselves or from a `cover.jpg` /
   `folder.jpg` beside them. The Browser view has the classic Genre → Artist → Album columns.
 - **Playback**: no gaps between tracks (gapless), shuffle, repeat (all / one), Up Next with drag-to-reorder,
-  Play Next / Add to Up Next, a seek bar, a volume control and the bar visualizer. Media keys on your keyboard
-  work even when Wheelhouse is in the background.
+  Play Next / Add to Up Next, a seek bar, a volume control and the bar visualizer. The song shows in Windows' volume
+  pop-up and on the lock screen, and media keys work even when Wheelhouse is in the background.
 - **Play counts and skips** are counted like iTunes does: a song counts as played when it finishes or you've
   heard at least half of it, and as skipped if you move on after 2–20 seconds.
 - **Get Info**: edit one song or hundreds at once. Fields that differ between the selected songs show
@@ -60,9 +60,8 @@ Your music files are only changed when you save edits in Get Info (and Ctrl+Z pu
 ## Known limits in this build
 
 - No iPod syncing yet; the Devices section is a placeholder.
-- Media keys: while Wheelhouse is open it takes the keyboard's media keys, so other players (a browser tab,
-  Spotify) won't get them until you close it. If another player grabbed them first, they only work while
-  Wheelhouse is the active window. Windows' on-screen media controls (the volume pop-up) come in a later build.
+- Media keys go to the app that played last, so a browser tab or Spotify can have them while Wheelhouse is open.
+- Windows' volume pop-up calls Wheelhouse "Unknown app" for now.
 - MP3 files encoded with a small gap at the start and end (most of them) can still show a tiny pause between
   tracks; AAC, ALAC and FLAC play truly gapless.
 - Right-click menus use the standard Windows colors in dark mode.

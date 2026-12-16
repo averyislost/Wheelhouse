@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _tick;
     private readonly PaneLayout _panes;
     private MediaKeys? _mediaKeys;
+    private Services.WindowsMediaControls? _mediaControls;
     private Point _dragStart;
     private QueueItemViewModel? _dragItem;
 
@@ -78,7 +79,11 @@ public partial class MainWindow : Window
 #endif
 
         _tick = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
-        _tick.Tick += (_, _) => _vm.Tick();
+        _tick.Tick += (_, _) =>
+        {
+            _vm.Tick();
+            _mediaControls?.Tick();
+        };
         _tick.Start();
 
         _vm.NowPlayingFocusRequested += (_, id) => ScrollToTrack(id);
@@ -87,7 +92,9 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) =>
         {
             NativeMethods.SetDarkTitleBar(this, App.IsDark);
-            _mediaKeys = new MediaKeys(this, () => _vm.PlayPause(), () => _vm.Next(), () => _vm.Previous(), () => _vm.StopPlayback());
+            _mediaControls = Services.WindowsMediaControls.TryCreate(this, _vm);
+            // Windows sends the media keys to the app that plays. Only without its controls does Wheelhouse take them for itself.
+            _mediaKeys = new MediaKeys(this, _vm.OnMediaButton, global: _mediaControls is null);
         };
         Loaded += (_, _) => UpdateSortArrows();
         Closing += OnClosing;
@@ -339,6 +346,7 @@ public partial class MainWindow : Window
         }
         _tick.Stop();
         _mediaKeys?.Dispose();
+        _mediaControls?.Dispose();
     }
 
     /// <summary>Saves the window's place and size and the song list's columns (with the other settings).</summary>
@@ -928,8 +936,7 @@ public partial class MainWindow : Window
         "Left / Right (in Cover Flow)\tPrevious / next album\n" +
         "Type letters (song list, browser)\tJump to the first match in the sorted column\n" +
         "Alt\tThe menu bar (Alt+F for File, and so on)\n\n" +
-        "Keyboard media keys work even when Wheelhouse is in the background" +
-        (_mediaKeys?.IsGlobal == true ? "." : " (another app is using them right now, so they only work while Wheelhouse is active)."));
+        "Media keys work in the background too. Windows sends them to the app that played last.");
 
     private void ShowAbout()
     {
