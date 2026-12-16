@@ -866,7 +866,9 @@ public partial class MainWindow : Window
         SeekPreviewText.Text = text;
         var label = (FrameworkElement)SeekPreviewPopup.Child;
         label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        SeekPreviewPopup.HorizontalOffset = e.GetPosition(SeekSlider).X - label.DesiredSize.Width / 2;
+        // On PCs set to right-handed (see PopupPlacement) WPF puts the label's right edge at the offset instead of its left.
+        double edge = SystemParameters.MenuDropAlignment ? label.DesiredSize.Width / 2 : -label.DesiredSize.Width / 2;
+        SeekPreviewPopup.HorizontalOffset = e.GetPosition(SeekSlider).X + edge;
         SeekPreviewPopup.VerticalOffset = -label.DesiredSize.Height - 4;
         SeekPreviewPopup.IsOpen = true;
     }
