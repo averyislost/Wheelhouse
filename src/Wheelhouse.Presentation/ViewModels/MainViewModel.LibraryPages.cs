@@ -70,20 +70,12 @@ public sealed partial class MainViewModel
     /// <summary>Library songs can be selected here: in the song list or in a page's open album.</summary>
     public bool ShowsSongs => ShowSongList || IsTilePage;
 
-    public RelayCommand PlayTileCommand { get; private set; } = null!;
-    public RelayCommand PlayTileNextCommand { get; private set; } = null!;
-    public RelayCommand AddTileToUpNextCommand { get; private set; } = null!;
-
-    /// <summary>A drag of an album's or artist's songs.</summary>
+    /// <summary>A drag of an album's, artist's or genre's songs.</summary>
     public static SongDrag DragTile(LibraryTile tile) => new(SongDragOrigin.Album, tile.Songs().Select(s => s.Id).ToList());
 
     /// <summary>Called by the constructor.</summary>
     private void InitTilePages()
     {
-        PlayTileCommand = new RelayCommand(p => { if (p is LibraryTile tile) CurrentTilePage?.PlayTile(tile); });
-        PlayTileNextCommand = new RelayCommand(p => { if (p is LibraryTile tile) QueueTracks(tile.Songs(), next: true); });
-        AddTileToUpNextCommand = new RelayCommand(p => { if (p is LibraryTile tile) QueueTracks(tile.Songs(), next: false); });
-
         ChooseArtistPhotoCommand = new RelayCommand(p => { if (p is LibraryTile tile) PhotoChange = ChooseArtistPhoto(tile); });
         UseAlbumArtCommand = new RelayCommand(p =>
         {
@@ -132,6 +124,11 @@ public sealed partial class MainViewModel
         if (version != _refreshVersion) return;   // a newer refresh is on its way
         RaiseLibraryEmptyChanged();
         page.Show(data);
+        if (_artistToOpen is { } artist)
+        {
+            _artistToOpen = null;
+            if (page.Kind == LibraryPageKind.Artists) page.OpenAtTop(artist);
+        }
         UpdateStatus();
     }
 

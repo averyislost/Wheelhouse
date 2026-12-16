@@ -1,6 +1,10 @@
+using Wheelhouse.Core.Library;
 using Wheelhouse.Core.Models;
 
 namespace Wheelhouse.Core.Tags;
+
+/// <summary>A picture inside a music file. <paramref name="Type"/> is the number all tag formats share (3 = front cover).</summary>
+public sealed record SongPicture(byte[] Data, int Type, string Mime, string Description);
 
 public static class TagWriter
 {
@@ -65,11 +69,10 @@ public static class TagWriter
         CompilationFlag.Write(file, t.Compilation);
         if (t.Cover is { Length: > 0 } cover)
         {
-            var png = cover.Length > 3 && cover[0] == 0x89 && cover[1] == (byte)'P';
             tag.Pictures = [new TagLib.Picture(new TagLib.ByteVector(cover))
             {
                 Type = TagLib.PictureType.FrontCover,
-                MimeType = png ? "image/png" : "image/jpeg",
+                MimeType = MimeOf(cover),
             }];
         }
         if (t.MusicBrainzReleaseId is { } release) tag.MusicBrainzReleaseId = release;
@@ -80,6 +83,65 @@ public static class TagWriter
         if (t.MusicBrainzDiscId is { } disc) tag.MusicBrainzDiscId = disc;
         file.Save();
     }
+
+    /// <summary>
+    /// Changes the pictures inside a song's file and refreshes its size/modified time. Returns the pictures it had. A picture can
+    /// move everything after it in the file, so a copy is changed and then swapped in: a crash never leaves a damaged song.
+    /// </summary>
+    public static IReadOnlyList<SongPicture> ChangePictures(Track t, Func<IReadOnlyList<SongPicture>, IReadOnlyList<SongPicture>> change)
+    {
+        // In use or read-only: said here, before anything is copied.
+        WaitUntilFree(t.Path);
+        var temp = t.Path + TempEnding;   // not a music file's ending, so the folder watcher leaves it alone
+        try
+        {
+            File.Copy(t.Path, temp, overwrite: true);
+            IReadOnlyList<SongPicture> before;
+            using (var file = TagLib.File.Create(temp, "taglib/" + Path.GetExtension(t.Path).TrimStart('.').ToLowerInvariant(), TagLib.ReadStyle.None))
+            {
+                before = file.Tag.Pictures.Select(p => new SongPicture(p.Data.Data, (int)p.Type, p.MimeType ?? "", p.Description ?? "")).ToList();
+                file.Tag.Pictures = change(before).Select(TagLib.IPicture (p) => new TagLib.Picture(new TagLib.ByteVector(p.Data))
+                {
+                    Type = (TagLib.PictureType)p.Type, MimeType = p.Mime, Description = p.Description,
+                }).ToArray();
+                file.Save();
+            }
+            AtomicFile.Swap(temp, t.Path);
+            Refresh(t);
+            return before;
+        }
+        finally
+        {
+            try { File.Delete(temp); }   // gone already when all went well
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Something that only looks at the file (a cover being shown, a virus scanner) is done in a moment. The player isn't: throws.</summary>
+    private static void WaitUntilFree(string path)
+    {
+        for (var tries = 1; ; tries++)
+        {
+            try
+            {
+                using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) return;
+            }
+            catch (IOException e) when (tries < 5 && e is not (FileNotFoundException or DirectoryNotFoundException)) { Thread.Sleep(60); }
+        }
+    }
+
+    internal const string TempEnding = ".wheelhouse-tmp";
+
+    /// <summary>The pictures with this as the front cover: first, in place of the old one (and of pictures of no stated kind, which
+    /// are old covers too). A back cover, a booklet page or a photo of the artist stays.</summary>
+    public static IReadOnlyList<SongPicture> WithFrontCover(IReadOnlyList<SongPicture> pictures, byte[] cover) =>
+    [
+        new SongPicture(cover, (int)TagLib.PictureType.FrontCover, MimeOf(cover), ""),
+        .. pictures.Where(p => p.Type is not ((int)TagLib.PictureType.FrontCover or (int)TagLib.PictureType.Other)),
+    ];
+
+    private static string MimeOf(byte[] picture) =>
+        picture.Length > 3 && picture[0] == 0x89 && picture[1] == (byte)'P' ? "image/png" : "image/jpeg";
 
     private static void Refresh(Track t)
     {

@@ -191,8 +191,8 @@ public static class LibraryRemovalTests
             && !vm.RemoveFromLibraryCommand.CanExecute(new BrowserTarget(BrowserColumn.Genre, new BrowserItem("Rock", "Rock")))
             && await vm.RemoveFromLibraryAsync(new BrowserTarget(BrowserColumn.Album, all)) == 0);
         t.True("browser: Play is offered for an artist, not for “All …”",
-            vm.PlayBrowserItemCommand.CanExecute(new BrowserTarget(BrowserColumn.Artist, new BrowserItem("Beta", "Beta")))
-            && !vm.PlayBrowserItemCommand.CanExecute(new BrowserTarget(BrowserColumn.Artist, all)));
+            vm.GroupMenu(new BrowserTarget(BrowserColumn.Artist, new BrowserItem("Beta", "Beta")))[0].Header == "Play"
+            && vm.GroupMenu(new BrowserTarget(BrowserColumn.Artist, all)).Count == 0);
         ui.ConfirmAnswer = true;
         removed = await vm.RemoveFromLibraryAsync(new BrowserTarget(BrowserColumn.Artist, new BrowserItem("Beta", "Beta")));
         t.True("browser artist: removes every song by that artist, nothing else",

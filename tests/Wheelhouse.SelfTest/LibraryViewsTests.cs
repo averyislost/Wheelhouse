@@ -84,7 +84,8 @@ public static class LibraryViewsTests
         public MainViewModel Vm { get; }
         private readonly string _work = Path.Combine(Path.GetTempPath(), "wheelhouse-views-" + Guid.NewGuid().ToString("N")[..8]);
 
-        public Rig(IEnumerable<Track> songs)
+        /// <param name="editor">Null = one that writes to the (empty) files.</param>
+        public Rig(IEnumerable<Track> songs, Func<MusicLibrary, TagEditor>? editor = null)
         {
             Directory.CreateDirectory(_work);
             foreach (var (song, i) in songs.Select((s, i) => (s, i)).ToList())
@@ -94,7 +95,7 @@ public static class LibraryViewsTests
                 Library.AddOrUpdateFromScan([song]);
             }
             var store = new SettingsStore(_work);
-            Vm = new MainViewModel(Library, new LibraryScanner(Library), new TagEditor(Library), new FakePlayer(), Ui, store.Load(), store);
+            Vm = new MainViewModel(Library, new LibraryScanner(Library), editor?.Invoke(Library) ?? new TagEditor(Library), new FakePlayer(), Ui, store.Load(), store);
         }
 
         public SourceItem Source(SourceKind kind) => Vm.LibrarySources.Single(s => s.Kind == kind);

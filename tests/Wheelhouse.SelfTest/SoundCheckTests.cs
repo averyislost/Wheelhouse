@@ -324,7 +324,7 @@ public static class SoundCheckTests
             t.Equal("a newer rating replaces the pending one", 1, editor.PendingRatingCount);
             held = new FileInfo(path);
         }
-        editor.RetryPendingRatingWritesAsync().GetAwaiter().GetResult();
+        editor.RetryPendingWritesAsync().GetAwaiter().GetResult();
         t.True("retry writes the latest rating into the file", TagReader.Read(path).Stars == 5 && editor.PendingRatingCount == 0 && held.Exists);
         t.True("a rescan after the retry sees an unchanged file", library.Get(mine)!.FileSize == new FileInfo(path).Length);
     }

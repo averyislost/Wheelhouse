@@ -170,18 +170,14 @@ public sealed partial class MainViewModel
         });
         AddMusicFolderCommand = new RelayCommand(() => _ = AddMusicFolderAsync());
         RescanCommand = new RelayCommand(() => _ = ScanAsync(_library.WatchFolders, "Checking your music folders"), () => !_isScanning);
-        NewPlaylistCommand = new RelayCommand(() => NewPlaylist(withSelection: false));
-        NewPlaylistFromSelectionCommand = new RelayCommand(() => NewPlaylist(withSelection: true));
+        NewPlaylistCommand = new RelayCommand(() => NewPlaylist("Untitled Playlist", []));
+        NewPlaylistFromSelectionCommand = new RelayCommand(() => NewPlaylist("Untitled Playlist", SelectedTrackList().Select(t => t.Id).ToList()));
         NewSmartPlaylistCommand = new RelayCommand(NewSmartPlaylist);
         EditSmartPlaylistCommand = new RelayCommand(p => EditSmartPlaylist(p as SourceItem ?? _selectedSource));
         AddToPlaylistCommand = new RelayCommand(p =>
         {
             if (p is not SourceItem { CanAcceptSongs: true } target) return;
-            var ids = SelectedTrackList().Select(t => t.Id).ToList();
-            if (ids.Count == 0) return;
-            _library.AddToPlaylist(target.PlaylistId, ids);
-            Activity = $"Added {TimeFormat.Count(ids.Count, "song", "songs")} to “{target.Name}”";
-            ClearActivityLater(3);
+            AddToPlaylist(target, SelectedTrackList().Select(t => t.Id).ToList());
         });
         RemoveFromPlaylistCommand = new RelayCommand(() =>
         {
@@ -248,8 +244,12 @@ public sealed partial class MainViewModel
 
     private async void GetInfo()
     {
-        var tracks = SelectedTrackList();
-        if (tracks.Count == 0 || !CanEditSelection) return;
+        if (CanEditSelection) await GetInfoAsync(SelectedTrackList());
+    }
+
+    private async Task GetInfoAsync(IReadOnlyList<Track> tracks)
+    {
+        if (tracks.Count == 0) return;
         var vm = new GetInfoViewModel(tracks);
         if (!_ui.ShowGetInfo(vm)) return;
         var edit = vm.BuildEdit();
@@ -257,23 +257,28 @@ public sealed partial class MainViewModel
         await SaveEditAsync(tracks.Select(t => t.Id).ToList(), edit);
     }
 
-    private async Task SaveEditAsync(IReadOnlyList<long> ids, TagEdit edit)
+    private Task SaveEditAsync(IReadOnlyList<long> ids, TagEdit edit) =>
+        SaveAsync(edit.ChangesTags ? $"Saving changes to {TimeFormat.Count(ids.Count, "song", "songs")}…" : null, () => _editor.ApplyAsync(ids, edit));
+
+    /// <summary>Runs an edit with a note while it saves and a message if it fails. Null = nothing was saved.</summary>
+    private async Task<TagEditResult?> SaveAsync(string? activity, Func<Task<TagEditResult>> save)
     {
-        Activity = edit.ChangesTags ? $"Saving changes to {TimeFormat.Count(ids.Count, "song", "songs")}…" : null;
+        Activity = activity;
         TagEditResult result;
         try
         {
-            result = await _editor.ApplyAsync(ids, edit);
+            result = await save();
         }
         catch (Exception ex)
         {
             Activity = null;
             _ui.ShowError("Couldn't save changes", ex.Message);
-            return;
+            return null;
         }
         Activity = null;
         ReportFailures(result, "Some files couldn't be updated");
         UndoCommand.RaiseCanExecuteChanged();
+        return result;
     }
 
     private async Task SetRatingAsync(int stars)
@@ -322,16 +327,13 @@ public sealed partial class MainViewModel
         if (_selectedSource?.PlaylistId == playlist.Id) ScheduleRefresh(TimeSpan.Zero);
     }
 
-    private void NewPlaylist(bool withSelection)
+    /// <summary>Asks for a name, then makes a playlist of these songs and opens it.</summary>
+    private void NewPlaylist(string suggestedName, IReadOnlyList<long> ids)
     {
-        var name = _ui.Prompt("New Playlist", "Playlist name:", "Untitled Playlist");
+        var name = _ui.Prompt("New Playlist", "Playlist name:", suggestedName);
         if (string.IsNullOrWhiteSpace(name)) return;
         var playlist = _library.CreatePlaylist(name);
-        if (withSelection)
-        {
-            var ids = SelectedTrackList().Select(t => t.Id).ToList();
-            if (ids.Count > 0) _library.AddToPlaylist(playlist.Id, ids);
-        }
+        if (ids.Count > 0) _library.AddToPlaylist(playlist.Id, ids);
         var item = Playlists.FirstOrDefault(p => p.PlaylistId == playlist.Id);
         if (item is not null) SelectedSource = item;
     }

@@ -53,7 +53,7 @@ public static class ArtworkCache
         return false;
     }
 
-    /// <summary>The file was replaced by another one: its cover is read again when it is next shown. (On disk the covers
+    /// <summary>The file was replaced by another one, or has another cover inside: it is read again when it is next shown. (On disk the covers
     /// are kept by the file's time, so the old one isn't found there.)</summary>
     public static void Forget(string trackPath)
     {
@@ -63,7 +63,15 @@ public static class ArtworkCache
                 Recent.Remove(Memory[key]);
                 Memory.Remove(key);
             }
+        Interlocked.Increment(ref _forgotten);
+        Forgotten?.Invoke(trackPath);
     }
+
+    private static int _forgotten;
+    /// <summary>How many covers were forgotten so far: what was shown before another number may be old.</summary>
+    public static int ForgottenCount => Volatile.Read(ref _forgotten);
+    /// <summary>A file's cover is to be read again (its path). On any thread.</summary>
+    public static event Action<string>? Forgotten;
 
     public static Task<ImageSource?> GetAsync(string trackPath, int size, Request? request = null)
     {

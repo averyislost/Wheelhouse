@@ -22,6 +22,7 @@ public partial class App : Application
 {
     private MusicLibrary? _library;
     private FolderWatcher? _watcher;
+    private TagEditor? _editor;
     private NAudioPlayer? _player;
     private MainViewModel? _viewModel;
     private IpodWatcher? _ipodWatcher;
@@ -121,6 +122,8 @@ public partial class App : Application
         // The practice modes edit only their temp copy of the library: ratings, Get Info and Undo never write to the
         // real music files there. (Remove from Library's Recycle Bin is off there too: Recycler stays null below.)
         var editor = IsPracticeMode ? TagEditor.LibraryOnly(_library) : new TagEditor(_library);
+        editor.CoverChanged += ArtworkCache.Forget;
+        _editor = editor;
         // CD songs come straight from the drive; every other path is a file.
         var cdPlayback = new CdPlaybackDrives();
         _player = new NAudioPlayer(openStream: cdPlayback.Open);
@@ -138,6 +141,7 @@ public partial class App : Application
 #if DEBUG
             // Photos to choose are drawn by the app itself (no request); the real finder is only attached in the else branch below.
             _viewModel.AttachArtistPhotos(new Practice.DrawnPhotos(Dispatcher), new ArtistPhotoStore(Path.Combine(_debugFolder!, "ArtistPhotos")), (what, e) => Log.Error(what, e));
+            _viewModel.AttachCoverSearch(PracticeCd.MadeUpCovers(TimeSpan.FromMilliseconds(600)), (what, e) => Log.Error(what, e));
 #endif
         }
         else
@@ -169,6 +173,7 @@ public partial class App : Application
                 fileReplaced: ArtworkCache.Forget, playback: cdPlayback);
             _cdServices = cds;
             _viewModel.AttachArtistPhotos(cds.ArtistPhotos!, new ArtistPhotoStore(Path.Combine(DataFolder, "ArtistPhotos")), (what, e) => Log.Error(what, e));
+            _viewModel.AttachCoverSearch(cds.CoverSearch, (what, e) => Log.Error(what, e));
             var cdWatcher = new CdWatcher();
             _cdWatcher = cdWatcher;
             _viewModel.AttachCds(cdWatcher, disc => new CdPageViewModel(disc, cds));
@@ -280,6 +285,7 @@ public partial class App : Application
             _viewModel?.Dispose();
             _watcher?.Dispose();
             _player?.Dispose();
+            _editor?.RetryPendingWrites();   // changes that waited for the song that was playing
             _cdServices?.Dispose();    // after the pages and the player that use it; lets go of the CD drives
             _library?.Dispose(); // saves any pending changes
         }

@@ -131,6 +131,16 @@ public sealed class LibraryPageViewModel : ObservableObject
         Rebuild(tile, closing ? RowSlideKind.Close : RowSlideKind.Open, tile);
     }
 
+    /// <summary>Opens a tile and scrolls it to the top of the page. Nothing when there is no such tile.</summary>
+    public void OpenAtTop(string key)
+    {
+        if (Tiles.FirstOrDefault(t => t.Key == key) is not { } tile) return;
+        if (!ReferenceEquals(_open, tile)) Toggle(tile);
+        else SetCursor(tile);
+        var top = Rows.Take(TileRows.RowOf(Rows, tile)).Sum(r => r.Height);
+        RowsChanged?.Invoke(this, new RowsUpdate(Rows, null, ScrollTo: top));
+    }
+
     /// <summary>From a genre's albums to the genres, at the same spot. False when there is nothing to go back to.</summary>
     public bool Back()
     {

@@ -31,9 +31,9 @@ public sealed partial class MainViewModel
     public static SongDrag DragAlbum(AlbumViewModel album) =>
         new(SongDragOrigin.Album, album.Group.Tracks.Select(t => t.Id).ToList());
 
-    /// <summary>A drag of a column-browser artist or album (not "All", not a genre); its songs are worked out on drop.</summary>
+    /// <summary>A drag of a column-browser genre, artist or album (not "All"); its songs are worked out on drop.</summary>
     public static SongDrag? DragBrowserItem(BrowserTarget target) =>
-        target.Item.Value is null || target.Column == BrowserColumn.Genre ? null : new SongDrag(SongDragOrigin.Browser, [], browserTarget: target);
+        target.Item.Value is null ? null : new SongDrag(SongDragOrigin.Browser, [], browserTarget: target);
 
     /// <summary>The files a drag offers File Explorer (copied there, never moved); null when none or too many.</summary>
     public string[]? FilesForDrag(SongDrag drag) => drag.Origin == SongDragOrigin.Browser
@@ -67,10 +67,7 @@ public sealed partial class MainViewModel
     {
         if (DropActionFor(drag, target) != DropAction.AddToPlaylist) return;
         var ids = await IdsOf(drag);
-        if (ids.Count == 0) return;
-        _library.AddToPlaylist(target.PlaylistId, ids);
-        Activity = $"Added {TimeFormat.Count(ids.Count, "song", "songs")} to “{target.Name}”";
-        ClearActivityLater(3);
+        AddToPlaylist(target, ids);
     }
 
     /// <summary>

@@ -5,9 +5,9 @@ public enum SongDragOrigin
 {
     /// <summary>Selected rows of the song list.</summary>
     SongList,
-    /// <summary>A Cover Flow album.</summary>
+    /// <summary>A Cover Flow album, or an artist, album or genre tile.</summary>
     Album,
-    /// <summary>An artist or album in the column browser (its songs are worked out when it is dropped).</summary>
+    /// <summary>A genre, artist or album in the column browser (its songs are worked out when it is dropped).</summary>
     Browser,
 }
 
@@ -33,7 +33,7 @@ public sealed class SongDrag
     /// <summary>The regular playlist whose song list the drag started in; 0 otherwise.</summary>
     public long FromPlaylistId { get; }
 
-    /// <summary>The column-browser artist or album dragged (a <c>BrowserTarget</c>); null otherwise.</summary>
+    /// <summary>The column-browser item dragged (a <c>BrowserTarget</c>); null otherwise.</summary>
     public object? BrowserTarget { get; }
 
     /// <summary>

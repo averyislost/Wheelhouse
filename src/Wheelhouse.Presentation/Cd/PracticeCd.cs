@@ -171,6 +171,9 @@ public sealed class PracticeCd(TimeSpan blockDelay, TimeSpan lookupDelay, bool c
     }
 
     /// <summary>Every made-up release's cover, whatever is asked for.</summary>
+    /// <summary>Made-up covers for "Look Up Album Art…" in the practice mode.</summary>
+    public static ICoverSearch MadeUpCovers(TimeSpan delay) => new CoverChoices(delay);
+
     private sealed class CoverChoices(TimeSpan delay) : ICoverSearch
     {
         public async Task<bool> SearchAsync(CoverQuestion question, Action<CoverFound> found, CancellationToken ct)

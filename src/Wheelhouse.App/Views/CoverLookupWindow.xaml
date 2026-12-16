@@ -8,8 +8,8 @@
         Background="{DynamicResource ContentBackground}"
         Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True"
         FontFamily="{StaticResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
-    <!-- Covers to choose from for a CD (layout only; CoverLookupViewModel holds the logic). Opened by right-clicking the
-         cover on a CD's page. -->
+    <!-- Covers to choose from (layout only; CoverLookupViewModel holds the logic). Opened by right-clicking the cover on
+         a CD's page, or an album in the library. -->
     <Window.Resources>
         <conv:CoverImageConverter x:Key="CoverImage" />
         <Style x:Key="Label" TargetType="TextBlock">

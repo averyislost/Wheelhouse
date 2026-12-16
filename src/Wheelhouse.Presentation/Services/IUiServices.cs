@@ -15,7 +15,7 @@ public interface IUiServices
     string? PickPicture(string title);
 
     /// <summary>The file as a JPEG or PNG of a sensible size; null = not a picture. Slow: not for the UI thread.</summary>
-    byte[]? ReadPicture(string path);
+    byte[]? ReadPicture(string path, int shortSide = 600);
 
     /// <summary>Shows a photo's credit; "Open File Page" opens <paramref name="page"/> in the browser.</summary>
     void ShowPhotoCredit(string title, string message, string page);

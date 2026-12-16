@@ -169,7 +169,7 @@ public partial class MainWindow
         _otherPressItem = null;
         if (sender is not ListBox list || e.ClickCount > 1) return;
         if (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is not BrowserItem { Value: not null } item) return;
-        _otherPressItem = new BrowserTarget(ReferenceEquals(list, ArtistList) ? BrowserColumn.Artist : BrowserColumn.Album, item);
+        _otherPressItem = new BrowserTarget(ReferenceEquals(list, GenreList) ? BrowserColumn.Genre : ReferenceEquals(list, ArtistList) ? BrowserColumn.Artist : BrowserColumn.Album, item);
         _otherPressPoint = e.GetPosition(list);
     }
 

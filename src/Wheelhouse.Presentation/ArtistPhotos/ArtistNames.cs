@@ -9,6 +9,9 @@ public static partial class ArtistNames
 {
     [GeneratedRegex(@"\s*[\(\[][^\(\)\[\]]*[\)\]]\s*$")] private static partial Regex Ending();
 
+    /// <summary>What an artist's tile and photo are kept under.</summary>
+    public static string KeyOf(string artist) => artist.Trim().ToLowerInvariant();
+
     /// <summary>A title without "(Deluxe Edition)", "[Disc 2]" and the like at its end.</summary>
     public static string WithoutEnding(string title)
     {

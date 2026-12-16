@@ -131,7 +131,7 @@ public sealed class WpfUiServices : IUiServices
         return ok == true ? dialog.FileName : null;
     }
 
-    public byte[]? ReadPicture(string path) => PictureFile.Read(path);
+    public byte[]? ReadPicture(string path, int shortSide = 600) => PictureFile.Read(path, shortSide);
 
     public void ShowPhotoCredit(string title, string message, string page)
     {

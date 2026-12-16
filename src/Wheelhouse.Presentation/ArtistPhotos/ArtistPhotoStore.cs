@@ -70,6 +70,14 @@ public sealed class ArtistPhotoStore
         }
     }
 
+    /// <summary>The photo for another name too, unless that one has its own.</summary>
+    public void Copy(string fromKey, string toKey)
+    {
+        lock (_lock)
+            if (FileOf(fromKey) is { } file && CreditOf(fromKey) is { } c && FileOf(toKey) is null)
+                Save(toKey, new ArtistPhoto(File.ReadAllBytes(file), c.Author, c.License, c.Page));
+    }
+
     /// <summary>Back to album art.</summary>
     public void Remove(string artistKey)
     {

@@ -61,6 +61,8 @@ public sealed class TagEdit
 public sealed class TagEditResult
 {
     public int Succeeded { get; init; }
+    /// <summary>Of those, files in use that get a new cover later.</summary>
+    public int Waiting { get; init; }
     public IReadOnlyList<(string path, string error)> Failures { get; init; } = Array.Empty<(string, string)>();
 }
 
@@ -78,10 +80,15 @@ public sealed class TagEditor
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private readonly Action<Track> _writeRating;
+    private readonly PictureWriter _writePictures;
 
-    public TagEditor(MusicLibrary library, Action<Track>? writeFile = null, Action<Track>? writeRating = null)
+    /// <summary>Changes the pictures in a song's file and returns those it had.</summary>
+    public delegate IReadOnlyList<SongPicture> PictureWriter(Track track, Func<IReadOnlyList<SongPicture>, IReadOnlyList<SongPicture>> change);
+
+    public TagEditor(MusicLibrary library, Action<Track>? writeFile = null, Action<Track>? writeRating = null, PictureWriter? writePictures = null)
     {
         _library = library;
+        _writePictures = writePictures ?? TagWriter.ChangePictures;
         _writeFile = writeFile ?? TagWriter.Write;
         // A rating-only edit still goes into the file, but without rewriting the other tags.
         _writeRating = writeRating ?? (writeFile is null ? TagWriter.WriteRating : writeFile);
@@ -91,7 +98,7 @@ public sealed class TagEditor
     /// An editor that changes only the library, never the music files (tags and ratings stay as they are on disk).
     /// For the Debug practice modes, which work on a temp copy of the library and must not touch real songs.
     /// </summary>
-    public static TagEditor LibraryOnly(MusicLibrary library) => new(library, static _ => { }, static _ => { });
+    public static TagEditor LibraryOnly(MusicLibrary library) => new(library, static _ => { }, static _ => { }, static (_, _) => []);
 
     public bool CanUndo
     {
@@ -104,6 +111,9 @@ public sealed class TagEditor
     }
 
     public event EventHandler? UndoStateChanged;
+
+    /// <summary>A song's file has another cover now (its path). Raised on a background thread.</summary>
+    public event Action<string>? CoverChanged;
 
     public Task<TagEditResult> ApplyAsync(IReadOnlyList<long> trackIds, TagEdit edit, CancellationToken ct = default) =>
         Task.Run(() => Apply(trackIds, edit, ct), ct);
@@ -119,7 +129,8 @@ public sealed class TagEditor
         _gate.Wait(ct);
         try
         {
-            return ApplyCore(trackIds, edit, ct, recordUndo);
+            return ApplyCore(trackIds, edit.ApplyTo, edit.ChangesTags,
+                !edit.ChangesTags ? "Rating" : trackIds.Count == 1 ? "Edit Song Info" : $"Edit Info for {trackIds.Count} Songs", ct, recordUndo);
         }
         finally
         {
@@ -127,18 +138,33 @@ public sealed class TagEditor
         }
     }
 
-    private TagEditResult ApplyCore(IReadOnlyList<long> trackIds, TagEdit edit, CancellationToken ct, bool recordUndo = true)
+    /// <summary>An edit of its own for each song (a rename), as one undo step called <paramref name="description"/>.</summary>
+    public Task<TagEditResult> ApplyEachAsync(IReadOnlyDictionary<long, TagEdit> edits, string description) => Task.Run(() =>
+    {
+        var changes = edits.Where(e => !e.Value.IsEmpty).ToDictionary(e => e.Key, e => e.Value);
+        if (changes.Count == 0) return new TagEditResult();
+        _gate.Wait();
+        try { return ApplyCore([.. changes.Keys], t => changes[t.Id].ApplyTo(t), changesTags: true, description, CancellationToken.None); }
+        finally { _gate.Release(); }
+    });
+
+    private TagEditResult ApplyCore(IReadOnlyList<long> trackIds, Action<Track> apply, bool changesTags, string description, CancellationToken ct, bool recordUndo = true)
     {
         RetryPendingCore();
         var before = trackIds.Select(_library.Get).OfType<Track>().Select(t => t.Clone()).ToList();
-        _library.Update(trackIds, edit.ApplyTo);
+        _library.Update(trackIds, apply);
 
-        var result = WriteFiles(trackIds, edit.ChangesTags ? _writeFile : _writeRating, ct, ratingOnly: !edit.ChangesTags);
+        var result = WriteFiles(trackIds, changesTags ? _writeFile : _writeRating, ct, ratingOnly: !changesTags);
 
-        if (!recordUndo) return result;
+        if (recordUndo) PushUndo(new UndoStep(before, changesTags, description));
+        return result;
+    }
+
+    private void PushUndo(UndoStep step)
+    {
         lock (_lock)
         {
-            _undo.Push(new UndoStep(before, edit.ChangesTags, edit.ChangesTags ? (trackIds.Count == 1 ? "Edit Song Info" : $"Edit Info for {trackIds.Count} Songs") : "Rating"));
+            _undo.Push(step);
             while (_undo.Count > MaxUndo)
             {
                 var keep = _undo.Take(MaxUndo).Reverse().ToList();
@@ -147,7 +173,84 @@ public sealed class TagEditor
             }
         }
         UndoStateChanged?.Invoke(this, EventArgs.Empty);
-        return result;
+    }
+
+    // ---------- Covers ----------
+
+    /// <summary>Makes this the front cover inside each song's file (JPEG or PNG).</summary>
+    public Task<TagEditResult> SetCoverAsync(IReadOnlyList<long> trackIds, byte[] cover) => Task.Run(() =>
+    {
+        _gate.Wait();
+        try
+        {
+            RetryPendingCore();
+            var songs = trackIds.Distinct().Select(_library.Get).OfType<Track>().Select(t => t.Clone()).ToList();
+            if (songs.Count == 0) return new TagEditResult();
+            var step = new UndoStep(songs, ChangedTags: false, "Album Art", new Dictionary<long, IReadOnlyList<SongPicture>>());
+            var result = WritePictures(songs, t => new PendingPictures(old => TagWriter.WithFrontCover(old, cover), _ => true, step));
+            PushUndo(step);
+            return result;
+        }
+        finally { _gate.Release(); }
+    });
+
+    /// <summary>A change of one file's pictures that is to be made: how, whether there is a picture inside afterwards (given the
+    /// pictures before), and the undo step that keeps the old ones (null = this is the undo).</summary>
+    private sealed record PendingPictures(Func<IReadOnlyList<SongPicture>, IReadOnlyList<SongPicture>> Change, Func<IReadOnlyList<SongPicture>, bool> HasPicture, UndoStep? Step);
+
+    private TagEditResult WritePictures(IReadOnlyCollection<Track> songs, Func<Track, PendingPictures> changeFor)
+    {
+        var failures = new List<(string, string)>();
+        var (ok, waiting) = (0, 0);
+        foreach (var song in songs)
+        {
+            var change = changeFor(song);
+            try
+            {
+                WritePictures(song.Id, change);
+                ok++;
+            }
+            catch (Exception ex) when (IsFileInUse(ex))
+            {
+                lock (_lock) _pendingPictures[song.Path] = change;
+                ok++;   // the file gets it later
+                waiting++;
+            }
+            catch (Exception ex)
+            {
+                failures.Add((song.Path, ex.Message));
+            }
+        }
+        _library.Update(songs.Select(s => s.Id).ToList(), static _ => { });   // one "these songs changed" for the whole album, when all is ready
+        return new TagEditResult { Succeeded = ok, Waiting = waiting, Failures = failures };
+    }
+
+    private void WritePictures(long id, PendingPictures change)
+    {
+        if (_library.Get(id) is not { } t) return;
+        var copy = t.Clone();
+        var before = _writePictures(copy, change.Change);
+        if (change.Step is { } step) step.Pictures![id] = Shared(before, step.Pictures);
+        _library.Update([id], x => { (x.FileSize, x.FileModifiedUtc, x.HasEmbeddedArtwork) = (copy.FileSize, copy.FileModifiedUtc, change.HasPicture(before)); }, LibraryChangeKind.StatsUpdated);
+        lock (_lock) _pendingPictures.Remove(t.Path);
+        CoverChanged?.Invoke(t.Path);
+    }
+
+    /// <summary>An album's songs usually hold the same cover: kept once, not once per song.</summary>
+    private static IReadOnlyList<SongPicture> Shared(IReadOnlyList<SongPicture> pictures, Dictionary<long, IReadOnlyList<SongPicture>> kept) =>
+        pictures.Select(p => kept.Values.SelectMany(k => k).FirstOrDefault(k => k.Type == p.Type && k.Mime == p.Mime && k.Description == p.Description
+            && k.Data.AsSpan().SequenceEqual(p.Data)) ?? p).ToList();
+
+    private TagEditResult UndoPictures(UndoStep step)
+    {
+        // Songs whose cover was still waiting for their file never got it.
+        lock (_lock)
+            foreach (var path in _pendingPictures.Where(p => ReferenceEquals(p.Value.Step, step)).Select(p => p.Key).ToList()) _pendingPictures.Remove(path);
+        return WritePictures(step.Before.Where(t => step.Pictures!.ContainsKey(t.Id)).ToList(), t =>
+        {
+            var old = step.Pictures![t.Id];
+            return new PendingPictures(_ => old, _ => old.Count > 0, null);
+        });
     }
 
     public Task<TagEditResult?> UndoAsync() => Task.Run(Undo);
@@ -174,6 +277,13 @@ public sealed class TagEditor
             step = _undo.Pop();
         }
 
+        if (step.Pictures is not null)
+        {
+            var restored = UndoPictures(step);
+            UndoStateChanged?.Invoke(this, EventArgs.Empty);
+            return restored;
+        }
+
         var byId = step.Before.ToDictionary(t => t.Id);
         _library.Update(byId.Keys, t =>
         {
@@ -190,15 +300,28 @@ public sealed class TagEditor
     // (0-100). The latest rating for a file wins. They are retried on the next edit or when the song changes.
     private readonly Dictionary<string, int> _pendingRatings = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Likewise files whose tags wait (they get what the library says by then) and files whose cover waits.</summary>
+    private readonly HashSet<string> _pendingTags = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, PendingPictures> _pendingPictures = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Files waiting to be free for any kind of change.</summary>
+    public int PendingFileCount
+    {
+        get { lock (_lock) return _pendingRatings.Keys.Concat(_pendingTags).Concat(_pendingPictures.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Count(); }
+    }
+
     /// <summary>Songs whose rating is waiting for the file to be free.</summary>
     public int PendingRatingCount
     {
         get { lock (_lock) return _pendingRatings.Count; }
     }
 
-    public Task RetryPendingRatingWritesAsync() => Task.Run(() =>
+    /// <summary>Writes what was waiting for files that are free by now.</summary>
+    public Task RetryPendingWritesAsync() => Task.Run(RetryPendingWrites);
+
+    public void RetryPendingWrites()
     {
-        if (PendingRatingCount == 0) return;
+        if (PendingFileCount == 0) return;
         _gate.Wait();
         try
         {
@@ -208,10 +331,38 @@ public sealed class TagEditor
         {
             _gate.Release();
         }
-    });
+    }
 
     private void RetryPendingCore()
     {
+        string[] tags;
+        KeyValuePair<string, PendingPictures>[] pictures;
+        lock (_lock) (tags, pictures) = ([.. _pendingTags], [.. _pendingPictures]);
+        foreach (var path in tags)
+        {
+            try
+            {
+                if (_library.GetByPath(path) is { } t) WriteFile(t, _writeFile);
+                lock (_lock) _pendingTags.Remove(path);
+            }
+            catch (Exception ex) when (IsFileInUse(ex)) { /* try again later */ }
+            catch (Exception) { lock (_lock) _pendingTags.Remove(path); }   // some other problem: don't retry forever
+        }
+        foreach (var (path, change) in pictures)
+        {
+            try
+            {
+                if (_library.GetByPath(path) is { } t)
+                {
+                    WritePictures(t.Id, change);
+                    _library.Update([t.Id], static _ => { });
+                }
+                lock (_lock) _pendingPictures.Remove(path);
+            }
+            catch (Exception ex) when (IsFileInUse(ex)) { }
+            catch (Exception) { lock (_lock) _pendingPictures.Remove(path); }
+        }
+
         KeyValuePair<string, int>[] pending;
         lock (_lock) pending = _pendingRatings.ToArray();
         foreach (var (path, rating) in pending)
@@ -257,17 +408,15 @@ public sealed class TagEditor
             if (t is null) continue;
             try
             {
-                // Write a copy so the file write happens outside the library lock.
-                var copy = t.Clone();
-                write(copy);
-                _library.Update(new[] { id }, x => { x.FileSize = copy.FileSize; x.FileModifiedUtc = copy.FileModifiedUtc; }, LibraryChangeKind.StatsUpdated);
-                lock (_lock) _pendingRatings.Remove(t.Path);
+                WriteFile(t, write);
                 ok++;
             }
-            catch (Exception ex) when (ratingOnly && IsFileInUse(ex))
+            catch (Exception ex) when (IsFileInUse(ex))
             {
-                lock (_lock) _pendingRatings[t.Path] = t.Rating;
-                ok++;   // the library has the rating; the file gets it later
+                lock (_lock)
+                    if (ratingOnly) _pendingRatings[t.Path] = t.Rating;
+                    else _pendingTags.Add(t.Path);
+                ok++;   // the library has the change; the file gets it later
             }
             catch (Exception ex)
             {
@@ -277,5 +426,15 @@ public sealed class TagEditor
         return new TagEditResult { Succeeded = ok, Failures = failures };
     }
 
-    private sealed record UndoStep(List<Track> Before, bool ChangedTags, string Description);
+    private void WriteFile(Track t, Action<Track> write)
+    {
+        // Write a copy so the file write happens outside the library lock.
+        var copy = t.Clone();
+        write(copy);
+        _library.Update([t.Id], x => { x.FileSize = copy.FileSize; x.FileModifiedUtc = copy.FileModifiedUtc; }, LibraryChangeKind.StatsUpdated);
+        lock (_lock) _pendingRatings.Remove(t.Path);
+    }
+
+    /// <param name="Pictures">A change of covers: the pictures each changed file had.</param>
+    private sealed record UndoStep(List<Track> Before, bool ChangedTags, string Description, Dictionary<long, IReadOnlyList<SongPicture>>? Pictures = null);
 }

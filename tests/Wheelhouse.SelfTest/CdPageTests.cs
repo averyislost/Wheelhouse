@@ -251,7 +251,7 @@ internal static class CdPageTests
         t.True("cover: the album is asked for along with the edition", r.Covers.Groups.SequenceEqual(["g"]));
         t.True("look up cover: possible once that has ended", p.Cover is null && p.LookUpCoverCommand.CanExecute(null));
 
-        r.Ui.OnCoverLookup = _ => false;
+        r.Ui.OnCoverLookup = _ => { Until(() => r.CoverSearch.Asked.Count == 1); return false; };   // closing gives up a search that hasn't begun
         p.LookUpCoverCommand.Execute(null);
         t.True("look up cover: Cancel changes nothing", p.Cover is null);
         t.True("look up cover: asks for the page's artist and album, and the album already found", Until(() => r.CoverSearch.Asked.Count == 1) && r.CoverSearch.Asked[0] == new CoverQuestion("The Band", "It's Been Awful", "g"));

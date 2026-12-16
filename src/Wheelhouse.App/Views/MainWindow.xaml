@@ -468,7 +468,13 @@
                                 <TextBlock Text="Genres" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSubtle}" />
                             </Border>
                             <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
-                                <ListBox Style="{StaticResource BrowserList}" PreviewTextInput="OnBrowserTextInput" ItemsSource="{Binding GenreColumn}" SelectedItem="{Binding SelectedGenre}" DisplayMemberPath="Label" />
+                                <ListBox x:Name="GenreList" Style="{StaticResource BrowserList}" PreviewTextInput="OnBrowserTextInput" ItemsSource="{Binding GenreColumn}" SelectedItem="{Binding SelectedGenre}" DisplayMemberPath="Label"
+                                         ContextMenuOpening="OnGenreListContextMenuOpening"
+                                         PreviewMouseLeftButtonDown="OnBrowserPress" PreviewMouseMove="OnBrowserMouseMove">
+                                    <ListBox.ContextMenu>
+                                        <ContextMenu />
+                                    </ListBox.ContextMenu>
+                                </ListBox>
                             </Border>
                         </DockPanel>
                         <DockPanel Grid.Column="1">

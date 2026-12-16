@@ -656,9 +656,9 @@ public partial class MainWindow : Window
         menu.Items.Add(Item("Show in File Explorer", _vm.ShowInExplorerCommand));
     }
 
-    // ---------- Albums and artists (Cover Flow, column browser) ----------
+    // ---------- Albums, artists and genres (Cover Flow, column browser) ----------
 
-    /// <summary>Right-click on a cover (or the menu key: the center album): Play, Remove from Library….</summary>
+    /// <summary>Right-click on a cover (or the menu key: the center album).</summary>
     private void OnCoverFlowContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         var menu = CoverFlow.ContextMenu!;
@@ -668,14 +668,16 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        AddAlbumItems(menu, _vm.PlayAlbumCommand, album);
+        FillGroupMenu(menu, album);
     }
+
+    private void OnGenreListContextMenuOpening(object sender, ContextMenuEventArgs e) => FillBrowserMenu(GenreList, BrowserColumn.Genre, e);
 
     private void OnArtistListContextMenuOpening(object sender, ContextMenuEventArgs e) => FillBrowserMenu(ArtistList, BrowserColumn.Artist, e);
 
     private void OnAlbumListContextMenuOpening(object sender, ContextMenuEventArgs e) => FillBrowserMenu(AlbumList, BrowserColumn.Album, e);
 
-    /// <summary>The artist or album under the mouse (else the selected one). Nothing for the "All …" entry.</summary>
+    /// <summary>The genre, artist or album under the mouse (else the selected one). Nothing for the "All …" entry.</summary>
     private void FillBrowserMenu(ListBox list, BrowserColumn column, ContextMenuEventArgs e)
     {
         var menu = list.ContextMenu!;
@@ -687,18 +689,25 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        AddAlbumItems(menu, _vm.PlayBrowserItemCommand, new BrowserTarget(column, item));
+        FillGroupMenu(menu, new BrowserTarget(column, item));
     }
 
-    private void AddAlbumItems(ContextMenu menu, ICommand play, object target)
+    /// <summary>The menu of an artist, album or genre (<see cref="MainViewModel.GroupMenu"/>).</summary>
+    private void FillGroupMenu(ItemsControl menu, object target) => AddEntries(menu, _vm.GroupMenu(target));
+
+    private static void AddEntries(ItemsControl menu, IReadOnlyList<MenuEntry> entries)
     {
-        var playItem = Item("Play", play);
-        playItem.CommandParameter = target;
-        var remove = Item("Remove from Library…", _vm.RemoveFromLibraryCommand);
-        remove.CommandParameter = target;
-        menu.Items.Add(playItem);
-        menu.Items.Add(new Separator());
-        menu.Items.Add(remove);
+        foreach (var entry in entries)
+        {
+            if (entry.IsSeparator)
+            {
+                menu.Items.Add(new Separator());
+                continue;
+            }
+            var item = new MenuItem { Header = entry.Header.Replace("_", "__") /* a playlist's name isn't an access key */, Command = entry.Command, CommandParameter = entry.Parameter };
+            if (entry.Items is { } inside) AddEntries(item, inside);
+            menu.Items.Add(item);
+        }
     }
 
     private static MenuItem Item(string header, ICommand command, string? gesture = null) =>

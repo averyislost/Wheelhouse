@@ -10,10 +10,10 @@ namespace Wheelhouse.Presentation.ViewModels;
 /// <summary>Which column of the column browser an item was picked from.</summary>
 public enum BrowserColumn { Genre, Artist, Album }
 
-/// <summary>An item right-clicked in the column browser (the parameter of the browser's Play and Remove commands).</summary>
+/// <summary>An item right-clicked in the column browser (what its menu is for, and Remove's parameter).</summary>
 public sealed record BrowserTarget(BrowserColumn Column, BrowserItem Item);
 
-/// <summary>Removing songs and folders from the library, playing a browser item, and the Music Folders window.</summary>
+/// <summary>Removing songs and folders from the library, a browser item's songs, and the Music Folders window.</summary>
 public sealed partial class MainViewModel
 {
     /// <summary>
@@ -21,9 +21,6 @@ public sealed partial class MainViewModel
     /// = that album (Cover Flow); a <see cref="BrowserTarget"/> = that artist or album in the column browser (not "All").
     /// </summary>
     public RelayCommand RemoveFromLibraryCommand { get; private set; } = null!;
-
-    /// <summary>Plays the songs of a <see cref="BrowserTarget"/> (an artist or album in the column browser).</summary>
-    public RelayCommand PlayBrowserItemCommand { get; private set; } = null!;
 
     /// <summary>Opens the Music Folders window.</summary>
     public RelayCommand MusicFoldersCommand { get; private set; } = null!;
@@ -37,8 +34,6 @@ public sealed partial class MainViewModel
     private void CreateLibraryCommands()
     {
         RemoveFromLibraryCommand = new RelayCommand(p => _ = RemoveFromLibraryAsync(p), CanRemoveFromLibrary);
-        PlayBrowserItemCommand = new RelayCommand(p => _ = PlayBrowserItemAsync(p as BrowserTarget),
-            p => p is BrowserTarget { Item.Value: not null });
         MusicFoldersCommand = new RelayCommand(OpenMusicFolders);
     }
 
@@ -183,13 +178,6 @@ public sealed partial class MainViewModel
             .Where(t => (genre is null || Same(t.Genre, genre)) && (artist is null || Same(t.EffectiveAlbumArtist, artist))
                         && (album is null || Same(t.Album, album)));
         return LibraryQuery.Albums(matching).SelectMany(a => a.Tracks).ToList();
-    }
-
-    private async Task PlayBrowserItemAsync(BrowserTarget? target)
-    {
-        if (target?.Item.Value is not { } name) return;
-        var songs = await BrowserSongsAsync(target);
-        PlayFrom(songs, 0, name);
     }
 
     private void OpenMusicFolders()

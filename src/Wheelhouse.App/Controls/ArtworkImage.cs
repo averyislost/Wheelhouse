@@ -24,6 +24,7 @@ public sealed class ArtworkImage : Image
 
     private ArtworkCache.Request? _request;
     private bool _again;
+    private int _seen = ArtworkCache.ForgottenCount;
 
     public ArtworkImage()
     {
@@ -38,6 +39,14 @@ public sealed class ArtworkImage : Image
             }
             else if (IsVisible && _again) Reload();
         };
+        // Only while it is on screen, so the cache never keeps a closed window's pictures alive.
+        Loaded += (_, _) =>
+        {
+            ArtworkCache.Forgotten -= OnForgotten;   // Loaded can come twice
+            ArtworkCache.Forgotten += OnForgotten;
+            if (_seen != ArtworkCache.ForgottenCount) Reload();
+        };
+        Unloaded += (_, _) => ArtworkCache.Forgotten -= OnForgotten;
     }
 
     public string? TrackPath
@@ -62,8 +71,14 @@ public sealed class ArtworkImage : Image
     /// <summary>False while loading or when the album has no cover (so a placeholder can show).</summary>
     public bool HasArtwork => (bool)GetValue(HasArtworkProperty);
 
+    private void OnForgotten(string path) => Dispatcher.BeginInvoke(() =>
+    {
+        if (string.Equals(path, TrackPath, StringComparison.OrdinalIgnoreCase)) Reload();
+    });
+
     private async void Reload()
     {
+        _seen = ArtworkCache.ForgottenCount;
         _request?.Drop();
         _request = null;
         _again = false;

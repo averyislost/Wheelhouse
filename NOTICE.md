@@ -36,8 +36,8 @@ The iTunesDB test fixtures in `tests/Wheelhouse.SelfTest/Fixtures/iTunesDB` are 
 ## Online services
 
 When an audio CD is put in, Wheelhouse looks it up with numbers worked out from its table of contents, and asks
-for the cover with the ids MusicBrainz answered. Only if you use "Look Up Cover…" (right-click on the cover) are the artist
-and album in that window sent to MusicBrainz too. Nothing else is sent (no account, no drive serial). None of these services' code is part of Wheelhouse.
+for the cover with the ids MusicBrainz answered. Only if you use "Look Up Cover…" (right-click on the cover) or "Look Up Album Art…" (right-click on an album in
+the library) are the artist and album in that window sent to MusicBrainz too. Nothing else is sent (no account, no drive serial). None of these services' code is part of Wheelhouse.
 
 Artists shows album art. Only when you right-click an artist and use "Choose Artist Photo…" does Wheelhouse look for photos. It
 sends the artist's name and up to three of their album titles to MusicBrainz, then ids, file names and category names to Wikidata
@@ -46,7 +46,7 @@ in `%LOCALAPPDATA%\Wheelhouse\ArtistPhotos`; "Use Album Art" deletes it.
 
 | Service | Use | Terms |
 |---|---|---|
-| MusicBrainz (<https://musicbrainz.org>) | Album, artist and song names; finding an album by name for "Look Up Cover…"; finding an artist for a photo | The core data is CC0 (public domain); genres come from its users' tags, which MusicBrainz offers under CC BY-NC-SA 3.0 |
+| MusicBrainz (<https://musicbrainz.org>) | Album, artist and song names; finding an album by name for "Look Up Cover…" and "Look Up Album Art…"; finding an artist for a photo | The core data is CC0 (public domain); genres come from its users' tags, which MusicBrainz offers under CC BY-NC-SA 3.0 |
 | Cover Art Archive (<https://coverartarchive.org>) | The front cover | The covers belong to their copyright holders; used under the Cover Art Archive's terms |
 | AccurateRip (<http://www.accuraterip.com>) | Checksums that tell whether a song was read perfectly | Only the look-up service is used; the checksum code is Wheelhouse's own |
 | Wikidata (<https://www.wikidata.org>) | Which picture shows an artist | CC0 (public domain) |

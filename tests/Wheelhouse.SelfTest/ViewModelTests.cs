@@ -170,7 +170,7 @@ internal sealed class FakeUi : IUiServices
     public string? PictureAnswer { get; set; }
     public byte[]? PictureBytes { get; set; }
     public string? PickPicture(string title) => PictureAnswer;
-    public byte[]? ReadPicture(string path) => PictureBytes;
+    public byte[]? ReadPicture(string path, int shortSide = 600) => PictureBytes;
     public List<(string Title, string Message, string Page)> PhotoCredits { get; } = [];
     public void ShowPhotoCredit(string title, string message, string page) => PhotoCredits.Add((title, message, page));
     public Func<GetInfoViewModel, bool>? OnGetInfo { get; set; }
@@ -246,7 +246,12 @@ internal sealed class FakeUi : IUiServices
     public void ShowPlaybackSettings(PlaybackSettingsViewModel viewModel) => LastPlaybackSettings = viewModel;
     public Func<SmartPlaylistEditorViewModel, bool>? OnSmartEditor { get; set; }
     public bool ShowSmartPlaylistEditor(SmartPlaylistEditorViewModel viewModel) => OnSmartEditor?.Invoke(viewModel) ?? false;
-    public string? Prompt(string title, string message, string initialText) => PromptAnswer;
+    public List<(string Title, string Message, string Initial)> Prompts { get; } = new();
+    public string? Prompt(string title, string message, string initialText)
+    {
+        Prompts.Add((title, message, initialText));
+        return PromptAnswer;
+    }
     /// <summary>The Music Folders window last "shown".</summary>
     public MusicFoldersViewModel? LastMusicFolders { get; private set; }
     public void ShowMusicFolders(MusicFoldersViewModel viewModel) => LastMusicFolders = viewModel;
@@ -262,7 +267,8 @@ internal sealed class FakeUi : IUiServices
         return ConfirmAnswer;
     }
     public void ShowError(string title, string message) => Errors.Add(title + ": " + message);
-    public void RevealInExplorer(string path) { }
+    public List<string> Revealed { get; } = new();
+    public void RevealInExplorer(string path) => Revealed.Add(path);
     /// <summary>Every "already in the folder" question, and its answer.</summary>
     public List<Wheelhouse.Presentation.Cd.ExistingSongsQuestion> ExistingSongs { get; } = new();
     public Func<Wheelhouse.Presentation.Cd.ExistingSongsAnswer> OnExistingSongs { get; set; } = () => Wheelhouse.Presentation.Cd.ExistingSongsAnswer.Import;
