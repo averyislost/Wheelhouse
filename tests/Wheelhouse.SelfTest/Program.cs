@@ -24,9 +24,12 @@ if (args.Length == 1 && args[0] == "--ipod")
     IpodTests.Run(ipod);
     return ipod.Summary();
 }
-// `-- --cd-media <ffmpeg.exe>`: imports a made-up CD of tones with the real converter, in a temp folder, and reads the
-// files back. No CD drive, no network.
-if (args.Length == 2 && args[0] == "--cd-media") return await CdMediaTests.RunAsync(args[1]);
+// `-- --cd-media <ffmpeg.exe> [full ffmpeg.exe]`: imports a made-up CD of tones with the real converter, in a temp folder,
+// and reads the files back. No CD drive, no network. Wheelhouse's own small ffmpeg can't write raw samples, so checking it
+// needs a full build as the second path.
+if (args.Length is 2 or 3 && args[0] == "--cd-media") return await CdMediaTests.RunAsync(args[1], args.Length == 3 ? args[2] : args[1]);
+// `-- --ffmpeg-compare <small.exe> <full.exe> <media folder>`: every conversion with both builds must give the same result.
+if (args.Length == 4 && args[0] == "--ffmpeg-compare") return FfmpegCompare.Run(args[1], args[2], args[3]);
 // `-- --cd-toc <X:>`: which CD drive that is, the CD's tracks and its disc ids. Read-only, no network, no serial number.
 if (args.Length >= 1 && args[0] == "--cd-toc") return CdCommands.Toc(args.Length == 2 ? args[1] : null, Console.Out);
 if (args.Length is 2 or 3 && args[0] == "--ipod-db") return IpodTests.Dump(args[1], args.Length == 3 ? args[2] : null);

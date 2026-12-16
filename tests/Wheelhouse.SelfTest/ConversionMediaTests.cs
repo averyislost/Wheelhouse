@@ -16,8 +16,9 @@ public static class ConversionMediaTests
     public static void RunMedia(Check t, string mediaRoot, string work)
     {
         Console.WriteLine("Format conversion (ffmpeg):");
-        var ffmpeg = FindFfmpegOnPath();
-        if (ffmpeg is null)
+        // The one on PATH makes test files (a full build). The one that's tested is WHEELHOUSE_FFMPEG when that's set.
+        var maker = FindFfmpegOnPath();
+        if (maker is null)
         {
             t.True("conversion: ffmpeg found", false, "ffmpeg.exe isn't on PATH");
             return;
@@ -25,13 +26,15 @@ public static class ConversionMediaTests
 
         // The app never searches PATH: point WHEELHOUSE_FFMPEG at the test's copy and check the locator finds it.
         var oldEnv = Environment.GetEnvironmentVariable("WHEELHOUSE_FFMPEG");
+        var ffmpeg = string.IsNullOrWhiteSpace(oldEnv) ? maker : Path.GetFullPath(oldEnv);
+        Console.WriteLine($"   testing {ffmpeg}");
         Environment.SetEnvironmentVariable("WHEELHOUSE_FFMPEG", ffmpeg);
         try
         {
             var located = FfmpegLocator.Find();
             t.True("conversion: locator finds WHEELHOUSE_FFMPEG", located is not null
                 && string.Equals(Path.GetFullPath(located), Path.GetFullPath(ffmpeg), StringComparison.OrdinalIgnoreCase), located);
-            Run(t, mediaRoot, work, located ?? ffmpeg);
+            Run(t, mediaRoot, work, located ?? ffmpeg, maker);
         }
         finally
         {
@@ -39,7 +42,7 @@ public static class ConversionMediaTests
         }
     }
 
-    private static void Run(Check t, string mediaRoot, string work, string ffmpeg)
+    private static void Run(Check t, string mediaRoot, string work, string ffmpeg, string maker)
     {
         var converter = new FfmpegConverter(ffmpeg);
         var lib = Path.Combine(mediaRoot, "Library");
@@ -170,9 +173,9 @@ public static class ConversionMediaTests
             t.True("conversion: cancelling mid-run leaves no file", !File.Exists(midOut));
         }
 
-        HiResAlac(t, ffmpeg, outDir, Src(cigar));
-        Noise(t, ffmpeg, outDir, converter);
-        Gapless(t, ffmpeg, outDir, converter);
+        HiResAlac(t, maker, outDir, Src(cigar));
+        Noise(t, maker, outDir, converter);
+        Gapless(t, maker, outDir, converter);
 
         try { Directory.Delete(outDir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }

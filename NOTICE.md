@@ -51,19 +51,24 @@ Wheelhouse converts songs for the iPod (FLAC, Ogg, Opus, WMA, hi-res and so on â
 imports from CDs (â†’ ALAC, FLAC, AAC or MP3) by running
 **ffmpeg** (<https://ffmpeg.org>) as a separate program, `ffmpeg.exe`, placed next to `Wheelhouse.exe` by `build.cmd`.
 
-- Build: **ffmpeg version 9.1-essentials_build-www.gyan.dev**, a Windows build by gyan.dev
-  (<https://www.gyan.dev/ffmpeg/builds/>).
+- Build: **Wheelhouse's own small build of FFmpeg 9.1** with only the parts Wheelhouse uses, made by
+  `tools/ffmpeg/build-ffmpeg.sh` (double-click `build-ffmpeg.cmd`; needs MSYS2).
 - License: **GPL-3.0** (configured with `--enable-gpl --enable-version3`). Its licence text ships beside it as
-  `ffmpeg-LICENSE.txt`, and gyan.dev's build notes (the libraries it includes and their versions) as `ffmpeg-README.txt`.
-- It includes **LAME** (libmp3lame, LGPL), used for MP3 encoding.
-- Source code for this build: <https://github.com/FFmpeg/FFmpeg/commit/74e4393595>; the libraries' sources are
-  linked from gyan.dev's builds page.
+  `ffmpeg-LICENSE.txt`, and what it is, with its configure line, as `ffmpeg-README.txt`.
 
-The file itself isn't kept in the source repository (`tools/ffmpeg/` is git-ignored); put the same build there before
-running `build.cmd`.
+| Built into it | Version | License | Source |
+|---|---|---|---|
+| FFmpeg | 9.1 | LGPL-2.1-or-later and GPL-2.0-or-later parts; GPL-3.0-or-later as built | `ffmpeg-9.1.tar.xz` from <https://ffmpeg.org/releases/> |
+| LAME (libmp3lame, makes the MP3s) | 3.100 | LGPL-2.0-or-later | `lame-3.100.tar.gz` from <https://sourceforge.net/projects/lame/files/lame/3.100/> |
+| zlib (reads PNG covers) | MSYS2's package | zlib licence (no source duty) | <https://zlib.net> |
 
-**Before giving Wheelhouse to anyone else:** this ffmpeg build has many GPL/LGPL libraries built into it, so the
-matching source code must go with it: the FFmpeg source at commit 74e4393595 plus the source of each library at the
-version listed in `ffmpeg-README.txt` (or a written offer to provide them). averyislost's own use is fine as it is.
+The programs and the source archives aren't kept in the source repository (git-ignored, in `tools/ffmpeg/` and
+`tools/ffmpeg/source/`); the script has the archives' SHA-256 and builds from exactly those, unchanged.
+
+**Source offer. Before giving Wheelhouse to anyone else:** put the two archives in `tools/ffmpeg/source/` and
+`tools/ffmpeg/build-ffmpeg.sh` next to the download (or in the same package). They are the complete source of the
+`ffmpeg.exe` that goes with it. Links to ffmpeg.org alone aren't enough, as those files may move.
+
+gyan.dev's 9.1 essentials build (`tools/ffmpeg/full/`) is used only by the tests and never given to anyone.
 
 "iPod" and "iTunes" are trademarks of Apple Inc. Wheelhouse is not affiliated with or endorsed by Apple.

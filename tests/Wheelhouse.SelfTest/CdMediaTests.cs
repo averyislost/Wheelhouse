@@ -10,25 +10,26 @@ using Wheelhouse.Presentation.ViewModels;
 namespace Wheelhouse.SelfTest;
 
 /// <summary>
-/// `-- --cd-media &lt;ffmpeg.exe&gt;`: imports the practice CD (generated tones, made-up names and checksums) through its
+/// `-- --cd-media &lt;ffmpeg.exe&gt; [full ffmpeg.exe]`: imports the practice CD (generated tones, made-up names and checksums) through its
 /// page and the real ffmpeg encoder, in every kind of format, and reads the files back. No drive, no network; everything
 /// is in a temp folder.
 /// </summary>
 internal static class CdMediaTests
 {
-    public static async Task<int> RunAsync(string ffmpeg)
+    public static async Task<int> RunAsync(string ffmpeg, string decoder)
     {
         var t = new Check();
         ffmpeg = Path.GetFullPath(ffmpeg);   // Windows can't start "tools/ffmpeg/ffmpeg.exe" as typed
-        if (!File.Exists(ffmpeg))
+        decoder = Path.GetFullPath(decoder); // reads the samples back (a full build: the small one can't write them)
+        if (!File.Exists(ffmpeg) || !File.Exists(decoder))
         {
-            t.True("cd media: ffmpeg found", false, ffmpeg);
+            t.True("cd media: ffmpeg found", false, File.Exists(ffmpeg) ? decoder : ffmpeg);
             return t.Summary();
         }
-        await ImportAsync(t, ffmpeg, new RipFormat(RipCodec.Alac), AudioFormat.Alac, ".m4a", RipFolderLayout.ArtistAlbum, false, @"The Sine Waves\Five Quiet Tones");
-        await ImportAsync(t, ffmpeg, new RipFormat(RipCodec.Flac), AudioFormat.Flac, ".flac", RipFolderLayout.ArtistDashAlbum, false, "The Sine Waves - Five Quiet Tones");
-        await ImportAsync(t, ffmpeg, new RipFormat(RipCodec.Aac, 256), AudioFormat.Aac, ".m4a", RipFolderLayout.ArtistYearAlbum, true, @"Compilations\1998 - Five Quiet Tones");
-        await ImportAsync(t, ffmpeg, new RipFormat(RipCodec.Mp3, 320), AudioFormat.Mp3, ".mp3", RipFolderLayout.Album, true, "Five Quiet Tones");
+        await ImportAsync(t, ffmpeg, decoder, new RipFormat(RipCodec.Alac), AudioFormat.Alac, ".m4a", RipFolderLayout.ArtistAlbum, false, @"The Sine Waves\Five Quiet Tones");
+        await ImportAsync(t, ffmpeg, decoder, new RipFormat(RipCodec.Flac), AudioFormat.Flac, ".flac", RipFolderLayout.ArtistDashAlbum, false, "The Sine Waves - Five Quiet Tones");
+        await ImportAsync(t, ffmpeg, decoder, new RipFormat(RipCodec.Aac, 256), AudioFormat.Aac, ".m4a", RipFolderLayout.ArtistYearAlbum, true, @"Compilations\1998 - Five Quiet Tones");
+        await ImportAsync(t, ffmpeg, decoder, new RipFormat(RipCodec.Mp3, 320), AudioFormat.Mp3, ".mp3", RipFolderLayout.Album, true, "Five Quiet Tones");
         return t.Summary();
     }
 
@@ -75,7 +76,7 @@ internal static class CdMediaTests
         File.Delete(copy);
     }
 
-    private static async Task ImportAsync(Check t, string ffmpeg, RipFormat format, AudioFormat expected, string extension, RipFolderLayout layout, bool compilation, string folder)
+    private static async Task ImportAsync(Check t, string ffmpeg, string decoder, RipFormat format, AudioFormat expected, string extension, RipFolderLayout layout, bool compilation, string folder)
     {
         var name = CdPageViewModel.AllFormats.First(f => f.Format == format).Label;
         Console.WriteLine($"Practice CD as {name}:");
@@ -138,7 +139,7 @@ internal static class CdMediaTests
                 {
                     t.Equal($"{name}: song {song.Number} is 16-bit", 16, read.BitsPerSample);
                     t.True($"{name}: song {song.Number} decodes to exactly the ripped samples", encoder.Ripped.TryGetValue(song.Number, out var ripped)
-                        && ripped.Length == PracticeCd.Toc.LengthSectors(song.Number) * CdAudio.SectorBytes && ripped.AsSpan().SequenceEqual(Decode(ffmpeg, track.Path)));
+                        && ripped.Length == PracticeCd.Toc.LengthSectors(song.Number) * CdAudio.SectorBytes && ripped.AsSpan().SequenceEqual(Decode(decoder, track.Path)));
                 }
                 else t.True($"{name}: song {song.Number} is about {format.Bitrate} kbps", read.Bitrate >= format.Bitrate * 0.5 && read.Bitrate <= format.Bitrate * 1.1, $"{read.Bitrate} kbps");
                 if (extension == ".m4a")
@@ -169,7 +170,7 @@ internal static class CdMediaTests
                 var converted = Path.Combine(root, "ipod.m4a");
                 var result = new FfmpegConverter(ffmpeg).Convert(song, plan, converted, CancellationToken.None);
                 t.True($"{name}: an iPod sync converts it to 16-bit ALAC", plan.Action == Wheelhouse.Core.Formats.IpodAction.ToAlac && result.Audio is { Format: AudioFormat.Alac, BitsPerSample: 16, SampleRate: 44100 }, result.Error);
-                t.True($"{name}: … with the same samples", File.Exists(converted) && Decode(ffmpeg, converted).AsSpan().SequenceEqual(encoder.Ripped[1]));
+                t.True($"{name}: … with the same samples", File.Exists(converted) && Decode(decoder, converted).AsSpan().SequenceEqual(encoder.Ripped[1]));
             }
             t.Equal($"{name}: no other file is left in the music folder", 5, Directory.GetFiles(music, "*", SearchOption.AllDirectories).Length);
             t.Equal($"{name}: no work file is left", 0, Directory.GetFileSystemEntries(work).Length);

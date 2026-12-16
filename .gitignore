@@ -4,5 +4,8 @@ obj/
 *.user
 Wheelhouse/
 build-log.txt
-# ffmpeg (a GPL build of about 110 MB, put here by hand; build.cmd copies it next to the app)
-tools/ffmpeg/
+# ffmpeg: only the build script and the readme are in git. Not the programs (ffmpeg.exe, ffmpeg-small.exe, full\ = gyan.dev's
+# build for tests), LICENSE, BUILDINFO.txt or source\ (the FFmpeg and LAME archives: keep them, the GPL needs them).
+tools/ffmpeg/*
+!tools/ffmpeg/build-ffmpeg.sh
+!tools/ffmpeg/README.txt
