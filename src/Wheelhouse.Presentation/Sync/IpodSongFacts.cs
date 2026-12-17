@@ -25,7 +25,7 @@ public static class IpodSongFacts
     /// <summary>The match key of a song on the iPod.</summary>
     public static string MatchKey(IpodTrack t) => MatchKey(t.Title, t.Artist, t.Album);
 
-    private static string Fold(string? s)
+    internal static string Fold(string? s)
     {
         if (string.IsNullOrEmpty(s)) return "";
         var normal = s.Normalize(NormalizationForm.FormKC).ToLowerInvariant();

@@ -30,8 +30,8 @@ public static class IpodPageSyncTests
         await EjectTurnedOffDuringSync(t, dir);
         await EjectStoppedByNewerLoad(t, dir);
         await EjectChangeDuringSyncKept(t, dir);
-        await PreviewChangedWhileAsking(t, dir);
-        await DisposedWhileAsking(t, dir);
+        await PreviewChanges(t, dir);
+        await DisposedWhileOpen(t, dir);
         await SecondSync(t, dir);
         await DisposeDuringSync(t, dir);
         await FailureAfterChangeReloads(t, dir);
@@ -154,19 +154,18 @@ public static class IpodPageSyncTests
         var spy = new PlanSpy();
         using var page = TestPage.For(r, TestAccess.For(r, runner, []), spy, ui: ui);
         await TestPage.LoadAsync(page);
-        var add = page.Sections.Single(s => s.Kind == IpodPreviewKind.Add);
+        var add = page.Line(IpodPreviewKind.Add)!;
         var sync = page.SyncAsync();
         SpinWait.SpinUntil(() => runner.Calls.Count == 1, 5000);
-        add.Lines[0].IsTicked = false;
-        add.UntickAllCommand.Execute(null);
+        var took = page.TickOverview(add.Leaves().First(), false) || page.TickOverview(add, false);
         await page.ReviewAsync();
-        t.True("sync: preview ticks can't change during a sync", add.Lines.All(l => l.IsTicked) && reviews == 0
+        t.True("sync: preview ticks can't change during a sync", !took && add.Ticked == true && reviews == 0
             && !page.ReviewCommand.CanExecute(null));
         runner.Gate.Set();
         await sync;
         await page.WhenIdleAsync();
         t.True("sync: after the sync nothing was unticked", spy.LastInput.Unticked.Count == 0
-            && page.Sections.Single(s => s.Kind == IpodPreviewKind.Add).Lines.All(l => l.IsTicked));
+            && page.SongLines(IpodPreviewKind.Add).All(l => l.Ticked == true));
     }
 
     private static async Task EjectTurnedOffDuringSync(Check t, string dir)
@@ -247,7 +246,7 @@ public static class IpodPageSyncTests
         await page.WhenIdleAsync();
     }
 
-    private static async Task PreviewChangedWhileAsking(Check t, string dir)
+    private static async Task PreviewChanges(Check t, string dir)
     {
         using var r = IpodSyncRunnerTests.MakeRig(dir, Enumerable.Range(1, 12).ToList(), 0, withPlayCounts: false);
         var input = IpodSyncRunnerTests.Input(r, noRecord: true);
@@ -257,36 +256,44 @@ public static class IpodPageSyncTests
         var ui = new FakeUi();
         using var page = TestPage.For(r, TestAccess.For(r, runner, []), new PlanSpy(), ui: ui);
         await TestPage.LoadAsync(page);
-        page.Sections.Single(s => s.Kind == IpodPreviewKind.Remove).TickAllCommand.Execute(null);
+        page.TickOverview(page.Line(IpodPreviewKind.Remove)!, true);
         await page.WhenIdleAsync();
-        ui.OnConfirmIpodRemoval = () =>
+        ui.OnIpodOverview = overview =>
         {
+            overview.SyncNowCommand.Execute(null);
+            // A new plan lands between the click and the sync.
             var old = page.Plan;
-            page.Sections.Single(s => s.Kind == IpodPreviewKind.Remove).Lines[0].IsTicked = false;
+            page.TickOverview(page.SongLines(IpodPreviewKind.Remove)[0], false);
             SpinWait.SpinUntil(() => !ReferenceEquals(page.Plan, old) && !page.IsPlanning, 5000);
         };
         await page.SyncAsync();
-        t.True("sync: a preview that changed while the question was open isn't synced", runner.Calls.Count == 0
-            && page.ResultText == IpodPageText.PreviewChangedWhileAsking, page.ResultText);
+        t.True("sync: a preview that changed after Sync now isn't synced", runner.Calls.Count == 0
+            && page.ResultText == IpodPageText.PreviewChanged, page.ResultText);
     }
 
-    /// <summary>An unplug can close the page while the big-removal question is open; saying yes then must not sync.</summary>
-    private static async Task DisposedWhileAsking(Check t, string dir)
+    /// <summary>An unplug can close the page while the overview is open: the window closes and nothing syncs.</summary>
+    private static async Task DisposedWhileOpen(Check t, string dir)
     {
         using var r = IpodSyncRunnerTests.MakeRig(dir, Enumerable.Range(1, 12).ToList(), 0, withPlayCounts: false);
         var input = IpodSyncRunnerTests.Input(r, noRecord: true);
         t.True("setup sync succeeds", r.Runner.Run(r.Root, IpodSyncPlanner.Plan(input), input).Synced);
         r.Library.Remove(r.Library.Snapshot().Select(x => x.Id).ToList());
         var runner = new ScriptedRunner();
-        var ui = new FakeUi { ConfirmIpodRemovalAnswer = true };
+        var ui = new FakeUi();
         var page = TestPage.For(r, TestAccess.For(r, runner, []), new PlanSpy(), ui: ui);
         await TestPage.LoadAsync(page);
-        page.Sections.Single(s => s.Kind == IpodPreviewKind.Remove).TickAllCommand.Execute(null);
+        page.TickOverview(page.Line(IpodPreviewKind.Remove)!, true);
         await page.WhenIdleAsync();
-        ui.OnConfirmIpodRemoval = page.Dispose;
+        var closed = 0;
+        ui.OnIpodOverview = overview =>
+        {
+            overview.Closed += (_, _) => closed++;
+            page.Dispose();
+            overview.SyncNowCommand.Execute(null);
+        };
         await page.SyncAsync();
         await Task.Delay(100);
-        t.True("sync: a page closed while the removal question was open doesn't sync", ui.RemovalPrompts.Count == 1
+        t.True("sync: a page closed while the overview was open closes it and doesn't sync", ui.Overviews.Count == 1 && closed == 1
             && runner.Calls.Count == 0 && !page.IsSyncing && !page.CanSync);
     }
 
@@ -377,13 +384,20 @@ public static class IpodPageSyncTests
         using var r = IpodSyncRunnerTests.MakeRig(dir, Enumerable.Range(1, 6).ToList(), 3);
         var runner = new ScriptedRunner();
         var access = new WrappedAccess(TestAccess.For(r, runner, [])) { ChangeLook = l => WrappedAccess.WithFree(l, 10L * 1024 * 1024) };
-        using var page = TestPage.For(r, access, new PlanSpy());
+        string? reason = null;
+        var ui = new FakeUi { OnIpodOverview = o =>
+        {
+            reason = o.SyncOffReason;
+            o.SyncNowCommand.Execute(null);
+        } };
+        using var page = TestPage.For(r, access, new PlanSpy(), ui: ui);
         await TestPage.LoadAsync(page);
-        t.True("sync: a plan that doesn't fit can't be synced", !page.CanSync && !page.SyncCommand.CanExecute(null)
+        t.True("sync: a plan that doesn't fit can't be synced", !page.CanSync && page.SyncCommand.CanExecute(null)
             && page.SyncOffReason is { } why && why.StartsWith("Not enough space: this sync needs"), page.SyncOffReason);
         await page.SyncAsync();
-        t.True("sync: pressing Sync anyway explains and doesn't sync", page.ResultText is { } text
-            && text.StartsWith("Not enough space: this sync needs") && runner.Calls.Count == 0, page.ResultText);
+        var shown = ui.Overviews.SingleOrDefault();
+        t.True("sync: the overview opens anyway, says how much is missing, and Sync now is off", shown is { Accepted: null }
+            && reason is { } text && text.StartsWith("Not enough space: this sync needs") && runner.Calls.Count == 0, reason);
     }
 
     private static async Task BigRemoval(Check t, string dir)
@@ -394,22 +408,21 @@ public static class IpodPageSyncTests
         r.Library.Remove(r.Library.Snapshot().Select(x => x.Id).ToList());
 
         var runner = new ScriptedRunner();
-        var ui = new FakeUi { ConfirmIpodRemovalAnswer = false };
+        var ui = new FakeUi { OnIpodOverview = _ => { } };
         using var page = TestPage.For(r, TestAccess.For(r, runner, []), new PlanSpy(), ui: ui);
         await TestPage.LoadAsync(page);
-        page.Sections.Single(s => s.Kind == IpodPreviewKind.Remove).TickAllCommand.Execute(null);
+        page.TickOverview(page.Line(IpodPreviewKind.Remove)!, true);
         await page.WhenIdleAsync();
         var labels = page.Plan!.Remove.Where(x => !x.Item.Unticked).Select(x => x.Item.Label).ToList();
         t.True("setup: 12 ticked removals make a big removal", page.Plan.IsBigRemoval && labels.Count == 12 && page.CanSync);
         await page.SyncAsync();
-        var prompt = ui.RemovalPrompts.SingleOrDefault();
-        t.True("sync: a big removal asks first, listing the songs in plan order", ui.RemovalPrompts.Count == 1
-            && prompt.Message == "This sync will remove 12 songs from your iPod. Remove them?" && prompt.Songs.SequenceEqual(labels), prompt.Message);
-        t.True("sync: saying no doesn't sync", runner.Calls.Count == 0 && page.ResultText == IpodPageText.RemovalDeclined && !page.IsSyncing);
-        ui.ConfirmIpodRemovalAnswer = true;
+        t.True("sync: the overview warns about a big removal", ui.Overviews.Count == 1
+            && ui.Overviews[0].Warnings[0] == "This sync removes 12 songs from your iPod. Open the Remove line to check them first.");
+        t.True("sync: Cancel doesn't sync and says nothing", runner.Calls.Count == 0 && page.ResultText is null && !page.IsSyncing);
+        ui.OnIpodOverview = null;
         await page.SyncAsync();
         await page.WhenIdleAsync();
-        t.True("sync: saying yes syncs once", runner.Calls.Count == 1 && ui.RemovalPrompts.Count == 2);
+        t.True("sync: Sync now syncs once", runner.Calls.Count == 1 && ui.Overviews.Count == 2);
     }
 
     private static async Task ChangedSincePreview(Check t, string dir)
@@ -429,7 +442,7 @@ public static class IpodPageSyncTests
         lookGate.Reset();
         await page.SyncAsync();
         t.True("sync: a changed iPod shows the runner's message and the new plan straight away", page.ResultText == changed
-            && ReferenceEquals(page.Plan, newPlan) && page.Sections.Single(s => s.Kind == IpodPreviewKind.Add).Lines.Count == 4, page.ResultText);
+            && ReferenceEquals(page.Plan, newPlan) && page.SongLines(IpodPreviewKind.Add).Count == 4, page.ResultText);
         t.True("sync: Sync stays off while the iPod is read again", page.IsLoading && !page.CanSync);
         lookGate.Set();
         await page.WhenIdleAsync();
@@ -620,7 +633,7 @@ public static class IpodPageSyncTests
         var runner = new ScriptedRunner();
         using var page = TestPage.For(r, TestAccess.For(r, runner, []), new PlanSpy());
         await TestPage.LoadAsync(page);
-        page.Sections.Single(s => s.Kind == IpodPreviewKind.Add).Lines[0].IsTicked = false;
+        page.TickOverview(page.SongLines(IpodPreviewKind.Add)[0], false);
         page.EjectWhenDone = true;
         await page.WhenIdleAsync();
         var input = page.PlanInput!;

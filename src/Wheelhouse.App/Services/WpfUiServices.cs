@@ -85,8 +85,8 @@ public sealed class WpfUiServices : IUiServices
     public void ShowMessageWithList(string title, string message, string listHeader, IReadOnlyList<string> items) =>
         MessageWindow.InformWithList(Owner, title, message, listHeader, items);
 
-    public bool ConfirmIpodRemoval(string message, IReadOnlyList<string> songs) =>
-        MessageWindow.AskWithList(Owner, "Remove songs from your iPod", message, "Remove", songs);
+    public void ShowIpodOverview(IpodOverviewViewModel viewModel) =>
+        new IpodOverviewWindow { DataContext = viewModel, Owner = Owner }.ShowDialog();
 
     public bool ShowIpodReview(IpodReviewViewModel viewModel)
     {

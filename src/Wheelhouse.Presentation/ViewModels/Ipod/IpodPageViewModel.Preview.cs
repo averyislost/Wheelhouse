@@ -1,11 +1,10 @@
-using System.Collections.ObjectModel;
 using Wheelhouse.IPod.Device;
 using Wheelhouse.Presentation.Mvvm;
 using Wheelhouse.Presentation.Sync;
 
 namespace Wheelhouse.Presentation.ViewModels;
 
-/// <summary>The live "Next sync" preview: planning in the background (latest wins), sections, unticks and the capacity bar.</summary>
+/// <summary>The live preview: planning in the background (latest wins), the one-line summary, the Sync Overview's lines, unticks and the capacity bar.</summary>
 public sealed partial class IpodPageViewModel
 {
     private int _planVersion;
@@ -16,9 +15,10 @@ public sealed partial class IpodPageViewModel
     private readonly HashSet<string> _ticked = [];
     private readonly Dictionary<ulong, ReviewChoice> _reviewChoices = [];
     private readonly Dictionary<ulong, long> _reviewPairs = [];
-    private readonly Dictionary<IpodPreviewKind, bool> _expanded = [];
     /// <summary>The exact input that made <see cref="Plan"/>: Sync must use it.</summary>
     private IpodSyncInput? _planInput;
+    /// <summary>The format rules behind <see cref="Plan"/>.</summary>
+    private IpodFormatRules? _planRules;
     /// <summary>The bar without a plan (Music, Other, Free now); also the picker's fit check.</summary>
     private IpodCapacity _baseCapacity = IpodCapacity.From(0, 0, 0, null);
 
@@ -38,13 +38,16 @@ public sealed partial class IpodPageViewModel
     /// <summary>The latest re-plan failed: the plan on screen is out of date and mustn't be synced.</summary>
     private bool _planFailed;
 
-    private readonly ObservableCollection<IpodPreviewSectionViewModel> _sections = [];
-    /// <summary>The preview's sections. Always the same collection: a re-plan updates the sections in place (see
-    /// <see cref="ShowSections"/>), so ticking a song doesn't rebuild the lists or make them jump.</summary>
-    public IReadOnlyList<IpodPreviewSectionViewModel> Sections => _sections;
+    private IReadOnlyList<IpodOverviewNode> _overviewLines = [];
+    /// <summary>What the plan on screen does, for the Sync Overview (<see cref="IpodOverviewTree"/>).</summary>
+    public IReadOnlyList<IpodOverviewNode> OverviewLines { get => _overviewLines; private set => Set(ref _overviewLines, value); }
+
+    private string? _belowOwnFormatText;
+    /// <summary>The overview's warning about albums and playlists with songs below their own format, or null.</summary>
+    public string? BelowOwnFormatText { get => _belowOwnFormatText; private set => Set(ref _belowOwnFormatText, value); }
 
     private string? _previewSummary;
-    /// <summary>"Everything is up to date." when the plan changes nothing.</summary>
+    /// <summary>"Next sync: add 120, convert 96 again, remove 8", "Everything is up to date." or "Working out the preview…".</summary>
     public string? PreviewSummary { get => _previewSummary; private set => Set(ref _previewSummary, value); }
 
     private IpodCapacity _capacity = IpodCapacity.From(0, 0, 0, null);
@@ -82,8 +85,8 @@ public sealed partial class IpodPageViewModel
     }
 
     /// <param name="Input">The input that made the plan; null for a plan the runner made (it can't be synced).</param>
-    private sealed record PlanResult(IpodSyncInput? Input, IpodSyncPlan Plan, IReadOnlyList<IpodPreviewSectionViewModel> Sections,
-        bool IsEmpty, IpodCapacity Capacity, IReadOnlyList<IpodFormatOption>? FormatOptions = null);
+    private sealed record PlanResult(IpodSyncInput? Input, IpodSyncPlan Plan, IpodFormatRules Rules, IReadOnlyList<IpodOverviewNode> Lines,
+        string Summary, string? BelowOwnFormat, int Staying, IpodCapacity Capacity, IReadOnlyList<IpodFormatOption>? FormatOptions = null);
 
     /// <summary>
     /// Plans again in the background after any change to the choices, unticks, review choices or the library, after
@@ -107,8 +110,11 @@ public sealed partial class IpodPageViewModel
             return;
         }
         IsPlanning = true;
+        PreviewSummary = IpodPageText.PreviewWorking;
         var mode = _mode;
         var selection = _selection.Clone();
+        // Ticks that only follow the iPod aren't stored by an entire-library sync.
+        var stored = selection.FollowIpod && mode == IpodSyncMode.EntireLibrary ? _followStart.Clone() : selection;
         var unticked = new HashSet<string>(_unticked);
         var ticked = new HashSet<string>(_ticked);
         var reviewChoices = new Dictionary<ulong, ReviewChoice>(_reviewChoices);
@@ -128,11 +134,11 @@ public sealed partial class IpodPageViewModel
                 var input = new IpodSyncInput(tracks, playlists, chosen, look.Snapshot, record, unticked, reviewChoices, _access.CoverHash)
                 {
                     Mode = mode, PlaylistMembers = members, ReviewPairs = reviewPairs, Ticked = ticked,
-                    Selection = selection, EjectWhenDone = eject, CanConvert = Options.CanConvert,
+                    Selection = stored, EjectWhenDone = eject, CanConvert = Options.CanConvert,
                     FormatFor = rules.PlanFor, FormatSettings = format,
                 };
                 var plan = Options.Plan(input);
-                result = MakePlanResult(input, plan, look) with { FormatOptions = OptionsFor(plan, tracks, look, rules, record, unticked) };
+                result = MakePlanResult(input, plan, look, rules) with { FormatOptions = OptionsFor(plan, tracks, look, rules, record, unticked) };
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -142,6 +148,7 @@ public sealed partial class IpodPageViewModel
                     // The old plan stays on screen for reference, but it no longer matches the choices: no syncing it.
                     _planFailed = true;
                     _planInput = null;
+                    PreviewSummary = null;   // the notice says what went wrong
                     IsPlanning = false;
                     OnPropertyChanged(nameof(CanSync));
                     _planError = error;
@@ -152,39 +159,19 @@ public sealed partial class IpodPageViewModel
         });
     }
 
-    /// <summary>Sections and capacity for a plan (off the UI thread).</summary>
-    private PlanResult MakePlanResult(IpodSyncInput? input, IpodSyncPlan plan, IpodLook look)
+    /// <summary>The overview's lines, the summary and the capacity for a plan (off the UI thread).</summary>
+    /// <param name="input">What the plan was made from. A plan the runner made can't be synced, so the result leaves it out
+    /// (<paramref name="canSync"/> false).</param>
+    private static PlanResult MakePlanResult(IpodSyncInput input, IpodSyncPlan plan, IpodLook look, IpodFormatRules rules, bool canSync = true)
     {
-        var sections = IpodPreview.Sections(plan);
+        var lines = IpodOverviewTree.Make(IpodPreview.Sections(plan, IpodKeptSongs.Find(input, plan, rules)));
+        var below = IpodKeptSongs.BelowOwnFormat(input, rules);
+        var belowText = below.Count == 0 ? null
+            : IpodPageText.BelowFormat(below) + (below.Count == 1 ? "" : "\n" + string.Join("\n", below.Take(5).Select(IpodPageText.BelowFormatLine))
+                + (below.Count > 5 ? $"\n… and {below.Count - 5} more" : ""));
         var capacity = IpodCapacity.From(look.Snapshot.CapacityBytes, look.Snapshot.FreeBytes, look.MusicBytes, plan);
-        return new PlanResult(input, plan, sections.Select(MakeSection).ToList(), sections.Count == 0, capacity);
-    }
-
-    private IpodPreviewSectionViewModel MakeSection(IpodPreviewSection section)
-    {
-        var lines = section.Lines.Select(l => new IpodPreviewLineViewModel(l, section.CanUntick ? OnPreviewLineTicked : null)).ToList();
-        return new IpodPreviewSectionViewModel(section, lines, SetSectionTicked, (kind, open) => _expanded[kind] = open);
-    }
-
-    /// <summary>
-    /// Makes <see cref="Sections"/> match a new plan's sections (they come in a fixed order by kind): a section that was
-    /// already showing keeps its view model and takes the new title and ticks; new kinds are put in their place and
-    /// kinds that went away are taken out.
-    /// </summary>
-    private void ShowSections(IReadOnlyList<IpodPreviewSectionViewModel> fresh)
-    {
-        for (var i = _sections.Count - 1; i >= 0; i--)
-            if (!fresh.Any(s => s.Kind == _sections[i].Kind)) _sections.RemoveAt(i);
-        for (var i = 0; i < fresh.Count; i++)
-        {
-            var section = fresh[i];
-            if (i < _sections.Count && _sections[i].Kind == section.Kind) _sections[i].UpdateFrom(section);
-            else
-            {
-                section.ShowExpanded(_expanded.TryGetValue(section.Kind, out var open) && open);
-                _sections.Insert(i, section);
-            }
-        }
+        return new PlanResult(canSync ? input : null, plan, rules, lines, IpodPreview.Summary(plan), belowText,
+            IpodKeptSongs.StayingUnderMain(input, rules), capacity);
     }
 
     private void ApplyPlan(PlanResult r)
@@ -192,8 +179,11 @@ public sealed partial class IpodPageViewModel
         _planInput = r.Input;
         _planFailed = false;
         Plan = r.Plan;
-        ShowSections(r.Sections);
-        PreviewSummary = r.IsEmpty ? IpodPageText.UpToDate : null;
+        _planRules = r.Rules;
+        OverviewLines = r.Lines;
+        PreviewSummary = r.Summary;
+        BelowOwnFormatText = r.BelowOwnFormat;
+        SetStaying(r.Staying);
         ShowCapacity(r.Capacity);
         if (r.FormatOptions is { } formatOptions) FormatOptions = formatOptions;
         _planWarning = r.Plan.Warning;
@@ -208,7 +198,8 @@ public sealed partial class IpodPageViewModel
     {
         _planInput = null;
         Plan = null;
-        _sections.Clear();
+        OverviewLines = [];
+        BelowOwnFormatText = null;
         PreviewSummary = IpodPageText.PreviewWaitingForRecord;
         _planWarning = null;
         RebuildNotices();
@@ -218,43 +209,26 @@ public sealed partial class IpodPageViewModel
     }
 
     /// <summary>
-    /// A line was ticked or unticked. Unticking puts its key in the unticked set (and out of the ticked one); ticking
-    /// does the reverse, so a removal the planner held back can be ticked by hand (decision 4).
+    /// Ticks or unticks every song under a line of the overview: unticking puts its keys in the unticked set (and out of the
+    /// ticked one); ticking does the reverse, so a removal the planner held back can be ticked by hand (decision 4). One new
+    /// plan. False (and nothing done) during a sync, which uses the plan as it was when it started.
     /// </summary>
-    private void OnPreviewLineTicked(IpodPreviewLineViewModel line)
+    internal bool TickOverview(IpodOverviewNode line, bool ticked)
     {
-        if (line.Key is not { } key) return;
-        if (IsSyncing)
-        {
-            // The sync uses the plan as it was when Sync was pressed; a change now would be lost when it ends.
-            line.ShowTicked(!line.IsTicked);
-            return;
-        }
-        MarkTicked(key, line.IsTicked);
+        if (IsSyncing || _disposed) return false;
+        foreach (var key in line.SetTicked(ticked)) MarkTicked(key, ticked);
         ScheduleReplan();
-    }
-
-    /// <summary>"Tick all" / "Untick all": every key in the section in one step, then one re-plan.</summary>
-    private void SetSectionTicked(IpodPreviewSectionViewModel section, bool ticked)
-    {
-        if (IsSyncing) return;   // as for single lines
-        foreach (var line in section.Lines)
-        {
-            if (line.Key is not { } key) continue;
-            MarkTicked(key, ticked);
-            line.ShowTicked(ticked);
-        }
-        ScheduleReplan();
+        return true;
     }
 
     // ---------- Review (decision 1) ----------
 
-    /// <summary>The Review section's "Review…" button.</summary>
+    /// <summary>The overview's "Review…" button.</summary>
     public RelayCommand ReviewCommand { get; }
 
     private bool _reviewOpen;
 
-    private bool CanReview => Plan is { Review.Count: > 0 } && !IsSyncing && !_reviewOpen && !_disposed;
+    private bool CanReview => Plan is { } p && p.Review.Count + p.Kept.Count > 0 && !IsSyncing && !_reviewOpen && !_disposed;
 
     /// <summary>
     /// Opens the Review dialog for the plan on screen. On Done every row's choice (Keep included) and pair is kept for
@@ -268,8 +242,8 @@ public sealed partial class IpodPageViewModel
         ReviewCommand.RaiseCanExecuteChanged();
         try
         {
-            var vm = await IpodReviewViewModel.CreateAsync(plan.Review, new Dictionary<ulong, ReviewChoice>(_reviewChoices),
-                new Dictionary<ulong, long>(_reviewPairs), _library).ConfigureAwait(true);
+            var vm = await IpodReviewViewModel.CreateAsync([.. plan.Review, .. plan.Kept], new Dictionary<ulong, ReviewChoice>(_reviewChoices),
+                new Dictionary<ulong, long>(_reviewPairs), _library, plan.OnIpod).ConfigureAwait(true);
             if (_disposed || IsSyncing || !_ui.ShowIpodReview(vm)) return;
             var choices = vm.Choices;
             var pairs = vm.Pairs;

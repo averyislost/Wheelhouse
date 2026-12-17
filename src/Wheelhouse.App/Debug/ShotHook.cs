@@ -10,8 +10,8 @@ using System.Windows.Threading;
 namespace Wheelhouse.App.Practice;
 
 /// <summary>
-/// Debug builds, practice mode only, with WHEELHOUSE_DEBUG_SHOTS=&lt;folder&gt;: a picture of this window's own content (no
-/// other window, no screen) is saved there as &lt;name&gt;.png whenever a file called shot.txt appears holding the name
+/// Debug builds, practice mode only, with WHEELHOUSE_DEBUG_SHOTS=&lt;folder&gt;: a picture of this window's own content (or of
+/// the dialog open over it; no screen) is saved there as &lt;name&gt;.png whenever a file called shot.txt appears holding the name
 /// (then shot.txt is deleted). For checking layout where PrintWindow only returns white for a WPF window.
 /// </summary>
 public static class ShotHook
@@ -29,12 +29,15 @@ public static class ShotHook
             try { name = File.ReadAllText(request).Trim(); File.Delete(request); }
             catch (IOException) { return; }
             if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return;
-            var dpi = VisualTreeHelper.GetDpi(window);
-            var width = (int)(window.ActualWidth * dpi.DpiScaleX);
-            var height = (int)(window.ActualHeight * dpi.DpiScaleY);
+            // With a dialog open (the Sync Overview, a message…), the picture is of that.
+            var target = window;
+            while (target.OwnedWindows.OfType<Window>().LastOrDefault(w => w.IsVisible) is { } dialog) target = dialog;
+            var dpi = VisualTreeHelper.GetDpi(target);
+            var width = (int)(target.ActualWidth * dpi.DpiScaleX);
+            var height = (int)(target.ActualHeight * dpi.DpiScaleY);
             if (width <= 0 || height <= 0) return;
             var bitmap = new RenderTargetBitmap(width, height, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-            bitmap.Render((Visual)window.Content);
+            bitmap.Render((Visual)target.Content);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using var file = File.Create(Path.Combine(folder, name + ".png"));

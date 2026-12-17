@@ -123,6 +123,8 @@ public static class IpodSyncPlannerTests
             Full(t, db, work);
             SelectedAndStale(t, db, work);
             ReviewHolds(t, db, work);
+            ExtraCopies(t, db, work);
+            KeptSongs(t, db, work);
             LinksAfterChecks(t, db, work);
             BigRemoval(t);
             BlankTagsKeepIpodValue(t);
@@ -371,8 +373,8 @@ public static class IpodSyncPlannerTests
         t.True("unticks: an unticked update stays, marked", plan.Update.Single(u => u.Song.Id == 101).Item.Unticked);
         t.True("update: the changed cover's new hash is kept", plan.NewCoverHashes.Count == 1 && plan.NewCoverHashes[102] == "new cover");
         t.True("replace audio: new bitrate or lyrics", plan.ReplaceAudio.Select(r => r.Song.Id).SequenceEqual([103L, 104]));
-        t.True("remove: not chosen, gone from the library (entire mode), and Review → Remove",
-            plan.Remove.Select(r => r.OnIpod.DbTrackId).Order().SequenceEqual(new[] { 5, 6, 9 }.Select(IpodSyncScenario.Pid)));
+        t.True("remove: not chosen, gone from the library (entire mode), Review → Remove, and an extra copy",
+            plan.Remove.Select(r => r.OnIpod.DbTrackId).Order().SequenceEqual(new[] { 5, 6, 9, 11 }.Select(IpodSyncScenario.Pid)));
         t.True("remove: item keys name the persistent id", plan.Remove.All(r => r.Item.Key == IpodSyncPlanner.RemoveKey(r.OnIpod.DbTrackId)));
         t.True("record link to a missing iPod song is dropped and the song re-matched",
             plan.NewLinks.Any(l => l.LibraryTrackId == 107 && l.IpodPersistentId == IpodSyncScenario.Pid(7)));
@@ -385,9 +387,10 @@ public static class IpodSyncPlannerTests
         t.True("review: a song kept earlier is not listed again", !review.ContainsKey(IpodSyncScenario.Pid(8)));
         t.True("review: Pair with turns into a link", !review.ContainsKey(IpodSyncScenario.Pid(10))
             && plan.NewLinks.Any(l => l.IpodPersistentId == IpodSyncScenario.Pid(10) && l.LibraryTrackId == 112));
-        t.True("review: pairing with an already-linked song leaves it in Review, no second link",
-            review.ContainsKey(IpodSyncScenario.Pid(11)) && plan.NewLinks.All(l => l.LibraryTrackId != 101)
-            && review[IpodSyncScenario.Pid(11)].Candidates.All(c => c.Id != 101));
+        t.True("review: pairing with a song that is already on the iPod makes the old one an extra copy: removed, and out of Review",
+            !review.ContainsKey(IpodSyncScenario.Pid(11)) && plan.NewLinks.All(l => l.LibraryTrackId != 101)
+            && plan.Remove.Any(x => x.OnIpod.DbTrackId == IpodSyncScenario.Pid(11) && !x.Item.Unticked)
+            && plan.ExtraCopies.Single() is { Value: 101 } copy && copy.Key == IpodSyncScenario.Pid(11));
         t.True("review: pairing with a song linked earlier in this plan leaves it in Review without that candidate",
             review.TryGetValue(IpodSyncScenario.Pid(12), out var twelve) && twelve.Candidates.Select(c => c.Id).SequenceEqual([113L]));
         t.True("review: one link per library song", plan.OnIpod.Count == plan.OnIpod.Values.Select(v => v.DbTrackId).Distinct().Count()
@@ -421,7 +424,7 @@ public static class IpodSyncPlannerTests
     {
         var flacBytes = FormatInfo.EstimateIpodBytes(s.Songs[201], FormatInfo.PlanForIpod(s.Songs[201]));
         t.Equal("space: bytes to add count ticked adds only (the FLAC by its ALAC estimate)", s.Songs[200].FileSize + flacBytes, plan.BytesToAdd);
-        t.Equal("space: bytes to remove", 4000005L + 4000006 + 4000009, plan.BytesToRemove);
+        t.Equal("space: bytes to remove", 4000005L + 4000006 + 4000009 + 4000011, plan.BytesToRemove);
         var expected = input.Ipod.FreeBytes + plan.BytesToRemove + 4000003 + 4000004 - plan.BytesToAdd - s.Songs[103].FileSize - s.Songs[104].FileSize;
         t.Equal("space: free after counts replaced songs' old and new sizes", expected, plan.FreeAfter);
         t.True("space: fits with room to spare", plan.Fits);
@@ -499,6 +502,89 @@ public static class IpodSyncPlannerTests
             untickedUpdate.NewLinks.SingleOrDefault(l => l.LibraryTrackId == 102)?.TagHash == IpodSyncPlanner.NotSent);
         var fake = IpodSyncPlanner.Plan(Simple(s, lib, all, null, IpodSyncMode.EntireLibrary) with { WhyNotCopyable = x => x.Id == 120 ? "test reason" : null });
         t.True("the planner asks the input's WhyNotCopyable", fake.Skipped.Any(x => x.Song.Id == 120 && x.Reason == "test reason"));
+    }
+
+    /// <summary>
+    /// averyislost's "13 13" (Dec 16 2026): an old iPod song without an album, and the copy Wheelhouse added beside it because the
+    /// tags differ. Pairing the old one with the library song did nothing.
+    /// </summary>
+    private static void ExtraCopies(Check t, ITunesDatabase db, string work)
+    {
+        var s = Scenario(db, work);
+        var lib = new List<Track> { s.Like(1, 101) };
+        var all = new HashSet<long> { 101 };
+        ulong synced = IpodSyncScenario.Pid(1), old = IpodSyncScenario.Pid(8);
+        var record = new IpodDeviceRecord { Songs = [IpodSyncScenario.LinkOf(lib[0], synced, plays: 3)] };
+        lib[0].PlayCount = 3;
+        var tracks = db.Tracks.Select(p => p.DbTrackId == synced ? IpodSyncScenario.WithPlays(p, 3, 0, 0)
+            : p.DbTrackId == old ? IpodSyncScenario.WithPlays(p, 9, 80, 0) : p).ToList();
+        var played = new ITunesDatabase { Header = db.Header, DatasetTypes = db.DatasetTypes, Tracks = tracks, Playlists = db.Playlists, Albums = db.Albums };
+        var snap = IpodSyncScenario.Snapshot(played, 50_000_000_000);
+        IpodSyncPlan Plan(HashSet<string>? unticked = null, List<ulong>? kept = null)
+        {
+            record.KeptUnmatched = kept ?? [];
+            return IpodSyncPlanner.Plan(Simple(s, lib, all, record, IpodSyncMode.EntireLibrary,
+                new() { [old] = ReviewChoice.PairWith }, new() { [old] = 101 }, unticked) with { Ipod = snap });
+        }
+
+        var plan = Plan();
+        t.True("extra copy: leaves Review and is removed", plan.Review.All(r => r.OnIpod.DbTrackId != old)
+            && plan.Remove.Select(x => x.OnIpod.DbTrackId).SequenceEqual([old]) && plan.ExtraCopies.ContainsKey(old));
+        t.True("extra copy: the song that was synced stays linked", plan.OnIpod[101].DbTrackId == synced && plan.LinksAfter.Single().IpodPersistentId == synced);
+        var plays = plan.PlaysAndRatings.SingleOrDefault();
+        t.True("extra copy: its plays and rating go to the song that stays", plays is { Outcome.RatingFromIpod: true }
+            && plays.OnIpod.DbTrackId == synced && plays.Outcome.Library is { PlayCount: 9, Rating: 80 } && plays.Outcome.Ipod is { PlayCount: 9, Rating: 80 },
+            plays?.Outcome.ToString());
+        var section = IpodPreview.Sections(plan).Single(x => x.Kind == IpodPreviewKind.Remove);
+        t.True("extra copy: the overview says why it goes", section.Reason == IpodPageText.ExtraCopies && section.Lines.Single().Detail == "extra copy", section.Reason);
+        var unticked = Plan([IpodSyncPlanner.RemoveKey(old)]);
+        t.True("extra copy: unticked, it stays and nothing is taken from it", unticked.Remove.Single().Item.Unticked && unticked.PlaysAndRatings.Count == 0);
+        var removed = IpodSyncPlanner.Plan(Simple(s, lib, all, record, IpodSyncMode.EntireLibrary, new() { [old] = ReviewChoice.Remove }) with
+            { Ipod = IpodSyncScenario.Snapshot(AsCopyOf(played, old, synced), 50_000_000_000) });
+        t.True("extra copy: choosing Remove for a duplicate does the same", removed.ExtraCopies.Single() is { Value: 101 } one && one.Key == old
+            && removed.Remove.Count == 1 && removed.PlaysAndRatings.Single().Outcome.Library.PlayCount == 9);
+        var plain = IpodSyncPlanner.Plan(Simple(s, lib, all, record, IpodSyncMode.EntireLibrary, new() { [old] = ReviewChoice.Remove }) with { Ipod = snap });
+        t.True("review: a song with Remove chosen is listed once in the overview, under Remove",
+            IpodPreview.Sections(plain).Where(x => x.Kind == IpodPreviewKind.Review).All(x => x.Count == plain.Review.Count - 1));
+        t.True("extra copy: removing a song that is like no other hands nothing over", plain.ExtraCopies.Count == 0 && plain.Remove.Count == 1 && plain.PlaysAndRatings.Count == 0);
+        t.True("extra copy: works for a song kept by an earlier sync too", Plan(kept: [old]).Remove.Any(x => x.OnIpod.DbTrackId == old));
+    }
+
+    /// <summary>The same iPod, where song <paramref name="copy"/> has the names of <paramref name="of"/> but no album.</summary>
+    private static ITunesDatabase AsCopyOf(ITunesDatabase db, ulong copy, ulong of)
+    {
+        var model = db.Tracks.Single(p => p.DbTrackId == of);
+        var tracks = db.Tracks.Select(p => p.DbTrackId != copy ? p : new IpodTrack
+        {
+            TrackId = p.TrackId, DbTrackId = p.DbTrackId, Size = p.Size, LengthMs = model.LengthMs, PlayCount = p.PlayCount, Rating = p.Rating,
+            Strings = new Dictionary<int, string> { [MhodType.Title] = model.Title ?? "", [MhodType.Artist] = model.Artist ?? "", [MhodType.Location] = p.Strings[MhodType.Location] },
+        }).ToList();
+        return new ITunesDatabase { Header = db.Header, DatasetTypes = db.DatasetTypes, Tracks = tracks, Playlists = db.Playlists, Albums = db.Albums };
+    }
+
+    /// <summary>Songs kept in Review stay out of the "not in your library" line but can still be changed.</summary>
+    private static void KeptSongs(Check t, ITunesDatabase db, string work)
+    {
+        var s = Scenario(db, work);
+        var lib = new List<Track> { s.Like(1, 101), s.File(120) };
+        var all = lib.Select(x => x.Id).ToHashSet();
+        var pid8 = IpodSyncScenario.Pid(8);
+        var record = new IpodDeviceRecord { KeptUnmatched = [pid8, 0xDEAD] };
+        IpodSyncPlan Plan(ReviewChoice? choice) => IpodSyncPlanner.Plan(Simple(s, lib, all, record, IpodSyncMode.EntireLibrary,
+            choice is { } c ? new() { [pid8] = c } : null, new() { [pid8] = 120 }));
+        var kept = Plan(null);
+        t.True("kept song: listed as kept (only songs still on the iPod), not in Review", kept.Kept.Select(k => k.OnIpod.DbTrackId).SequenceEqual([pid8])
+            && kept.Kept[0].KeptBefore && kept.Review.All(r => r.OnIpod.DbTrackId != pid8));
+        t.True("kept song: choosing Keep again leaves it kept", Plan(ReviewChoice.Keep).Kept.Count == 1);
+        var removed = Plan(ReviewChoice.Remove);
+        t.True("kept song: Remove chosen later removes it", removed.Remove.Any(x => x.OnIpod.DbTrackId == pid8) && removed.Kept.Count == 0);
+        var paired = Plan(ReviewChoice.PairWith);
+        t.True("kept song: Pair chosen later links it", paired.NewLinks.Any(l => l.IpodPersistentId == pid8 && l.LibraryTrackId == 120)
+            && paired.Kept.Count == 0 && paired.Add.All(a => a.Song.Id != 120));
+        var line = IpodPreview.Sections(kept).Single(x => x.Kind == IpodPreviewKind.KeptOnIpod);
+        t.True("kept song: the overview has a line for them", line is { Count: 1, CanUntick: false } && line.Title == "1 iPod song you chose to keep", line.Title);
+        t.True("kept songs alone are nothing to sync: still up to date", IpodPreview.IsEmpty(new IpodSyncPlan { Kept = kept.Kept })
+            && IpodPreview.Summary(new IpodSyncPlan { Kept = kept.Kept }) == IpodPageText.UpToDate);
     }
 
     /// <summary>LinksAfter is the record after a full sync: re-planning against an iPod that took the outcome changes nothing.</summary>

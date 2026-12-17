@@ -62,6 +62,10 @@ public static class IpodChangeSetBuilder
 
         var remove = plan.Remove.Where(r => Ticked(r.Item)).Select(r => r.OnIpod.TrackId).Distinct().ToList();
         var removing = remove.ToHashSet();
+        // An extra copy that goes: the song that stays takes its place in the iPod's own playlists.
+        var standIns = plan.Remove.Where(r => Ticked(r.Item) && plan.ExtraCopies.TryGetValue(r.OnIpod.DbTrackId, out var id)
+                && plan.OnIpod.TryGetValue(id, out var stays) && !removing.Contains(stays.TrackId))
+            .ToDictionary(r => r.OnIpod.TrackId, r => plan.OnIpod[plan.ExtraCopies[r.OnIpod.DbTrackId]].TrackId);
         var plays = plan.PlaysAndRatings.Where(p => !removing.Contains(p.OnIpod.TrackId)).ToDictionary(p => p.Song.Id);
         var changed = new HashSet<long>();
 
@@ -96,7 +100,7 @@ public static class IpodChangeSetBuilder
 
         var changes = new IpodChangeSet
         {
-            Remove = remove, Update = updates, Replace = replace, Add = songsToAdd, Covers = covers,
+            Remove = remove, StandIns = standIns, Update = updates, Replace = replace, Add = songsToAdd, Covers = covers,
             Playlists = isLast ? Playlists(plan, addKeys, removing) : new List<IpodPlaylistChange>(),
         };
         return (changes, addKeys);

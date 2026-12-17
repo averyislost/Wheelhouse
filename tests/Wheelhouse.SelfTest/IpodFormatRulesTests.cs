@@ -33,20 +33,19 @@ public static class IpodFormatRulesTests
             File.WriteAllText(store.PathFor(identity), """{ "Version": 1, "Mode": "Selected", "EjectWhenDone": true }""");
             var old = store.Load(identity)!;
             t.True("record: an older record without format settings loads with the defaults",
-                old.ConvertTo == "alac" && !old.ShrinkLossy && old.Overrides.Count == 0 && old.Mode == IpodSyncMode.Selected);
+                old.ConvertTo == "alac" && old.Overrides.Count == 0 && old.Mode == IpodSyncMode.Selected);
 
             old.ConvertTo = "aac256";
-            old.ShrinkLossy = true;
             old.Overrides = [new IpodFormatOverride { PlaylistId = 7, ConvertTo = "mp3320" }, new IpodFormatOverride { AlbumKey = "a\u001fb", ConvertTo = "alac" }];
             store.Save(identity, old);
             var back = store.Load(identity)!;
-            t.True("record: format settings round-trip", back.ConvertTo == "aac256" && back.ShrinkLossy && back.Overrides.Count == 2
+            t.True("record: format settings round-trip", back.ConvertTo == "aac256" && back.Overrides.Count == 2
                 && back.Overrides[0] is { PlaylistId: 7, AlbumKey: null, ConvertTo: "mp3320" }
                 && back.Overrides[1] is { PlaylistId: null, AlbumKey: "a\u001fb", ConvertTo: "alac" });
             var settings = IpodFormatSettings.From(back);
             var copy = new IpodDeviceRecord();
             settings.ApplyTo(copy);
-            t.True("record: settings copy across without sharing the overrides", copy.ConvertTo == "aac256" && copy.ShrinkLossy
+            t.True("record: settings copy across without sharing the overrides", copy.ConvertTo == "aac256"
                 && copy.Overrides.Count == 2 && !ReferenceEquals(copy.Overrides[0], back.Overrides[0]));
         }
         finally
@@ -63,21 +62,21 @@ public static class IpodFormatRulesTests
         var none = new Dictionary<long, IReadOnlyList<long>>();
 
         var album = new IpodFormatOverride { AlbumKey = inAlbum.AlbumKey, ConvertTo = "aac128" };
-        var rules = new IpodFormatRules(IpodFormatChoice.Alac, false, [album], none);
+        var rules = new IpodFormatRules(IpodFormatChoice.Alac, [album], none);
         t.True("rules: an album override (AAC 128) changes that album's FLAC", rules.PlanFor(inAlbum) is { Action: IpodAction.ToAac, TargetBitrate: 128 });
         t.Equal("rules: other songs keep the main choice (ALAC)", IpodAction.ToAlac, rules.PlanFor(other).Action);
 
         var members = new Dictionary<long, IReadOnlyList<long>> { [10] = [3] };
-        var mixed = new IpodFormatRules(IpodFormatChoice.Alac, false,
+        var mixed = new IpodFormatRules(IpodFormatChoice.Alac,
             [new IpodFormatOverride { PlaylistId = 10, ConvertTo = "mp3320" }, new IpodFormatOverride { AlbumKey = both.AlbumKey, ConvertTo = "aac256" }], members);
         t.Equal("rules: a song in two overrides takes the better one (MP3 320 beats AAC 256)", IpodFormatChoice.Mp3320, mixed.ChoiceFor(both));
 
-        var up = new IpodFormatRules(IpodFormatChoice.Aac256, false, [new IpodFormatOverride { AlbumKey = inAlbum.AlbumKey, ConvertTo = "alac" }], none);
+        var up = new IpodFormatRules(IpodFormatChoice.Aac256, [new IpodFormatOverride { AlbumKey = inAlbum.AlbumKey, ConvertTo = "alac" }], none);
         t.True("rules: an ALAC override beats a lower main choice", up.ChoiceFor(inAlbum) == IpodFormatChoice.Alac && up.ChoiceFor(other) == IpodFormatChoice.Aac256);
 
-        var missing = new IpodFormatRules(IpodFormatChoice.Aac192, false, [new IpodFormatOverride { PlaylistId = 99, ConvertTo = "alac" }], members);
+        var missing = new IpodFormatRules(IpodFormatChoice.Aac192, [new IpodFormatOverride { PlaylistId = 99, ConvertTo = "alac" }], members);
         t.Equal("rules: an override for a playlist that isn't there is ignored", IpodFormatChoice.Aac192, missing.ChoiceFor(both));
-        var gone = new IpodFormatRules(IpodFormatChoice.Aac192, false, [new IpodFormatOverride { AlbumKey = "nobody\u001fnothing", ConvertTo = "alac" }], none);
+        var gone = new IpodFormatRules(IpodFormatChoice.Aac192, [new IpodFormatOverride { AlbumKey = "nobody\u001fnothing", ConvertTo = "alac" }], none);
         t.Equal("rules: an album override matching no song is ignored", IpodFormatChoice.Aac192, gone.ChoiceFor(other));
 
         var moved = rules.WithMain(IpodFormatChoice.Aac192);
@@ -85,10 +84,8 @@ public static class IpodFormatRulesTests
             && moved.Main == IpodFormatChoice.Aac192 && rules.Main == IpodFormatChoice.Alac);
 
         var mp3 = new Track { Id = 4, Path = @"C:\music\4.mp3", Format = AudioFormat.Mp3, Bitrate = 320, DurationMs = 200_000, FileSize = 8_000_000 };
-        var shrink = new IpodFormatRules(IpodFormatChoice.Aac128, true, [], none);
-        t.True("rules: Shrink passes through (MP3 320 → AAC 128)", shrink.PlanFor(mp3) is { Action: IpodAction.ToAac, TargetBitrate: 128 }
-            && shrink.WithMain(IpodFormatChoice.Aac256).ShrinkLossy);
-        t.Equal("rules: without Shrink the MP3 is copied", IpodAction.Copy, new IpodFormatRules(IpodFormatChoice.Aac128, false, [], none).PlanFor(mp3).Action);
+        var shrink = new IpodFormatRules(IpodFormatChoice.Aac128, [], none);
+        t.True("rules: larger MP3s are converted (MP3 320 → AAC 128)", shrink.PlanFor(mp3) is { Action: IpodAction.ToAac, TargetBitrate: 128 });
     }
 
     /// <summary>One FLAC song whose ALAC estimate is <paramref name="alacBytes"/> and whose AAC 320 estimate is <paramref name="aac320Bytes"/>.</summary>
@@ -102,7 +99,7 @@ public static class IpodFormatRulesTests
     private static void Advisor(Check t)
     {
         var none = new Dictionary<long, IReadOnlyList<long>>();
-        var rules = new IpodFormatRules(IpodFormatChoice.Alac, false, [], none);
+        var rules = new IpodFormatRules(IpodFormatChoice.Alac, [], none);
 
         var a = IpodFormatAdvisor.Options([Sized(80 * GB, 40 * GB)], rules, 100 * GB, 5 * GB);
         t.True("advisor: one option per choice, in the drop-down order", a.Select(o => o.Choice).SequenceEqual(IpodFormatChoices.Offered));

@@ -14,6 +14,11 @@ public sealed partial class IpodPageViewModel
     private IReadOnlyList<IpodPickerRowViewModel>[] _shownRows = [NoRows, NoRows, NoRows, NoRows];
     /// <summary>The playlist and album rows of <see cref="_allRows"/> by <see cref="IpodFormatTarget.Key"/> (made with them).</summary>
     private Dictionary<string, IpodPickerRowViewModel> _rowsByTarget = new(StringComparer.Ordinal);
+    /// <summary>The artist and album rows of <see cref="_allRows"/> by key, and the library they were made from.</summary>
+    private Dictionary<string, IpodPickerRowViewModel> _artistRows = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, IpodPickerRowViewModel> _albumRows = new(StringComparer.OrdinalIgnoreCase);
+    private IpodSelectionTree _tree = IpodSelectionTree.Empty;
+    /// <summary>How many rows of each list are ticked or a dash.</summary>
     private int[] _tickedCounts = new int[4];
     private int _rowsVersion;
     private int _filterVersion;
@@ -82,8 +87,14 @@ public sealed partial class IpodPageViewModel
         var selectionVersion = _selectionVersion;
         var (search, selectedOnly) = (_pickerSearch, _showSelectedOnly);
         var overrides = _overrides;
+        var look = _look;
+        var (start, links) = (_followStart.Clone(), _startFresh ? [] : _record?.Songs ?? []);
         StartJob(Options.Debounce, () => Is(ref _rowsVersion, version), () =>
         {
+            // Nothing ticked by hand yet: the ticks are what is on the iPod, as the library is now.
+            var tracks = _library.Snapshot();
+            var first = selection.FollowIpod ? IpodFirstMatch.Match(tracks, look.Snapshot.Database.Tracks, links, start) : null;
+            if (first is not null) selection = first.Selection;
             var rows = IpodSyncSelection.PickerRows(_library, selection);
             var formats = ChoicesByTarget(overrides);
             IReadOnlyList<IpodPickerRowViewModel>[] all =
@@ -92,7 +103,9 @@ public sealed partial class IpodPageViewModel
                 MakeRows(IpodPickerList.Genres, rows.Genres, formats), MakeRows(IpodPickerList.Albums, rows.Albums, formats),
             ];
             var byTarget = RowsByTarget(all);
-            var counts = all.Select(list => list.Count(r => r.IsTicked)).ToArray();
+            var artistRows = all[(int)IpodPickerList.Artists].ToDictionary(r => r.Key, StringComparer.OrdinalIgnoreCase);
+            var albumRows = all[(int)IpodPickerList.Albums].ToDictionary(r => r.Key, StringComparer.OrdinalIgnoreCase);
+            var counts = all.Select(list => list.Count(r => r.IsChosen)).ToArray();
             var shown = Filter(all, search, selectedOnly);
             return () =>
             {
@@ -102,8 +115,22 @@ public sealed partial class IpodPageViewModel
                     ScheduleRowsBuild();
                     return;
                 }
+                // Worked out again, or older choices converted: the same songs unless the iPod or the library changed.
+                var moved = first is not null && !SameTicks(_selection, selection);
+                if (first is not null) _first = first;
+                _selection = rows.Selection;
+                LibraryIsEmpty = tracks.Count == 0;
+                RebuildNotices();
+                if (moved)
+                {
+                    ScheduleTotal();
+                    if (_mode == IpodSyncMode.Selected) ScheduleReplan();
+                }
                 _allRows = all;
                 _rowsByTarget = byTarget;
+                (_artistRows, _albumRows, _tree) = (artistRows, albumRows, rows.Tree);
+                _rowsWithSource.Clear();
+                ShowAddedFrom();
                 // Tags were made from the overrides of when the build started; fix the few that changed since.
                 RefreshPickerTags(overrides, _overrides);
                 _tickedCounts = counts;
@@ -114,6 +141,10 @@ public sealed partial class IpodPageViewModel
             };
         });
     }
+
+    private static bool SameTicks(IpodSelection a, IpodSelection b) =>
+        a.AlbumKeys.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(b.AlbumKeys) && a.SongIds.ToHashSet().SetEquals(b.SongIds)
+        && a.FoundOnIpod.ToHashSet().SetEquals(b.FoundOnIpod);
 
     /// <summary>Makes one list's rows (off the UI thread), each playlist or album tagged with its own format if it has one.</summary>
     private IReadOnlyList<IpodPickerRowViewModel> MakeRows(IpodPickerList list, IReadOnlyList<IpodPickerRow> rows,
@@ -154,7 +185,7 @@ public sealed partial class IpodPageViewModel
         var text = search.Trim();
         if (text.Length == 0 && !selectedOnly) return all;
         return all.Select(list => (IReadOnlyList<IpodPickerRowViewModel>)list
-            .Where(r => (!selectedOnly || r.IsTicked) && (text.Length == 0 || r.Label.Contains(text, StringComparison.CurrentCultureIgnoreCase)))
+            .Where(r => (!selectedOnly || r.IsChosen) && (text.Length == 0 || r.Label.Contains(text, StringComparison.CurrentCultureIgnoreCase)))
             .ToList()).ToArray();
     }
 
@@ -170,8 +201,10 @@ public sealed partial class IpodPageViewModel
 
     // ---------- Tick all / Untick all under each list ----------
 
-    /// <summary>How many of each list's shown rows are ticked (worked out in the background), for the buttons' on/off.</summary>
+    /// <summary>How many of each list's shown rows are fully ticked, and how many are ticked or a dash (worked out in the
+    /// background), for the heading boxes.</summary>
     private int[] _shownTicked = new int[4];
+    private int[] _shownChosen = new int[4];
     private int _countsVersion;
 
     /// <summary>Counts the ticked shown rows off the UI thread (latest wins), then updates the buttons.</summary>
@@ -182,10 +215,11 @@ public sealed partial class IpodPageViewModel
         StartJob(TimeSpan.Zero, () => Is(ref _countsVersion, version), () =>
         {
             var counts = shown.Select(list => list.Count(r => r.IsTicked)).ToArray();
+            var chosen = shown.Select(list => list.Count(r => r.IsChosen)).ToArray();
             return () =>
             {
                 if (!ReferenceEquals(shown, _shownRows)) return;
-                _shownTicked = counts;
+                (_shownTicked, _shownChosen) = (counts, chosen);
                 RaiseListTickCommands();
             };
         });
@@ -219,7 +253,7 @@ public sealed partial class IpodPageViewModel
     {
         var i = (int)list;
         var (ticked, shown) = (_shownTicked[i], _shownRows[i].Count);
-        if (shown == 0 || ticked == 0) return false;
+        if (shown == 0 || _shownChosen[i] == 0) return false;
         return ticked >= shown ? true : null;
     }
 
@@ -242,70 +276,108 @@ public sealed partial class IpodPageViewModel
     {
         if (IsSyncing || ListOf(parameter) is not { } list) return false;
         var i = (int)list;
-        return on ? _shownTicked[i] < _shownRows[i].Count : _shownTicked[i] > 0;
+        return on ? _shownTicked[i] < _shownRows[i].Count : _shownChosen[i] > 0;
     }
 
     /// <summary>
     /// "Tick all" / "Untick all" under one list: changes only the rows that list shows now (after search and "Show
-    /// selected only"), as one selection change, then one total, one re-plan and one choices save.
+    /// selected only"), as one selection change, then one total, one re-plan and one choices save. Every album of the
+    /// library at once is every artist too, so that new albums are included.
     /// </summary>
     private void SetListTicked(object? parameter, bool on)
     {
         if (IsSyncing || ListOf(parameter) is not { } list) return;
-        TickRows(list, _shownRows[(int)list], on);
+        var everything = list == IpodPickerList.Albums && _pickerSearch.Trim().Length == 0 && !_showSelectedOnly;
+        TickRows(list, _shownRows[(int)list], on, everything);
     }
 
     /// <summary>
     /// Ticks or unticks some rows of one list as one selection change: one total, one re-plan and one choices save.
-    /// Rows already that way are left; playlists Wheelhouse can't sync stay unticked. Unticked playlists and albums lose
-    /// their own format in the same change.
+    /// Rows already that way are left; playlists Wheelhouse can't sync stay unticked. Playlists and albums left with
+    /// nothing chosen lose their own format in the same change.
     /// </summary>
-    private void TickRows(IpodPickerList list, IReadOnlyList<IpodPickerRowViewModel> rows, bool on)
+    private void TickRows(IpodPickerList list, IReadOnlyList<IpodPickerRowViewModel> rows, bool on, bool everything = false)
     {
-        var changed = ApplyTicks(list, rows, on);
-        if (changed.Count == 0) return;
-        if (!on) DropFormatsOf(changed);
+        if (!ApplyTicks(list, rows, on, out var emptied, everything)) return;
+        DropFormatsOf(emptied);
         SelectionChanged();
     }
 
     /// <summary>
-    /// Ticks or unticks rows of one list in the selection and on screen, without saving or planning; returns the rows
-    /// that changed. Playlists Wheelhouse can't sync are never ticked.
+    /// Ticks or unticks rows of one list in the selection and on screen, without saving or planning. Artists and albums
+    /// change together (<see cref="IpodSelectionTree"/>). Playlists Wheelhouse can't sync are never ticked.
+    /// <paramref name="emptied"/> are the playlist and album rows that have nothing chosen any more.
     /// </summary>
-    private List<IpodPickerRowViewModel> ApplyTicks(IpodPickerList list, IReadOnlyList<IpodPickerRowViewModel> rows, bool on)
+    /// <returns>False when nothing changed.</returns>
+    private bool ApplyTicks(IpodPickerList list, IReadOnlyList<IpodPickerRowViewModel> rows, bool on,
+        out List<IpodPickerRowViewModel> emptied, bool everything = false)
     {
-        var changed = rows.Where(r => r.IsTicked != on).ToList();
-        if (changed.Count == 0) return changed;
-        var selection = _selection.Clone();
-        if (list == IpodPickerList.Playlists)
+        emptied = [];
+        var gone = emptied;
+        var changed = rows.Where(r => on ? !r.IsTicked : r.IsChosen).ToList();
+        if (changed.Count == 0 && !everything) return false;
+        IpodSelection selection;
+        switch (list)
         {
-            var ids = new HashSet<long>();
-            foreach (var row in changed.ToList())
-            {
-                if (long.TryParse(row.Key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)) ids.Add(id);
-                else changed.Remove(row);   // not a playlist Wheelhouse can sync: leave it unticked
-            }
-            selection.PlaylistIds.RemoveAll(ids.Contains);
-            if (on) selection.PlaylistIds.AddRange(ids);
+            case IpodPickerList.Artists:
+            case IpodPickerList.Albums:
+                var keys = changed.Select(r => r.Key).ToList();
+                selection = everything ? _tree.SetEverything(_selection, on)
+                    : list == IpodPickerList.Artists ? _tree.SetArtists(_selection, keys, on) : _tree.SetAlbums(_selection, keys, on);
+                var ticks = _tree.Ticks(selection);
+                var artists = everything ? _artistRows.Keys
+                    : list == IpodPickerList.Artists ? keys
+                    : keys.Select(k => _tree.Album(k)?.Artist).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
+                var albums = everything ? _albumRows.Keys
+                    : list == IpodPickerList.Albums ? keys : keys.SelectMany(a => _tree.AlbumsOf(a)).Select(a => a.Key);
+                foreach (var key in artists)
+                    if (_artistRows.TryGetValue(key, out var row)) Show(row, ticks.Artist(key));
+                foreach (var key in albums)
+                    if (_albumRows.TryGetValue(key, out var row)) Show(row, ticks.Album(key));
+                break;
+            case IpodPickerList.Playlists:
+                var ids = new HashSet<long>();
+                foreach (var row in changed.ToList())
+                {
+                    if (long.TryParse(row.Key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)) ids.Add(id);
+                    else changed.Remove(row);   // not a playlist Wheelhouse can sync: leave it unticked
+                }
+                if (changed.Count == 0) return false;
+                selection = _selection.Clone();
+                selection.PlaylistIds.RemoveAll(ids.Contains);
+                if (on) selection.PlaylistIds.AddRange(ids);
+                ShowAll();
+                break;
+            default:
+                selection = _selection.Clone();
+                var changing = new HashSet<string>(changed.Select(r => r.Key), StringComparer.OrdinalIgnoreCase);
+                selection.Genres.RemoveAll(changing.Contains);
+                if (on) selection.Genres.AddRange(changed.Select(r => r.Key));
+                ShowAll();
+                break;
         }
-        else
+        if (selection.FollowIpod)
         {
-            var keys = list switch
-            {
-                IpodPickerList.Artists => selection.Artists,
-                IpodPickerList.Genres => selection.Genres,
-                _ => selection.AlbumKeys,
-            };
-            var changing = new HashSet<string>(changed.Select(r => r.Key), StringComparer.OrdinalIgnoreCase);
-            keys.RemoveAll(changing.Contains);
-            if (on) keys.AddRange(changed.Select(r => r.Key));
+            selection.FollowIpod = false;   // from here on the ticks are the person's own
+            _first = null;
+            RebuildNotices();
         }
-        if (changed.Count == 0) return changed;
-        foreach (var row in changed) row.ShowTicked(on);
         _selection = selection;
         _selectionVersion++;
-        _tickedCounts[(int)list] = Math.Max(0, _tickedCounts[(int)list] + (on ? changed.Count : -changed.Count));
-        return changed;
+        return true;
+
+        void ShowAll()
+        {
+            foreach (var row in changed) Show(row, new IpodTickInfo(on ? IpodTick.All : IpodTick.None, 0, 0));
+        }
+        void Show(IpodPickerRowViewModel row, IpodTickInfo tick)
+        {
+            var was = row.IsChosen;
+            row.Show(tick);
+            if (row.IsChosen == was) return;
+            _tickedCounts[(int)row.List] += row.IsChosen ? 1 : -1;
+            if (!row.IsChosen && row.FormatTarget is not null) gone.Add(row);
+        }
     }
 
     /// <summary>
@@ -373,40 +445,10 @@ public sealed partial class IpodPageViewModel
         OnPropertyChanged(nameof(AlbumsHeader));
     }
 
-    /// <summary>
-    /// A row was ticked or unticked: a new selection with that key added or removed (an unticked playlist or album
-    /// loses its own format too), then total, plan and save.
-    /// </summary>
-    private void OnPickerRowTicked(IpodPickerRowViewModel row)
+    /// <summary>A row's box was set: one selection change for that row.</summary>
+    private void OnPickerRowTicked(IpodPickerRowViewModel row, bool on)
     {
-        var selection = _selection.Clone();
-        var on = row.IsTicked;
-        switch (row.List)
-        {
-            case IpodPickerList.Playlists:
-                if (!long.TryParse(row.Key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
-                {
-                    row.ShowTicked(false);   // not a playlist Wheelhouse can sync: don't leave the box looking ticked
-                    return;
-                }
-                selection.PlaylistIds.RemoveAll(x => x == id);
-                if (on) selection.PlaylistIds.Add(id);
-                break;
-            case IpodPickerList.Artists: Toggle(selection.Artists, row.Key, on); break;
-            case IpodPickerList.Genres: Toggle(selection.Genres, row.Key, on); break;
-            case IpodPickerList.Albums: Toggle(selection.AlbumKeys, row.Key, on); break;
-        }
-        _selection = selection;
-        _selectionVersion++;
-        _tickedCounts[(int)row.List] = Math.Max(0, _tickedCounts[(int)row.List] + (on ? 1 : -1));
-        if (!on) DropFormatsOf([row]);
-        SelectionChanged();
-    }
-
-    private static void Toggle(List<string> keys, string key, bool on)
-    {
-        keys.RemoveAll(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
-        if (on) keys.Add(key);
+        if (!_disposed && !IsSyncing) TickRows(row.List, [row], on);
     }
 
     /// <summary>Works out the picker total in the background: ticked songs counted once, and whether they fit.</summary>
@@ -416,17 +458,46 @@ public sealed partial class IpodPageViewModel
         var version = Next(ref _totalVersion);
         var selection = _selection.Clone();
         var capacity = _baseCapacity;
+        var tree = _tree;
         StartJob(Options.Debounce, () => Is(ref _totalVersion, version), () =>
         {
             var chosen = IpodSyncSelection.Chosen(_library, IpodSyncMode.Selected, selection);
             var (songs, bytes) = IpodSyncSelection.Totals(_library, chosen);
             var fits = capacity.SelectionFits(bytes);
             var text = IpodPageText.PickerTotal(songs, bytes, fits);
+            var addedFrom = IpodSyncSelection.AddedFrom(_library, selection, ReferenceEquals(tree, IpodSelectionTree.Empty) ? new IpodSelectionTree(_library.Snapshot()) : tree);
             return () =>
             {
                 PickerTotalText = text;
                 PickerFits = fits;
+                _addedFrom = addedFrom;
+                ShowAddedFrom();
             };
         });
+    }
+
+    private static readonly IReadOnlyDictionary<string, string> NoTexts = new Dictionary<string, string>();
+    /// <summary>What ticked playlists and genres add to artists and albums that aren't ticked (<see cref="IpodSyncSelection.AddedFrom"/>).</summary>
+    private (IReadOnlyDictionary<string, string> Artists, IReadOnlyDictionary<string, string> Albums) _addedFrom = (NoTexts, NoTexts);
+    /// <summary>The rows showing such a line now.</summary>
+    private readonly List<IpodPickerRowViewModel> _rowsWithSource = [];
+
+    private void ShowAddedFrom()
+    {
+        foreach (var row in _rowsWithSource)
+            if (!(row.List == IpodPickerList.Artists ? _addedFrom.Artists : _addedFrom.Albums).ContainsKey(row.Key)) row.SyncsFrom = null;
+        _rowsWithSource.Clear();
+        Show(_artistRows, _addedFrom.Artists);
+        Show(_albumRows, _addedFrom.Albums);
+
+        void Show(Dictionary<string, IpodPickerRowViewModel> rows, IReadOnlyDictionary<string, string> texts)
+        {
+            foreach (var (key, text) in texts)
+            {
+                if (!rows.TryGetValue(key, out var row)) continue;
+                row.SyncsFrom = text;
+                _rowsWithSource.Add(row);
+            }
+        }
     }
 }

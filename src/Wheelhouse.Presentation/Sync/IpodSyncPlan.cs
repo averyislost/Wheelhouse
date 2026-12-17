@@ -31,7 +31,7 @@ public sealed record IpodSyncInput(
     /// </summary>
     public Func<Track, string?>? WhyNotCopyable { get; init; }
     /// <summary>
-    /// What each song becomes on the iPod (format setting + overrides). Default: ALAC rules, no shrink. The planner
+    /// What each song becomes on the iPod (format setting + overrides). Default: ALAC. The planner
     /// passes ALAC songs with their bits/rate refreshed from the file (<see cref="IpodTrackMapper.WithFileAlacFacts"/>).
     /// </summary>
     public Func<Track, IpodPlan> FormatFor { get; init; } = t => FormatInfo.PlanForIpod(t);
@@ -55,7 +55,8 @@ public enum ReviewChoice { Keep, Remove, PairWith }
 public sealed record IpodPlanItem(string Key, string Label, long Bytes, bool Unticked = false);
 
 /// <summary>An iPod song Wheelhouse can't place: no library candidate (empty list) or more than one.</summary>
-public sealed record IpodReviewItem(IpodTrack OnIpod, IReadOnlyList<Track> Candidates);
+/// <param name="KeptBefore">The user chose to keep it in an earlier sync (<see cref="IpodSyncPlan.Kept"/>).</param>
+public sealed record IpodReviewItem(IpodTrack OnIpod, IReadOnlyList<Track> Candidates, bool KeptBefore = false);
 
 /// <summary>Plays/ratings that change for a linked song. <see cref="IpodBefore"/>: the iPod's values now (Unix seconds).</summary>
 /// <param name="LibraryBefore">The library's values when the plan was made; the runner applies only the difference, so plays made in Wheelhouse since then are kept.</param>
@@ -85,6 +86,13 @@ public sealed record IpodSyncPlan
     public IReadOnlyList<(IpodPlanItem Item, IpodTrack OnIpod)> Remove { get; init; } = [];
     /// <summary>Not-in-library and ambiguous iPod songs, minus the ones kept earlier and the ones paired now.</summary>
     public IReadOnlyList<IpodReviewItem> Review { get; init; } = [];
+    /// <summary>iPod songs the user chose to keep in an earlier sync: not asked about again, but Review still shows them.</summary>
+    public IReadOnlyList<IpodReviewItem> Kept { get; init; } = [];
+    /// <summary>
+    /// iPod songs (persistent ids, all in <see cref="Remove"/>) paired by hand with a library song (the value) that is on the
+    /// iPod already as another song: extra copies. Their plays, rating and places in playlists go to the song that stays.
+    /// </summary>
+    public IReadOnlyDictionary<ulong, long> ExtraCopies { get; init; } = new Dictionary<ulong, long>();
     /// <summary>Chosen songs that can't go on yet, each with its format plan (task 6a) and the reason.</summary>
     public IReadOnlyList<(Track Song, IpodPlan Plan, string Reason)> Skipped { get; init; } = [];
     public IReadOnlyList<IpodPlaysChange> PlaysAndRatings { get; init; } = [];

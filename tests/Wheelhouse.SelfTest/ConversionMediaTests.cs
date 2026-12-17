@@ -11,7 +11,7 @@ namespace Wheelhouse.SelfTest;
 /// </summary>
 public static class ConversionMediaTests
 {
-    private sealed record Case(string File, IpodFormatChoice Choice, bool Shrink, AudioFormat Format, int Bits, int Rate, int Kbps);
+    private sealed record Case(string File, IpodFormatChoice Choice, AudioFormat Format, int Bits, int Rate, int Kbps);
 
     public static void RunMedia(Check t, string mediaRoot, string work)
     {
@@ -51,16 +51,16 @@ public static class ConversionMediaTests
         const string cigar = "Pink Floyd/Wish You Were Here/03 Have a Cigar.flac";
         Case[] cases =
         [
-            new(welcome, IpodFormatChoice.Alac, false, AudioFormat.Alac, 16, 44100, 0),
-            new(cigar, IpodFormatChoice.Alac, false, AudioFormat.Alac, 16, 48000, 0),
-            new(cigar, IpodFormatChoice.Aac256, false, AudioFormat.Aac, 0, 48000, 256),
-            new(welcome, IpodFormatChoice.Mp3192, false, AudioFormat.Mp3, 0, 44100, 192),
-            new("Various/Hits/01 Song One.ogg", IpodFormatChoice.Alac, false, AudioFormat.Aac, 0, 44100, 192),
-            new("Various/Hits/02 Song Two.opus", IpodFormatChoice.Alac, false, AudioFormat.Aac, 0, 48000, 160),
-            new("Various/Hits/03 Song Three.wma", IpodFormatChoice.Alac, false, AudioFormat.Aac, 0, 44100, 192),
-            new("Misc/untagged recording.wav", IpodFormatChoice.Alac, false, AudioFormat.Alac, 16, 44100, 0),
-            new("The Beatles/Abbey Road/01 Come Together.mp3", IpodFormatChoice.Aac128, true, AudioFormat.Aac, 0, 44100, 128),
-            new("tagged/raw.aac", IpodFormatChoice.Alac, false, AudioFormat.Aac, 0, 44100, 128),
+            new(welcome, IpodFormatChoice.Alac, AudioFormat.Alac, 16, 44100, 0),
+            new(cigar, IpodFormatChoice.Alac, AudioFormat.Alac, 16, 48000, 0),
+            new(cigar, IpodFormatChoice.Aac256, AudioFormat.Aac, 0, 48000, 256),
+            new(welcome, IpodFormatChoice.Mp3192, AudioFormat.Mp3, 0, 44100, 192),
+            new("Various/Hits/01 Song One.ogg", IpodFormatChoice.Alac, AudioFormat.Aac, 0, 44100, 192),
+            new("Various/Hits/02 Song Two.opus", IpodFormatChoice.Alac, AudioFormat.Aac, 0, 48000, 160),
+            new("Various/Hits/03 Song Three.wma", IpodFormatChoice.Alac, AudioFormat.Aac, 0, 44100, 192),
+            new("Misc/untagged recording.wav", IpodFormatChoice.Alac, AudioFormat.Alac, 16, 44100, 0),
+            new("The Beatles/Abbey Road/01 Come Together.mp3", IpodFormatChoice.Aac128, AudioFormat.Aac, 0, 44100, 128),
+            new("tagged/raw.aac", IpodFormatChoice.Alac, AudioFormat.Aac, 0, 44100, 128),
         ];
 
         var outDir = Path.Combine(work, "conversion-" + Guid.NewGuid().ToString("N")[..8]);
@@ -69,10 +69,10 @@ public static class ConversionMediaTests
         foreach (var c in cases)
         {
             var path = Src(c.File);
-            var name = $"{Path.GetFileName(c.File)} → {IpodFormatChoices.Key(c.Choice)}{(c.Shrink ? " (shrink)" : "")}";
+            var name = $"{Path.GetFileName(c.File)} → {IpodFormatChoices.Key(c.Choice)}";
             if (!File.Exists(path)) { t.True($"conversion: {name}: source exists", false, "make the media again"); continue; }
             var source = TagReader.Read(path);
-            var plan = FormatInfo.PlanForIpod(source, c.Choice, c.Shrink);
+            var plan = FormatInfo.PlanForIpod(source, c.Choice);
             var output = Path.Combine(outDir, $"{n++:00}{FormatInfo.OutputExtension(plan)}");
             var result = converter.Convert(source, plan, output, CancellationToken.None);
             t.True($"conversion: {name}: ok", result.Ok, result.Error);

@@ -7,7 +7,7 @@ namespace Wheelhouse.Presentation.ViewModels;
 
 /// <summary>
 /// Sync, Stop, progress, the result and Eject. The umbrella plan's "Stage 3 must do" rules live here: (1) a plan that
-/// doesn't fit is never synced, (2) a big removal is confirmed first, (3) a damaged record needs "Start fresh" and then
+/// doesn't fit is never synced, (2) a big removal is pointed out in the overview first, (3) a damaged record needs "Start fresh" and then
 /// a sync with <c>startFresh: true</c>, (4) problems after a sync that worked are still shown.
 /// </summary>
 public sealed partial class IpodPageViewModel
@@ -23,12 +23,26 @@ public sealed partial class IpodPageViewModel
     /// The plan on screen can be synced: it was made from the current choices, the iPod was read and has an ID, it is a
     /// model Wheelhouse supports (<see cref="IpodSyncEligibility"/>), its record was read (or start fresh was chosen), nothing blocks the iPod, it fits, and nothing else is running.
     /// </summary>
-    public bool CanSync => WhyNotSync(ignoreSpace: false) is null;
+    public bool CanSync => WhyNotSync() is null;
 
-    /// <summary>Why Sync is off, in plain words (null while it is on, or while a sync runs).</summary>
-    public string? SyncOffReason => IsSyncing ? null : WhyNotSync(ignoreSpace: false);
+    /// <summary>Why the plan on screen can't be synced, in plain words (null while it can, or while a sync runs).</summary>
+    public string? SyncOffReason => IsSyncing ? null : WhyNotSync();
 
-    private string? WhyNotSync(bool ignoreSpace)
+    /// <summary>Why the overview can't open (the "Sync…" button is off), or null. It may open before the preview is ready,
+    /// or when the plan doesn't fit: it says so.</summary>
+    public string? OverviewOffReason => IsSyncing ? null : WhyNoOverview();
+
+    private bool CanOpenOverview => !IsSyncing && _overview is null && WhyNoOverview() is null;
+
+    private string? WhyNotSync()
+    {
+        if (WhyNoOverview() is { } reason) return reason;
+        if (_planFailed) return _planError ?? IpodPageText.PreviewWorking;
+        if (IsPlanning || Plan is null || _planInput is null) return IpodPageText.PreviewWorking;
+        return Plan.Fits ? null : IpodPageText.NotEnoughSpace(Capacity.NeedsMore);
+    }
+
+    private string? WhyNoOverview()
     {
         if (_disposed) return IpodPageText.Disconnected;
         if (IsSyncing) return IpodPageText.Stopping;   // never shown: SyncOffReason is null while syncing
@@ -42,10 +56,7 @@ public sealed partial class IpodPageViewModel
         if (RecordDamaged || CanStartFresh) return IpodPageText.NeedsStartFreshFirst;
         if (RecordBusy) return IpodPageText.PreviewWaitingForRecord;
         if (look.Snapshot.Blocker is { } blocker) return blocker;
-        if (_planFailed) return _planError ?? IpodPageText.PreviewWorking;
-        if (IsPlanning || Plan is null || _planInput is null) return IpodPageText.PreviewWorking;
-        if (!ignoreSpace && !Plan.Fits) return IpodPageText.NotEnoughSpace(Capacity.NeedsMore);
-        return null;
+        return NeedsLibraryFirst ? IpodPageText.LibraryEmpty : null;
     }
 
     /// <summary>Keeps the commands and <see cref="SyncOffReason"/> in step with the properties they depend on.</summary>
@@ -55,6 +66,7 @@ public sealed partial class IpodPageViewModel
         {
             case nameof(CanSync):
                 OnPropertyChanged(nameof(SyncOffReason));
+                OnPropertyChanged(nameof(OverviewOffReason));
                 SyncCommand.RaiseCanExecuteChanged();
                 StopCommand.RaiseCanExecuteChanged();
                 EjectCommand.RaiseCanExecuteChanged();
@@ -162,53 +174,36 @@ public sealed partial class IpodPageViewModel
     /// <summary>What the background part of a sync found. <paramref name="Crash"/> is set when the access threw.</summary>
     private sealed record SyncOutcome(IpodSyncResult? Result, string? Crash, PlanResult? Shown, bool Present);
 
-    /// <summary>What <see cref="SyncCommand"/> runs. Tests await it.</summary>
+    /// <summary>The Sync Overview while its window is open, else null.</summary>
+    private IpodOverviewViewModel? _overview;
+
+    /// <summary>
+    /// What <see cref="SyncCommand"/> runs: shows the Sync Overview, and syncs the plan it showed if the person pressed Sync
+    /// now. Cancel starts nothing; unticks made there are kept for the next sync. Tests await it.
+    /// </summary>
     public async Task SyncAsync()
     {
-        if (_disposed || IsSyncing) return;
-        if (!CanSync)
+        if (_disposed || !CanOpenOverview) return;
+        var overview = new IpodOverviewViewModel(this);
+        _overview = overview;
+        SyncCommand.RaiseCanExecuteChanged();
+        try { _ui.ShowIpodOverview(overview); }
+        finally
         {
-            // Must do (1): a plan that doesn't fit is never synced; say why instead.
-            if (WhyNotSync(ignoreSpace: true) is null && Plan is { Fits: false })
-                ShowResult(IpodPageText.NotEnoughSpace(Capacity.NeedsMore), problem: false);
+            overview.Close();
+            _overview = null;
+            SyncCommand.RaiseCanExecuteChanged();
+        }
+        // The window is modal, but an unplug can still close this page while it is open: no sync on a closed page.
+        if (overview.Accepted is not { } plan || _disposed) return;
+        // A new plan can still land between the click and here: only the plan that was on screen is synced.
+        if (!ReferenceEquals(Plan, plan) || !CanSync || IsSyncing)
+        {
+            ShowResult(IpodPageText.PreviewChanged, problem: false);
             return;
         }
-        var plan = Plan!;
         var input = _planInput!;
-        if (plan.IsBigRemoval)
-        {
-            // Must do (2): ask before removing many songs.
-            var songs = plan.Remove.Where(x => !x.Item.Unticked).Select(x => x.Item.Label).ToList();
-            if (!_ui.ConfirmIpodRemoval(IpodPageText.BigRemovalQuestion(songs.Count), songs))
-            {
-                ShowResult(IpodPageText.RemovalDeclined, problem: false);
-                return;
-            }
-            // The question is modal, but an unplug can still close this page while it is open: no sync on a closed page.
-            if (_disposed) return;
-            // The dialog is modal, but a re-plan can still land while it is open: the answer was about the old plan.
-            if (!ReferenceEquals(Plan, plan) || !CanSync || IsSyncing)
-            {
-                ShowResult(IpodPageText.PreviewChangedWhileAsking, problem: false);
-                return;
-            }
-        }
-        if (WontFitText is { } wontFit)
-        {
-            // The chosen format leaves less than a tenth of the iPod free: ask first (the plan itself fits).
-            if (!_ui.Confirm(IpodPageText.WontFitTitle, IpodPageText.WontFitQuestion(wontFit)))
-            {
-                ShowResult(IpodPageText.SyncDeclined, problem: false);
-                return;
-            }
-            if (_disposed) return;
-            if (!ReferenceEquals(Plan, plan) || !CanSync || IsSyncing)
-            {
-                ShowResult(IpodPageText.PreviewChangedWhileAsking, problem: false);
-                return;
-            }
-        }
-
+        var rules = _planRules!;
         var startFresh = _startFresh;
         var look = _look!;
         var cts = new CancellationTokenSource();
@@ -228,7 +223,7 @@ public sealed partial class IpodPageViewModel
         {
             await FlushChoicesAsync().ConfigureAwait(true);
             var progress = new CoalescingProgress(this);
-            outcome = await Task.Run(() => RunSync(plan, input, look, progress, cts.Token, startFresh)).ConfigureAwait(true);
+            outcome = await Task.Run(() => RunSync(plan, input, rules, look, progress, cts.Token, startFresh)).ConfigureAwait(true);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -265,7 +260,7 @@ public sealed partial class IpodPageViewModel
     }
 
     /// <summary>The background part: the sync itself, then what the result needs from the disk.</summary>
-    private SyncOutcome RunSync(IpodSyncPlan plan, IpodSyncInput input, IpodLook look, IProgress<IpodSyncProgress> progress,
+    private SyncOutcome RunSync(IpodSyncPlan plan, IpodSyncInput input, IpodFormatRules rules, IpodLook look, IProgress<IpodSyncProgress> progress,
         CancellationToken ct, bool startFresh)
     {
         IpodSyncResult result;
@@ -280,7 +275,7 @@ public sealed partial class IpodPageViewModel
             try { present = _access.IsPresent(Root); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { present = false; }
         }
-        var shown = result.NewPlan is { } newPlan ? MakePlanResult(null, newPlan, look) : null;
+        var shown = result.NewPlan is { } newPlan ? MakePlanResult(input, newPlan, look, rules, canSync: false) : null;
         return new SyncOutcome(result, null, shown, present);
     }
 
@@ -333,6 +328,14 @@ public sealed partial class IpodPageViewModel
         _reviewChoices.Clear();
         _reviewPairs.Clear();
         _startFresh = false;
+        // As the runner stored them: what was synced as "Selected" is a choice of its own now, and the links say the rest.
+        _selection = _selection.Clone();
+        _selection.FoundOnIpod = [];
+        if (input.Mode == IpodSyncMode.Selected)
+        {
+            _selection.FollowIpod = false;
+            _first = null;
+        }
         // The runner stored the choices this sync was given. The choices on screen stay as they are (the reload mustn't
         // swap them for the stored ones), and if they changed during the sync they are saved once the reload has read
         // the new record. Before that a save could be skipped (after Start fresh, or with a record from a backup).

@@ -32,21 +32,18 @@ public static class IpodPagePreviewTests
 
         var old = page.Plan;
         spy.ThrowOnCall = spy.Calls + 1;
-        var line = Section(page, IpodPreviewKind.Add)!.Lines[0];
-        line.IsTicked = false;
+        var line = page.SongLines(IpodPreviewKind.Add)[0];
+        page.TickOverview(line, false);
         await page.WhenIdleAsync();
         t.True("preview: a planner error is explained plainly", page.Notices.Contains("Wheelhouse couldn't work out the preview (a made-up planner failure)."),
             string.Join(" | ", page.Notices));
         t.True("preview: after a planner error the old plan stays on screen but can't be synced", ReferenceEquals(page.Plan, old)
             && !page.CanSync && page.PlanInput is null && !page.IsPlanning);
-        line.IsTicked = true;
+        page.TickOverview(line, true);
         await page.WhenIdleAsync();
         t.True("preview: the next good plan clears the error and can be synced", page.CanSync && page.PlanInput is not null
             && !page.Notices.Any(n => n.StartsWith("Wheelhouse couldn't work out the preview")));
     }
-
-    private static IpodPreviewSectionViewModel? Section(IpodPageViewModel page, IpodPreviewKind kind) =>
-        page.Sections.FirstOrDefault(s => s.Kind == kind);
 
     private static async Task AfterLoadAndUnticks(Check t, string dir)
     {
@@ -54,13 +51,13 @@ public static class IpodPagePreviewTests
         var spy = new PlanSpy();
         using var page = TestPage.For(r, TestAccess.For(r, r.Runner, []), spy);
         await TestPage.LoadAsync(page);
-        var add = Section(page, IpodPreviewKind.Add);
-        var review = Section(page, IpodPreviewKind.Review);
+        var add = page.Line(IpodPreviewKind.Add);
+        var review = page.Line(IpodPreviewKind.Review);
         t.True("preview: after load there is a plan", page.Plan is not null && !page.IsPlanning && spy.Calls == 1, $"{spy.Calls} plans");
-        t.True("preview: Add lists the 3 new songs", add is { CanUntick: true } && add.Lines.Count == 3 && add.Title.StartsWith("Add 3 songs (")
-            && add.Lines.All(l => l.IsTicked && l.CanUntick && l.SizeText.Length > 0), add?.Title);
-        t.True("preview: Review lists the 6 iPod songs not in the library", review is { IsReview: true, CanUntick: false } && review.Lines.Count == 6
-            && review.Lines.All(l => !l.CanUntick));
+        t.True("preview: Add lists the 3 new songs", add is { Tickable: 3, Ticked: true, Title: "Add 3 songs" }
+            && add.Leaves().All(l => l is { Ticked: true, Tickable: 1, SizeText.Length: > 0 }), add?.Title);
+        t.Equal("preview: the summary says it in one line", "Next sync: add 3, change 5 playlists", page.PreviewSummary);
+        t.True("preview: Review lists the 6 iPod songs not in the library", review is { Tickable: 0 } && review.Leaves().Count() == 6);
         var input = spy.LastInput;
         var expected = IpodCapacity.From(input.Ipod.CapacityBytes, input.Ipod.FreeBytes, IpodCapacity.MusicBytes(input.Ipod.Database), page.Plan);
         t.True("preview: the capacity bar matches IpodCapacity.From", page.Capacity == expected && page.MusicLabel == expected.MusicLabel
@@ -69,35 +66,28 @@ public static class IpodPagePreviewTests
         t.True("preview: the plan input carries the page's choices", input.Mode == IpodSyncMode.EntireLibrary && input.Selection is not null
             && input.EjectWhenDone == false && input.Unticked.Count == 0 && input.Ticked.Count == 0);
 
-        add!.IsExpanded = true;
         var shareBefore = page.ThisSyncShare;
-        var key = add.Lines[0].Key!;
-        var sectionsBefore = page.Sections.ToList();
-        var linesBefore = add.Lines;
-        var titleChanged = false;
-        add.PropertyChanged += (_, e) => titleChanged |= e.PropertyName == nameof(IpodPreviewSectionViewModel.Title);
-        add.Lines[0].IsTicked = false;
+        var song = add!.Leaves().First();
+        var key = song.Key!;
+        page.TickOverview(song, false);
+        t.True("preview: a tick shows at once, also on the lines above, and the summary waits for the new plan", song.Ticked == false
+            && add.Ticked is null);
         await page.WhenIdleAsync();
-        var newAdd = Section(page, IpodPreviewKind.Add)!;
+        var newAdd = page.Line(IpodPreviewKind.Add)!;
         t.True("preview: unticking an add leaves it out of the next plan", page.Plan!.Add.Single(a => a.Item.Key == key).Item.Unticked
             && spy.LastInput.Unticked.SetEquals([key]));
-        t.True("preview: the Add title counts the ticked songs", newAdd.Title.StartsWith("Add 2 of 3 songs (") && titleChanged, newAdd.Title);
+        t.True("preview: the Add title counts the ticked songs", newAdd.Title == "Add 2 of 3 songs" && newAdd.Ticked is null && page.PreviewSummary == "Next sync: add 2, change 5 playlists", newAdd.Title);
         t.True("preview: This sync shrinks", page.ThisSyncShare < shareBefore, $"{page.ThisSyncShare} vs {shareBefore}");
-        t.True("preview: an open section stays open after a re-plan", newAdd.IsExpanded && !Section(page, IpodPreviewKind.Review)!.IsExpanded);
-        t.True("preview: a tick updates the sections in place (same sections, same lines, so the list doesn't jump)",
-            ReferenceEquals(newAdd, add) && ReferenceEquals(newAdd.Lines, linesBefore) && page.Sections.SequenceEqual(sectionsBefore)
-            && !newAdd.Lines[0].IsTicked && newAdd.Lines.Skip(1).All(l => l.IsTicked));
-
         var calls = spy.Calls;
-        newAdd.UntickAllCommand.Execute(null);
+        page.TickOverview(newAdd, false);
         await page.WhenIdleAsync();
         var addKeys = page.Plan!.Add.Select(a => a.Item.Key).ToList();
         t.True("preview: Untick all plans once with every add key unticked", spy.Calls == calls + 1 && addKeys.Count == 3
             && addKeys.All(spy.LastInput.Unticked.Contains) && page.Plan.Add.All(a => a.Item.Unticked), $"{spy.Calls - calls} plans");
-        Section(page, IpodPreviewKind.Add)!.TickAllCommand.Execute(null);
+        page.TickOverview(page.Line(IpodPreviewKind.Add)!, true);
         await page.WhenIdleAsync();
         t.True("preview: Tick all clears them in one plan", spy.Calls == calls + 2 && !addKeys.Any(spy.LastInput.Unticked.Contains)
-            && Section(page, IpodPreviewKind.Add)!.Title.StartsWith("Add 3 songs ("));
+            && page.Line(IpodPreviewKind.Add)!.Title == "Add 3 songs");
     }
 
     private static async Task LatestWins(Check t, string dir)
@@ -111,11 +101,11 @@ public static class IpodPagePreviewTests
         {
             if (e.PropertyName == nameof(IpodPageViewModel.Plan)) lock (applied) applied.Add(page.Plan);
         };
-        var lines = Section(page, IpodPreviewKind.Add)!.Lines;
+        var lines = page.SongLines(IpodPreviewKind.Add);
         spy.HoldCall = spy.Calls + 1;
-        lines[0].IsTicked = false;                                    // plan 2 waits on the gate
+        page.TickOverview(lines[0], false);                                    // plan 2 waits on the gate
         SpinWait.SpinUntil(() => spy.Calls == spy.HoldCall, 5000);
-        lines[1].IsTicked = false;                                    // plan 3 runs and is shown
+        page.TickOverview(lines[1], false);                                    // plan 3 runs and is shown
         SpinWait.SpinUntil(() => spy.Finished == spy.HoldCall, 5000);
         spy.Gate.Set();
         await page.WhenIdleAsync();
@@ -148,19 +138,19 @@ public static class IpodPagePreviewTests
         var spy = new PlanSpy();
         using var page = TestPage.For(r, TestAccess.For(r, r.Runner, []), spy);
         await TestPage.LoadAsync(page);
-        var remove = Section(page, IpodPreviewKind.Remove);
+        var remove = page.Line(IpodPreviewKind.Remove);
         t.True("preview: when most songs left the library the warning is shown", page.Plan?.Warning is { } w && page.Notices.Contains(w));
-        t.True("preview: the held-back removals are not ticked", remove is not null && remove.Lines.Count == 12 && remove.Lines.All(l => !l.IsTicked && l.CanUntick));
-        var key = remove!.Lines[0].Key!;
-        remove.Lines[0].IsTicked = true;
+        t.True("preview: the held-back removals are not ticked", remove is { Tickable: 12, Ticked: false });
+        var key = remove!.Leaves().First().Key!;
+        page.TickOverview(remove.Leaves().First(), true);
         await page.WhenIdleAsync();
-        var line = Section(page, IpodPreviewKind.Remove)!.Lines.Single(l => l.Key == key);
+        var line = page.SongLines(IpodPreviewKind.Remove).Single(l => l.Key == key);
         t.True("preview: ticking a held-back removal puts it in Ticked", spy.LastInput.Ticked.SetEquals([key]) && !spy.LastInput.Unticked.Contains(key)
-            && line.IsTicked && !page.Plan!.Remove.Single(x => x.Item.Key == key).Item.Unticked);
-        line.IsTicked = false;
+            && line.Ticked == true && !page.Plan!.Remove.Single(x => x.Item.Key == key).Item.Unticked);
+        page.TickOverview(line, false);
         await page.WhenIdleAsync();
         t.True("preview: unticking it again moves it back to Unticked", spy.LastInput.Unticked.SetEquals([key]) && spy.LastInput.Ticked.Count == 0
-            && !Section(page, IpodPreviewKind.Remove)!.Lines.Single(l => l.Key == key).IsTicked);
+            && page.SongLines(IpodPreviewKind.Remove).Single(l => l.Key == key).Ticked == false);
     }
 
     private static async Task Inactive(Check t, string dir)
@@ -192,16 +182,11 @@ public static class IpodPagePreviewTests
         using var page = TestPage.For(r, TestAccess.For(r, r.Runner, []), spy, debounce: TimeSpan.FromMilliseconds(50));
         await TestPage.LoadAsync(page);
         var calls = spy.Calls;
-        var add = Section(page, IpodPreviewKind.Add)!;
-        var oldLines = add.Lines;
         var songs = Enumerable.Range(0, 5).Select(i => r.Scenario.File(400 + i)).ToList();
         foreach (var song in songs) r.Library.AddOrUpdateFromScan([song]);
         await page.WhenIdleAsync();
         t.True("preview: a burst of library changes plans once", calls == 1 && spy.Calls == calls + 1 && page.Plan!.Add.Count == 8,
             $"{spy.Calls - calls} plans");
-        var expectedKinds = IpodPreview.Sections(page.Plan!).Select(s => s.Kind).ToList();
-        t.True("preview: new songs give the same Add section a new list, in the planner's order",
-            ReferenceEquals(Section(page, IpodPreviewKind.Add), add) && !ReferenceEquals(add.Lines, oldLines) && add.Lines.Count == 8
-            && page.Sections.Select(s => s.Kind).SequenceEqual(expectedKinds), string.Join(",", page.Sections.Select(s => s.Kind)));
+        t.True("preview: new songs are in the Add line", page.Line(IpodPreviewKind.Add) is { Tickable: 8, Title: "Add 8 songs" });
     }
 }

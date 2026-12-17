@@ -238,6 +238,9 @@ public sealed partial class IpodLibrarySave
             DeleteIpodPlaylist d => new DeletePlaylistEdit(d.PersistentId),
             _ => throw new NotSupportedException($"Unknown playlist change. {NothingChanged}"),
         }).ToList();
+        if (changes.StandIns.Count > 0)
+            edits.AddRange(document.StandInEdits(changes.StandIns, removeTrackIds.ToHashSet(),
+                edits.Select(e => e switch { ChangePlaylistEdit c => c.PersistentId, DeletePlaylistEdit d => d.PersistentId, _ => 0ul }).ToHashSet()));
 
         // One database write for everything, as iOpenPod does. Even an empty change set is a write (the Play Counts
         // merge), and every write starts by repairing a dataset 2 that disagrees with dataset 3; with nothing to repair,

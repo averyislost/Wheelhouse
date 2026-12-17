@@ -63,7 +63,11 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
 
     // The person's choices (UI thread only; the selection is replaced, never changed in place).
     private IpodSyncMode _mode = IpodSyncMode.EntireLibrary;
-    private IpodSelection _selection = new();
+    private IpodSelection _selection = new() { ArtistsLinked = true };
+    /// <summary>While the ticks follow the iPod (<see cref="IpodSelection.FollowIpod"/>): what is ticked besides, which is all that is saved.</summary>
+    private IpodSelection _followStart = new() { ArtistsLinked = true, FollowIpod = true };
+    /// <summary>What the first look at this iPod found; null once there are choices of the person's own.</summary>
+    private IpodFirstMatchResult? _first;
     private bool _ejectWhenDone;
 
     // Notices, kept by source so each can be replaced on its own.
@@ -89,7 +93,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         _ui = ui;
         Options = options ?? new IpodPageOptions();
         StartFreshCommand = new RelayCommand(StartFresh, () => CanStartFresh);
-        SyncCommand = new RelayCommand(() => _ = SyncAsync(), () => CanSync);
+        SyncCommand = new RelayCommand(() => _ = SyncAsync(), () => CanOpenOverview);
         StopCommand = new RelayCommand(Stop, () => IsSyncing && !IsStopping);
         EjectCommand = new RelayCommand(() => _ = EjectAsync(), () => CanEject);
         ReviewCommand = new RelayCommand(() => _ = ReviewAsync(), () => CanReview);
@@ -178,19 +182,40 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
 
     // ---------- Load and header ----------
 
-    private sealed record LoadResult(IpodLook? Look, string? Problem, IpodDeviceRecord? Record, string? Damaged, string? Busy);
+    private sealed record LoadResult(IpodLook? Look, string? Problem, IpodDeviceRecord? Record, string? Damaged, string? Busy)
+    {
+        /// <summary>No choices of the person's own yet: the ticks for what is on the iPod.</summary>
+        public IpodFirstMatchResult? First { get; init; }
+        public bool LibraryEmpty { get; init; }
+    }
 
     /// <summary>Reads the iPod and its record off the UI thread, fills the header, then builds the picker and plans
     /// (if active). Safe to call again (after a sync or "iPod changed").</summary>
     public Task LoadAsync()
     {
         var version = Next(ref _loadVersion);
+        LoadingText = IpodPageText.Reading;
         IsLoading = true;
         return StartJob(TimeSpan.Zero, () => Is(ref _loadVersion, version), () =>
         {
-            var result = Read();
+            var result = WithFirstMatch(Read(), version);
             return () => ApplyLoad(result);
         });
+    }
+
+    /// <summary>For an iPod without choices of its own, matches its songs with the library (older choices need nothing here).</summary>
+    private LoadResult WithFirstMatch(LoadResult r, int version)
+    {
+        if (r.Look is not { } look || r.Busy is not null) return r;
+        var tracks = _library.Snapshot();
+        r = r with { LibraryEmpty = tracks.Count == 0 };
+        if (!IpodFirstMatch.Applies(r.Record)) return r;
+        _ui.Post(() =>
+        {
+            lock (_applyGate)
+                if (!_disposed && IsLoading && Is(ref _loadVersion, version)) LoadingText = IpodPageText.Matching;
+        });
+        return r with { First = IpodFirstMatch.Match(tracks, look.Snapshot.Database.Tracks, r.Record?.Songs ?? [], r.Record?.Selection ?? new IpodSelection()) };
     }
 
     private LoadResult Read()
@@ -259,10 +284,18 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         }
         if (!_choicesLoaded && r.Busy is null && !(r.Damaged is not null && _choicesTouched))
         {
-            SetChoices(_record?.Mode ?? IpodSyncMode.EntireLibrary, _record?.Selection.Clone() ?? new IpodSelection(), _record?.EjectWhenDone ?? false);
+            var selection = r.First?.Selection ?? _record?.Selection.Clone() ?? new IpodSelection();
+            if (selection.FollowIpod)
+            {
+                _followStart = _record?.Selection.Clone() ?? new IpodSelection();
+                (_followStart.ArtistsLinked, _followStart.FollowIpod) = (true, true);
+            }
+            SetChoices(_record?.Mode ?? IpodSyncMode.EntireLibrary, selection, _record?.EjectWhenDone ?? false);
             SetFormatChoices(IpodFormatSettings.From(_record));
             _choicesLoaded = r.Damaged is null;
         }
+        _first = _selection.FollowIpod ? r.First : null;
+        LibraryIsEmpty = r.LibraryEmpty;
         TakeInAddedAlbums();
         if (_saveChoicesAfterLoad)
         {
@@ -296,6 +329,24 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
             if (Set(ref _isLoading, value)) OnPropertyChanged(nameof(CanSync));
         }
     }
+
+    private string _loadingText = IpodPageText.Reading;
+    /// <summary>What a load is doing: "Reading the iPod…", then for a new iPod "Matching the songs on this iPod with your library…".</summary>
+    public string LoadingText { get => _loadingText; private set => Set(ref _loadingText, value); }
+
+    private bool _libraryIsEmpty;
+    /// <summary>No songs to match a new iPod with: Sync stays off.</summary>
+    private bool LibraryIsEmpty
+    {
+        get => _libraryIsEmpty;
+        set
+        {
+            if (Set(ref _libraryIsEmpty, value)) OnPropertyChanged(nameof(CanSync));
+        }
+    }
+
+    /// <summary>A new iPod can't be matched with anything yet.</summary>
+    private bool NeedsLibraryFirst => _libraryIsEmpty && _selection.FollowIpod;
 
     private string _name = "iPod";
     public string Name { get => _name; private set => Set(ref _name, value); }
@@ -398,6 +449,9 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
     private void RebuildNotices()
     {
         var all = new List<string>(_loadNotices);
+        if (NeedsLibraryFirst) all.Add(IpodPageText.LibraryEmpty);
+        else if (_first is { } first && _look is not null && !RecordDamaged && !RecordBusy && _record?.LastSyncedUtc is null)
+            all.Add(IpodPageText.FirstTime(first, _mode == IpodSyncMode.Selected, _startFresh));
         if (_planWarning is not null) all.Add(_planWarning);
         if (_damagedNotice is not null) all.Add(_damagedNotice);
         if (_planError is not null) all.Add(_planError);
@@ -460,6 +514,11 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
             _addedAlbums.Clear();
         }
         if (missing.Count == 0) return;
+        if (_selection.FollowIpod)
+        {
+            _followStart = _followStart.Clone();
+            _followStart.AlbumKeys.AddRange(missing);
+        }
         var selection = _selection.Clone();
         selection.AlbumKeys.AddRange(missing);
         _selection = selection;
@@ -518,6 +577,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         _choicesTouched = true;
         OnPropertyChanged(nameof(IsEntireLibrary));
         OnPropertyChanged(nameof(IsSelectedMode));
+        RebuildNotices();   // the first-connection line differs
         ScheduleSaveChoices();
         ScheduleReplan();
     }
@@ -545,7 +605,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
     {
         if (_identity is not { } identity || RecordDamaged || RecordBusy || _record?.LoadedFromBackup == true || _startFresh) return;
         var version = Next(ref _saveVersion);
-        var (mode, selection, eject, format) = (_mode, _selection.Clone(), _ejectWhenDone, CurrentFormat());
+        var (mode, selection, eject, format) = (_mode, (_selection.FollowIpod ? _followStart : _selection).Clone(), _ejectWhenDone, CurrentFormat());
         Volatile.Write(ref _pendingSave, new PendingSave(version, () => _access.SaveChoices(identity, mode, WithAddedAlbums(mode, selection), eject, format)));
         StartJob(Options.SaveDelay, () => Is(ref _saveVersion, version), () =>
             Interlocked.Exchange(ref _pendingSave, null) is { } save ? RunSave(save) : null);
@@ -631,8 +691,9 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         }
         _library.Changed -= OnLibraryChanged;
         _access.AlbumsAdded -= OnAlbumsAdded;
-        // An open Formats window closes with its page (e.g. the iPod was unplugged).
+        // An open Formats or Sync Overview window closes with its page (e.g. the iPod was unplugged).
         _formatsList?.Close();
+        _overview?.Close();
         _cts.Cancel();
         // A sync still running stops at its next safe point (closing during a sync asks first; see MainViewModel).
         _syncCts?.Cancel();

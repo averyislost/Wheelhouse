@@ -43,7 +43,7 @@ internal static class FfmpegCompare
             foreach (var song in songs)
             {
                 // "Shrink larger" is on, so MP3 and AAC sources are converted too. The same plan is only run once.
-                var plans = IpodFormatChoices.Offered.Select(c => FormatInfo.PlanForIpod(song, c, shrinkLossy: true))
+                var plans = IpodFormatChoices.Offered.Select(c => FormatInfo.PlanForIpod(song, c))
                     .Where(FormatInfo.NeedsConversion).DistinctBy(p => (p.Action, p.TargetBitrate));
                 foreach (var plan in plans)
                 {

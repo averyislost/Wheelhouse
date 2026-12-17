@@ -147,6 +147,31 @@ public sealed partial class ITunesDbDocument
         return row;
     }
 
+    /// <summary>
+    /// The edits that put each stand-in where the removed song (<paramref name="standIns"/>: removed → stays) was, in every
+    /// ordinary playlist that lists it; a song the playlist already has isn't listed again. Playlists Wheelhouse can't edit
+    /// are left out (they just lose the removed song), as are those in <paramref name="except"/>, which are changed anyway.
+    /// </summary>
+    internal List<PlaylistEdit> StandInEdits(IReadOnlyDictionary<uint, uint> standIns, IReadOnlySet<uint> removing, IReadOnlySet<ulong> except)
+    {
+        var result = new List<PlaylistEdit>();
+        foreach (var (_, row) in PlaylistRows(3))
+        {
+            var id = PlaylistIdOf(row);
+            var songs = row.ChildrenWith("mhip").Select(TrackIdOf).ToList();
+            if (except.Contains(id) || !songs.Any(standIns.ContainsKey)) continue;
+            try { EditablePlaylist(id, "changed"); }
+            catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException) { continue; }
+            var listed = songs.ToHashSet();
+            var after = new List<uint>();
+            foreach (var song in songs)
+                if (standIns.TryGetValue(song, out var stays)) { if (listed.Add(stays)) after.Add(stays); }
+                else if (!removing.Contains(song)) after.Add(song);
+            result.Add(new ChangePlaylistEdit(id, null, after));
+        }
+        return result;
+    }
+
     private static void ValidatePlaylistName(string name)
     {
         // Python's str.strip() also treats U+001C..U+001F as whitespace.

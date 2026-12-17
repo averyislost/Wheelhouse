@@ -150,6 +150,7 @@ public static class IpodSyncRunnerTests
         RatingsToFiles(t, dir);
         PlaySafety(t, dir);
         HandPairedSurvives(t, dir);
+        ExtraCopyGoes(t, dir);
         MassLoss(t, dir);
         PageChoices(t, dir);
         RecoveryFirst(t, dir);
@@ -182,6 +183,37 @@ public static class IpodSyncRunnerTests
         var second = r.Runner.Run(r.Root, plan, input);
         t.True("second sync keeps the pairing", second.Synced && OnIpod(r, IpodSyncScenario.Pid(12)) is not null
             && r.Records.Load(Identity)!.Songs.Any(l => l.IpodPersistentId == IpodSyncScenario.Pid(12) && l.HandPaired));
+    }
+
+    /// <summary>Keep, then change your mind: the kept song is paired with a library song that is on the iPod already, and one sync settles it.</summary>
+    private static void ExtraCopyGoes(Check t, string dir)
+    {
+        using var r = MakeRig(dir, Enumerable.Range(1, 11).ToList(), newSongs: 1, withPlayCounts: false);
+        var pid = IpodSyncScenario.Pid(12);
+        var input = Input(r, noRecord: true, review: new Dictionary<ulong, ReviewChoice> { [pid] = ReviewChoice.Keep });
+        t.True("extra copy: the first sync keeps song 12 and adds the library song beside it",
+            r.Runner.Run(r.Root, IpodSyncPlanner.Plan(input), input) is { Synced: true, Added: 1 } && r.Records.Load(Identity)!.KeptUnmatched.Contains(pid));
+        input = Input(r, review: new Dictionary<ulong, ReviewChoice> { [pid] = ReviewChoice.PairWith }) with { ReviewPairs = new Dictionary<ulong, long> { [pid] = r.Songs[200].Id } };
+        // Playlists made on the iPod by something else: one with the old copy, one with both copies.
+        var other = r.Records.Load(Identity)!.Songs.Single(l => l.LibraryTrackId == r.Songs[200].Id).IpodPersistentId;
+        uint Tid(ulong p) => OnIpod(r, p)!.TrackId;
+        uint first = Tid(IpodSyncScenario.Pid(1)), second = Tid(IpodSyncScenario.Pid(2)), old = Tid(pid), stays = Tid(other);
+        IpodLibrarySave.Open(r.Root).Save(new IpodChangeSet { Playlists = [new CreateIpodPlaylist("a", "Old copy", [first, old, second], []),
+            new CreateIpodPlaylist("b", "Both", [old, first, stays], [])] }, Convert.FromHexString(GuidHex));
+        input = input with { Ipod = IpodSnapshot.Read(r.Root) };
+        var before = IpodSnapshot.Read(r.Root).Database.Tracks.Count;
+        var result = r.Runner.Run(r.Root, IpodSyncPlanner.Plan(input), input);
+        var record = r.Records.Load(Identity)!;
+        ulong[] Listed(string name) => IpodSnapshot.Read(r.Root).Database is var db
+            ? db.Playlists.First(p => p.Name == name).Items.Select(i => db.Tracks.Single(x => x.TrackId == i.TrackId).DbTrackId).ToArray() : [];
+        t.True("extra copy: the song that stays takes its place in the iPod's own playlists, once",
+            Listed("Old copy").SequenceEqual([IpodSyncScenario.Pid(1), other, IpodSyncScenario.Pid(2)])
+            && Listed("Both").SequenceEqual([IpodSyncScenario.Pid(1), other]));
+        t.True("extra copy: pairing it removes only that copy, in one sync", result is { Synced: true, Removed: 1, Added: 0 } && OnIpod(r, pid) is null
+            && IpodSnapshot.Read(r.Root).Database.Tracks.Count == before - 1, result.Message);
+        t.True("extra copy: the other copy stays linked, and the song is no longer remembered as kept",
+            record.Songs.Single(l => l.LibraryTrackId == r.Songs[200].Id).IpodPersistentId is var left && OnIpod(r, left) is not null && !record.KeptUnmatched.Contains(pid));
+        t.True("extra copy: nothing is left to review", result.NewPlan is { Review.Count: 0, Kept.Count: 0, Remove.Count: 0, Add.Count: 0 });
     }
 
     /// <summary>An empty library, or one that lost most of what was synced, doesn't produce ticked removals.</summary>

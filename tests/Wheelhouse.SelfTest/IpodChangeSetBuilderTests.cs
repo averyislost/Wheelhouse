@@ -88,7 +88,7 @@ public static class IpodChangeSetBuilderTests
 
     private static void Songs(Check t, IpodChangeSet changes, IReadOnlyDictionary<string, long> addKeys)
     {
-        t.True("removals: the plan's removed songs by track id", changes.Remove.Order().SequenceEqual(new uint[] { 5, 6, 9 }));
+        t.True("removals: the plan's removed songs by track id", changes.Remove.Order().SequenceEqual(new uint[] { 5, 6, 9, 11 }));
         var updates = changes.Update.ToDictionary(u => u.TrackId);
         t.True("one update per track", updates.Count == changes.Update.Count);
         t.True("update: tags from the library song", updates.TryGetValue(2, out var two) && two.Title == "Second Song" && two.Genre is not null);

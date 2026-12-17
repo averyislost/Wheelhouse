@@ -163,7 +163,7 @@ public static class IpodPageLoadTests
         access.ChangeLook = null;
         await TestPage.LoadAsync(page);
         await page.WhenIdleAsync();
-        t.True("page: an iPod classic may sync", page.CanSync && page.SyncOffReason is null && page.Notices.Count == 0
+        t.True("page: an iPod classic may sync", page.CanSync && page.SyncOffReason is null && page.Notices.All(n => n.StartsWith("First time with"))
             && page.ModelLine.StartsWith("iPod classic"), page.SyncOffReason);
         t.Equal("page: an iPod classic gets the classic picture", IpodPictureShape.Classic, page.PictureShape);
     }
@@ -183,7 +183,7 @@ public static class IpodPageLoadTests
         t.True("page: a busy record is explained and Sync stays off", page.RecordBusy && !page.CanSync
             && page.Notices.Any(n => n.Contains("couldn't read its saved notes")), string.Join(" | ", page.Notices));
         t.True("page: a busy record doesn't call the iPod new", page.SyncedTag == IpodPageText.RecordBusyTag && !page.IsSyncedBefore
-            && page.Plan is null && page.Sections.Count == 0 && page.PreviewSummary == IpodPageText.PreviewWaitingForRecord, page.SyncedTag);
+            && page.Plan is null && page.OverviewLines.Count == 0 && page.PreviewSummary == IpodPageText.PreviewWaitingForRecord, page.SyncedTag);
         page.IsEntireLibrary = true;
         page.EjectWhenDone = false;
         await page.WhenIdleAsync();
@@ -236,7 +236,8 @@ public static class IpodPageLoadTests
             && page.ModelLine.StartsWith("iPod classic"), page.ModelLine);
         t.True("page: the detail line shows the capacity", page.DetailLine.Contains(TimeFormat.Size(capacity)), page.DetailLine);
         t.True("page: a new iPod is not synced yet", page.SyncedTag == "Not synced with Wheelhouse yet" && !page.IsSyncedBefore, page.SyncedTag);
-        t.True("page: loading is finished and nothing went wrong", !page.IsLoading && page.LoadProblem is null && page.Notices.Count == 0,
+        t.True("page: loading is finished and nothing went wrong", !page.IsLoading && page.LoadProblem is null
+            && page.Notices is ["First time with this iPod. 3 of its 12 songs match your library. 9 aren't in your library and will be kept unless you choose otherwise in Review."],
             string.Join(" | ", page.Notices));
 
         var input = IpodSyncRunnerTests.Input(r, noRecord: true);
@@ -280,7 +281,7 @@ public static class IpodPageLoadTests
             r.Records.FailSave = false;
             page.EjectWhenDone = true;
             await page.WhenIdleAsync();
-            t.True("page: the next save that works clears that notice", page.Notices.Count == 0 && r.Records.Load(Identity)!.EjectWhenDone);
+            t.True("page: the next save that works clears that notice", page.Notices.All(n => n.StartsWith("First time with")) && r.Records.Load(Identity)!.EjectWhenDone);
         }
         using var again = TestPage.For(r, access, new PlanSpy());
         await TestPage.LoadAsync(again);

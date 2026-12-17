@@ -436,11 +436,16 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
             Mode = input.Mode,
             Selection = (input.Selection ?? baseRecord?.Selection)?.Clone() ?? new IpodSelection(),
             EjectWhenDone = input.EjectWhenDone ?? baseRecord?.EjectWhenDone ?? false,
-            KeptUnmatched = [.. (baseRecord?.KeptUnmatched ?? []), .. input.ReviewChoices.Where(c => c.Value == ReviewChoice.Keep).Select(c => c.Key)],
+            // A song kept earlier that was removed or paired this time is no longer "kept".
+            KeptUnmatched = [.. (baseRecord?.KeptUnmatched ?? []).Where(id => input.ReviewChoices.GetValueOrDefault(id, ReviewChoice.Keep) == ReviewChoice.Keep),
+                .. input.ReviewChoices.Where(c => c.Value == ReviewChoice.Keep).Select(c => c.Key)],
             Fingerprint = after.Fingerprint,
             LastSyncedUtc = DateTime.UtcNow,
         };
         record.KeptUnmatched = record.KeptUnmatched.Distinct().ToList();
+        // The links now say what the first connection found; and what was synced as "Selected" is a choice of its own.
+        record.Selection.FoundOnIpod = [];
+        if (input.Mode == IpodSyncMode.Selected) record.Selection.FollowIpod = false;
         (input.FormatSettings ?? IpodFormatSettings.From(baseRecord)).ApplyTo(record);
 
         // The save returns its adds in the order given (the writer can't carry our keys without changing its output),

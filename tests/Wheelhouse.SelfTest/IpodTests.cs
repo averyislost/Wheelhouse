@@ -120,6 +120,7 @@ public static class IpodTests
         IpodDeviceRecordTests.Run(t);
         IpodMatcherTests.Run(t);
         IpodSyncSelectionTests.Run(t);
+        IpodSelectionTreeTests.Run(t);
         PlaysAndRatingsTests.Run(t);
         IpodSyncPlannerTests.Run(t, dir);
         IpodPlannerRelinkTests.Run(t, dir);
@@ -129,6 +130,8 @@ public static class IpodTests
         IpodAccessTests.Run(t, dir);
         IpodPageLoadTests.RunAsync(t, dir).GetAwaiter().GetResult();
         IpodPagePickerTests.RunAsync(t, dir).GetAwaiter().GetResult();
+        IpodFirstConnectionTests.RunAsync(t, dir).GetAwaiter().GetResult();
+        IpodOverviewTests.RunAsync(t, dir).GetAwaiter().GetResult();
         IpodPagePreviewTests.RunAsync(t, dir).GetAwaiter().GetResult();
         IpodPageSyncTests.RunAsync(t, dir).GetAwaiter().GetResult();
         IpodPageFormatTests.RunAsync(t, dir).GetAwaiter().GetResult();

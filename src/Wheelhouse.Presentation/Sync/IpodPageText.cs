@@ -8,7 +8,6 @@ namespace Wheelhouse.Presentation.Sync;
 public static class IpodPageText
 {
     public const string Unplugged = "The iPod was unplugged during the sync. Nothing was changed. Plug it back in and press Sync.";
-    public const string RemovalDeclined = "Sync cancelled. Nothing was changed.";
     public const string LoadedFromBackup = "Wheelhouse's notes about this iPod were damaged, so it is using an older backup copy. The next sync counts plays from the iPod carefully so none are added twice.";
     public const string NeedsRecovery = "An earlier sync of this iPod was interrupted. Pressing Sync first finishes repairing it (after making a backup).";
     public const string StartFreshTitle = "Start fresh";
@@ -18,6 +17,8 @@ public static class IpodPageText
     public const string Disconnected ="Your iPod was disconnected.";
     public const string Stopping = "Stopping at a safe point…";
     public const string UpToDate = "Everything is up to date.";
+    /// <summary>No song changes, but there is something to look at (skipped songs, or iPod songs to review).</summary>
+    public const string NothingToSync = "Nothing to sync. Some songs are skipped or need a look.";
     /// <summary>The header tag while Wheelhouse's notes about the iPod can't be opened (it may or may not have synced before).</summary>
     public const string RecordBusyTag = "Sync history not available right now";
     /// <summary>Shown instead of the preview while those notes can't be opened.</summary>
@@ -60,8 +61,36 @@ public static class IpodPageText
     public static string NotEnoughSpace(long needsMore) =>
         $"Not enough space: this sync needs {TimeFormat.Size(needsMore)} more. Unselect some playlists or artists.";
 
-    public static string BigRemovalQuestion(int count) =>
-        $"This sync will remove {count.ToString("N0", CultureInfo.CurrentCulture)} songs from your iPod. Remove them?";
+    /// <summary>The overview's warning before many songs are removed.</summary>
+    public static string BigRemoval(int count) =>
+        $"This sync removes {count.ToString("N0", CultureInfo.CurrentCulture)} songs from your iPod. Open the Remove line to check them first.";
+
+    /// <summary>"58.3 GB free now, 52.4 GB free after".</summary>
+    public static string FreeNowAndAfter(IpodCapacity c) => c.ThisSync == 0
+        ? $"{TimeFormat.Size(c.Free)} free"
+        : $"{TimeFormat.Size(c.Free)} free now, {TimeFormat.Size(Math.Max(0, c.FreeAfter))} free after";
+
+    public const string BelowFormatTitle = "Some songs won't be converted";
+
+    /// <summary>
+    /// The warning for albums or playlists with songs below their own format. Each is named in <see cref="BelowFormatLine"/>
+    /// when there are several.
+    /// </summary>
+    public static string BelowFormat(IReadOnlyList<IpodBelowFormat> below)
+    {
+        const string why = "Converting up would make the files bigger, not better, so the iPod gets the originals.";
+        if (below.Count != 1) return $"{TimeFormat.Count(below.Count, "album or playlist has", "albums and playlists have")} songs below the format chosen for them. {why}";
+        var b = below[0];
+        return $"{CountBelow(b)} in “{b.Name}” {(b.Below == 1 ? "is" : "are")} already below {FormatTag(b.Choice)}. {why}";
+    }
+
+    /// <summary>"Artist – Album (MP3 320): 7 of 12 songs".</summary>
+    public static string BelowFormatLine(IpodBelowFormat b) => $"{b.Name} ({FormatTag(b.Choice)}): {CountBelow(b)}";
+
+    /// <summary>"12 songs" when that is all of them, else "7 of 12 songs".</summary>
+    private static string CountBelow(IpodBelowFormat b) => b.Below == b.Total
+        ? TimeFormat.Count(b.Total, "song", "songs")
+        : $"{b.Below.ToString("N0", CultureInfo.CurrentCulture)} of {TimeFormat.Count(b.Total, "song", "songs")}";
 
     public static string ReadFailed(string reason) =>
         $"Wheelhouse couldn't read this iPod ({reason.Trim().TrimEnd('.')}). Unplug it, plug it back in, and try again.";
@@ -73,41 +102,114 @@ public static class IpodPageText
     public const string Reading = "Reading the iPod…";
     public const string NeedsStartFreshFirst = "Press Start fresh before syncing.";
     public const string NoIdentity = "Wheelhouse can't tell which iPod this is, so it won't write to it.";
-    /// <summary>The preview changed while the big-removal question was open.</summary>
-    public const string PreviewChangedWhileAsking = "The preview changed while you were deciding. Check it and press Sync again. Nothing was changed.";
+    /// <summary>The preview changed just as Sync now was pressed.</summary>
+    public const string PreviewChanged = "The preview changed just before the sync started. Open Sync… and check it again. Nothing was changed.";
     /// <summary>Added to the result line when "Eject when done" couldn't run because the iPod was being read again.</summary>
     public const string EjectSkipped = "Wheelhouse didn't eject the iPod because it was still reading it. Press Eject when you're ready.";
     /// <summary>Shown before the first progress report arrives.</summary>
     public const string Starting = "Starting the sync…";
 
+    // ---------- First connection ----------
+
+    public const string Matching = "Matching the songs on this iPod with your library…";
+    public const string LibraryEmpty = "Add your music to Wheelhouse first, so it can be matched with this iPod.";
+
+    /// <summary>
+    /// "First time with this iPod. 3,401 of its 3,512 songs match your library. 111 aren't in your library and will be
+    /// kept unless you choose otherwise in Review."; with <paramref name="selected"/> "… and are ticked below".
+    /// </summary>
+    public static string FirstTime(IpodFirstMatchResult found, bool selected, bool startedFresh)
+    {
+        if (found.SongsOnIpod == 0) return "This iPod has no music yet. Choose what to sync.";
+        var ticked = selected && found.Matched > 0;
+        var of = found.Matched == found.SongsOnIpod && found.SongsOnIpod > 1 ? $"All its {Number(found.SongsOnIpod)} songs match"
+            : $"{Number(found.Matched)} of its {TimeFormat.Count(found.SongsOnIpod, "song", "songs")} {(found.Matched == 1 ? "matches" : "match")}";
+        var line = (startedFresh ? "" : "First time with this iPod. ") + $"{of} your library{(ticked ? found.Matched == 1 ? " and is ticked below" : " and are ticked below" : "")}.";
+        if (found.NotInLibrary > 0)
+            line += $" {Number(found.NotInLibrary)} {(found.NotInLibrary == 1 ? "isn't" : "aren't")} in your library and will be kept unless you choose otherwise in Review.";
+        if (found.Unsure > 0)
+            line += $" {Number(found.Unsure)} could be more than one song in your library: choose which in Review.";
+        return line;
+    }
+
     /// <summary>The runner (or something under it) threw instead of returning a result.</summary>
     public static string SyncStopped(string reason) => "The sync stopped: " + reason;
 
     /// <summary>The Review dialog's opening line.</summary>
-    public static string ReviewSummary(int count) => count == 1
-        ? "1 song on your iPod isn't in your library. Keep it, remove it, or pair it with a library song."
-        : $"{count.ToString("N0", CultureInfo.CurrentCulture)} songs on your iPod aren't in your library. Keep them, remove them, or pair each with a library song.";
+    public static string ReviewSummary(int count, int duplicates = 0) => (count == 1
+        ? "1 song on your iPod isn't matched with your library. Keep it, remove it, or pair it with a library song."
+        : $"{count.ToString("N0", CultureInfo.CurrentCulture)} songs on your iPod aren't matched with your library. Keep them, remove them, or pair each with a library song.")
+        + (duplicates == 0 ? "" : duplicates == 1 ? " 1 looks like a duplicate and is listed first." : $" {duplicates.ToString("N0", CultureInfo.CurrentCulture)} look like duplicates and are listed first.");
 
-    /// <summary>A Review row's reason: "Not in your library" or "2 possible matches in your library".</summary>
-    public static string ReviewReason(int candidates) => candidates == 0
+    /// <summary>The Review button that pairs all extra copies; 0 = all of them have been dealt with.</summary>
+    public static string PairExtraCopies(int count) => count switch
+    {
+        0 => "Pair extra copies",
+        1 => "Pair 1 extra copy",
+        _ => $"Pair {count.ToString("N0", CultureInfo.CurrentCulture)} extra copies",
+    };
+
+    /// <summary>What a Review song looks like (<see cref="IpodLikelyDuplicates"/>), or null. <paramref name="song"/>: the library song, with its album.</summary>
+    public static string? Likeness(IpodLikeness kind, string? song) => kind switch
+    {
+        IpodLikeness.ExtraCopy => $"Duplicate? Looks like an extra copy of {song}, which is already on the iPod.",
+        IpodLikeness.Twice => song is null ? "Duplicate? This song is on the iPod twice." : "Duplicate? This song is on the iPod twice: pair one copy and remove the other.",
+        IpodLikeness.InLibrary => $"Looks like {song} in your library, which isn't on the iPod yet.",
+        _ => null,
+    };
+
+    /// <summary>A Review row's reason: "Not in your library" or "2 possible matches in your library", "· you chose to keep it".</summary>
+    public static string ReviewReason(int candidates, bool keptBefore = false) => (candidates == 0
         ? "Not in your library"
-        : TimeFormat.Count(candidates, "possible match", "possible matches") + " in your library";
+        : TimeFormat.Count(candidates, "possible match", "possible matches") + " in your library") + (keptBefore ? " · you chose to keep it" : "");
+
+    /// <summary>A Review row paired with a library song that is on the iPod already.</summary>
+    public static string ExtraCopyOf(string song) => $"Extra copy of {song}, which is already on the iPod. This copy will be removed; its plays and rating are kept.";
+
+    /// <summary>Why extra copies are removed, in the overview.</summary>
+    public const string ExtraCopies = "Extra copies of songs that are already on the iPod.";
 
     /// <summary>"1,204 songs · 5.1 GB · fits" or "… · doesn't fit".</summary>
     public static string PickerTotal(int songs, long bytes, bool fits) =>
         RowCount(songs, bytes) + (fits ? " · fits" : " · doesn't fit");
 
+    // ---------- Rows of the Selected lists ----------
+
+    /// <summary>The line under an artist: "All albums, and new ones", "1 of 4 albums" or "12 songs · 276 MB".</summary>
+    public static string ArtistLine(IpodTickInfo tick, int songs, long bytes) => tick.Tick switch
+    {
+        IpodTick.All => "All albums, and new ones",
+        IpodTick.Some => $"{Number(tick.Chosen)} of {TimeFormat.Count(tick.Of, "album", "albums")}",
+        _ => RowCount(songs, bytes),
+    };
+
+    /// <summary>The line under an album: "5 of 12 songs" when only some are chosen, else "12 songs · 276 MB".</summary>
+    public static string AlbumLine(IpodTickInfo tick, int songs, long bytes) => tick.Tick == IpodTick.Some
+        ? $"{Number(tick.Chosen)} of {TimeFormat.Count(tick.Of, "song", "songs")}"
+        : RowCount(songs, bytes);
+
+    /// <summary>"3 songs still sync from Recently Added", "1 song still syncs from Road trip and 2 more".</summary>
+    public static string StillSyncsFrom(int songs, IReadOnlyList<string> from) =>
+        $"{TimeFormat.Count(songs, "song still syncs", "songs still sync")} from {from[0]}" + (from.Count > 1 ? $" and {Number(from.Count - 1)} more" : "");
+
+    private static string Number(int n) => n.ToString("N0", CultureInfo.CurrentCulture);
+
     // ---------- The format setting ----------
 
-    /// <summary>The question Sync asks when the chosen format leaves less than a tenth of the iPod free.</summary>
-    public const string WontFitTitle = "Sync anyway?";
-
-    /// <summary>The page's "Leaves too little room…" line, then the question.</summary>
-    public static string WontFitQuestion(string wontFit) =>
-        wontFit + " Your iPod would have less than a tenth of its space free. Sync anyway?";
-
-    /// <summary>The person said no to a question Sync asked.</summary>
-    public const string SyncDeclined = "Sync cancelled. Nothing was changed.";
+    /// <summary>
+    /// The line under "Target format": what is converted, and how many of this iPod's MP3 and AAC songs aren't (at or
+    /// below the target).
+    /// </summary>
+    public static string TargetLine(IpodFormatChoice target, int staying)
+    {
+        var lossy = IpodFormatChoices.IsLossy(target);
+        var line = lossy
+            ? $"Lossless songs and anything in the current Library above {IpodFormatChoices.Kbps(target)} kbps are converted."
+            : "Lossless songs in the current Library are converted to ALAC.";
+        if (staying <= 0) return line;
+        var one = staying == 1;
+        return $"{line} {TimeFormat.Count(staying, "song", "songs")} {(one ? "is" : "are")} already {(lossy ? "at or below it" : "in a smaller format")} and {(one ? "stays as it is" : "stay as they are")}.";
+    }
 
     /// <summary>Shown under the format setting when ffmpeg wasn't found.</summary>
     public const string ConverterMissing = "The converter (ffmpeg) isn't included in this copy of Wheelhouse, so songs that need converting are skipped.";

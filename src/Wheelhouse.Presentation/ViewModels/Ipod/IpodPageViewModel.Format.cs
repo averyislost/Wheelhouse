@@ -6,8 +6,8 @@ using Wheelhouse.Presentation.Sync;
 namespace Wheelhouse.Presentation.ViewModels;
 
 /// <summary>
-/// The format setting (spec "The format setting"): "Convert lossless songs to" with sizes and a recommendation, the
-/// won't-fit warning, "Shrink larger MP3 and AAC files", and playlists and albums with their own format (the
+/// The format setting (spec "The format setting"): "Target format" with sizes and a recommendation, the line
+/// about what it converts, the won't-fit warning, and playlists and albums with their own format (the
 /// right-click Format menu on picker rows and in the Formats window, the tags on rows, and the summary line).
 /// Changes are saved with the other choices and planned again; the sizes come with each plan (off the UI thread).
 /// </summary>
@@ -15,14 +15,13 @@ public sealed partial class IpodPageViewModel
 {
     // The person's format choices (UI thread only; the override list is replaced, never changed in place).
     private IpodFormatChoice _convertTo = IpodFormatChoice.Alac;
-    private bool _shrinkLossy;
     private IReadOnlyList<IpodFormatOverride> _overrides = [];
     /// <summary>The Formats window's list while that window is open, else null.</summary>
     private IpodFormatsListViewModel? _formatsList;
 
     /// <summary>The format settings as they are on screen (copies).</summary>
     private IpodFormatSettings CurrentFormat() =>
-        new(IpodFormatChoices.Key(_convertTo), _shrinkLossy, _overrides.Select(o => o.Clone()).ToList());
+        new(IpodFormatChoices.Key(_convertTo), _overrides.Select(o => o.Clone()).ToList());
 
     private IReadOnlyList<IpodFormatOption> _formatOptions = IpodFormatAdvisor.Unsized();
     /// <summary>The drop-down's lines: each format with the size of this iPod's music in it, one marked recommended.</summary>
@@ -71,28 +70,25 @@ public sealed partial class IpodPageViewModel
         OnPropertyChanged(nameof(SelectedFormat));
         OnPropertyChanged(nameof(FormatChoice));
         OnPropertyChanged(nameof(ConvertTo));
-        OnPropertyChanged(nameof(CanShrink));
+        _staying = 0;   // counted again with the next plan
+        OnPropertyChanged(nameof(TargetLineText));
         RefreshWontFit();
         FormatChanged();
     }
 
-    /// <summary>The chosen lossless format (for tests and the debug page).</summary>
-    public IpodFormatChoice ConvertTo => _convertTo;
+    /// <summary>How many chosen MP3 and AAC songs stay as they are under the target format (0 until a plan has counted them).</summary>
+    private int _staying;
 
-    /// <summary>"Shrink larger MP3 and AAC files to this format".</summary>
-    public bool ShrinkLossy
+    /// <summary>The line under the drop-down: what is converted, and how many songs aren't.</summary>
+    public string TargetLineText => IpodPageText.TargetLine(_convertTo, _staying);
+
+    private void SetStaying(int count)
     {
-        get => _shrinkLossy;
-        set
-        {
-            if (!Set(ref _shrinkLossy, value)) return;
-            FormatChanged();
-        }
+        Set(ref _staying, count, nameof(TargetLineText));
     }
 
-    /// <summary>Shrinking can do something: the main format or an override is AAC or MP3 (ALAC never shrinks anything).</summary>
-    public bool CanShrink => IpodFormatChoices.IsLossy(_convertTo)
-        || _overrides.Any(o => IpodFormatChoices.IsLossy(IpodFormatChoices.Parse(o.ConvertTo)));
+    /// <summary>The chosen target format (for tests and the debug page).</summary>
+    public IpodFormatChoice ConvertTo => _convertTo;
 
     /// <summary>Back to labels only (another iPod: its sizes aren't known yet).</summary>
     private void ResetFormatSizes() => FormatOptions = IpodFormatAdvisor.Unsized();
@@ -121,11 +117,10 @@ public sealed partial class IpodPageViewModel
     private void SetFormatChoices(IpodFormatSettings settings)
     {
         _convertTo = IpodFormatChoices.Parse(settings.ConvertTo);
-        _shrinkLossy = settings.ShrinkLossy;
         OnPropertyChanged(nameof(SelectedFormat));
         OnPropertyChanged(nameof(FormatChoice));
         OnPropertyChanged(nameof(ConvertTo));
-        OnPropertyChanged(nameof(ShrinkLossy));
+        OnPropertyChanged(nameof(TargetLineText));
         RefreshWontFit();
         ShowOverrides(settings.Overrides.Select(o => o.Clone()).ToList());
     }
@@ -148,7 +143,27 @@ public sealed partial class IpodPageViewModel
     public void SetFormat(IReadOnlyList<IpodFormatTarget> targets, IpodFormatChoice? choice)
     {
         if (_disposed || IsSyncing || targets.Count == 0) return;
-        if (WithFormat(targets, choice) is { } list) OverridesChanged(list);
+        if (WithFormat(targets, choice) is not { } list) return;
+        OverridesChanged(list);
+        if (choice is { } c) Track(WarnBelowAsync(targets, c));
+    }
+
+    /// <summary>
+    /// After a format was chosen for albums or playlists: says once which of them have songs below it. The format stays set;
+    /// those songs are copied as they are (spec "Target format"). Counted off the UI thread.
+    /// </summary>
+    private async Task WarnBelowAsync(IReadOnlyList<IpodFormatTarget> targets, IpodFormatChoice choice)
+    {
+        var overrides = targets.Select(t => t.ToOverride(choice)).ToList();
+        var below = await Task.Run(() => IpodKeptSongs.BelowOwnFormat(overrides, _library.Snapshot(),
+            id => _library.GetPlaylistTracks(id, new Random((int)id)).Select(t => t.Id).ToList())).ConfigureAwait(false);
+        if (below.Count == 0) return;
+        _ui.Post(() =>
+        {
+            if (_disposed) return;
+            if (below.Count == 1) _ui.ShowError(IpodPageText.BelowFormatTitle, IpodPageText.BelowFormat(below));
+            else _ui.ShowMessageWithList(IpodPageText.BelowFormatTitle, IpodPageText.BelowFormat(below), "Show them", below.Select(IpodPageText.BelowFormatLine).ToList());
+        });
     }
 
     /// <summary>
@@ -167,9 +182,10 @@ public sealed partial class IpodPageViewModel
                      .OfType<IpodPickerRowViewModel>()
                      .Where(r => !r.IsTicked)
                      .GroupBy(r => r.List))
-            ticked |= ApplyTicks(group.Key, group.ToList(), on: true).Count > 0;
+            ticked |= ApplyTicks(group.Key, group.ToList(), on: true, out _);
         if (ticked) SelectionChanged();          // saves and plans with the new formats too
         else if (list is not null) FormatChanged();
+        if (list is not null) Track(WarnBelowAsync(targets, choice));
     }
 
     /// <summary>
@@ -245,7 +261,8 @@ public sealed partial class IpodPageViewModel
         if (!clicked.IsTicked) return [own];
         var keys = clicked.List == IpodPickerList.Playlists
             ? _selection.PlaylistIds.Select(id => new IpodFormatTarget(id, null, "").Key)
-            : _selection.AlbumKeys.Select(k => new IpodFormatTarget(null, k, "").Key);
+            : _selection.AlbumKeys.Concat(_selection.Artists.SelectMany(a => _tree.AlbumsOf(a)).Select(a => a.Key))
+                .Select(k => new IpodFormatTarget(null, k, "").Key);
         var targets = new List<IpodFormatTarget>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var key in keys)
@@ -289,7 +306,6 @@ public sealed partial class IpodPageViewModel
     {
         var before = _overrides;
         _overrides = overrides;
-        OnPropertyChanged(nameof(CanShrink));
         RefreshFormatExceptions();
         RefreshPickerTags(before, overrides);
         _formatsList?.Rebuild();

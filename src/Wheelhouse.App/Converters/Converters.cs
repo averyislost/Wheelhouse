@@ -125,6 +125,15 @@ public sealed class ShareToStarConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+/// <summary>A Sync Overview line's level (0 = top) → its left margin; the top lines get a little more height.</summary>
+public sealed class DepthToMarginConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is int depth and > 0 ? new Thickness(depth * 24, 0, 0, 0) : new Thickness(0, 5, 0, 5);
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>The iPod page's width → how many picker lists side by side (IpodPageLayout.PickerColumns).</summary>
 public sealed class PickerColumnsConverter : IValueConverter
 {

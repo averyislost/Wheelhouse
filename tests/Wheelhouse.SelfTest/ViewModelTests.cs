@@ -179,18 +179,16 @@ internal sealed class FakeUi : IUiServices
     private int _posts;
     /// <summary>How many times Post was called.</summary>
     public int Posts => Volatile.Read(ref _posts);
-    /// <summary>What ConfirmIpodRemoval answers.</summary>
-    public bool ConfirmIpodRemovalAnswer { get; set; } = true;
-    /// <summary>Every big-removal question asked: the message and the songs listed.</summary>
-    public List<(string Message, IReadOnlyList<string> Songs)> RemovalPrompts { get; } = new();
+    /// <summary>What the person does in the Sync Overview; null = presses Sync now if it is on, else Cancel.</summary>
+    public Action<IpodOverviewViewModel>? OnIpodOverview { get; set; }
+    /// <summary>Every Sync Overview shown.</summary>
+    public List<IpodOverviewViewModel> Overviews { get; } = new();
     /// <summary>Runs when the Review dialog would show; its answer is "Done" (true) or "Cancel" (false).</summary>
     public Func<IpodReviewViewModel, bool>? OnIpodReview { get; set; }
 
     /// <summary>While true, Post queues the action instead of running it (run them with <see cref="RunQueuedPosts"/>).</summary>
     public bool QueuePosts { get; set; }
     private readonly Queue<Action> _queued = new();
-    /// <summary>Runs while the big-removal question is "open" (before it answers).</summary>
-    public Action? OnConfirmIpodRemoval { get; set; }
 
     public void Post(Action action)
     {
@@ -229,11 +227,11 @@ internal sealed class FakeUi : IUiServices
         foreach (var action in actions) action();
     }
 
-    public bool ConfirmIpodRemoval(string message, IReadOnlyList<string> songs)
+    public void ShowIpodOverview(IpodOverviewViewModel viewModel)
     {
-        lock (RemovalPrompts) RemovalPrompts.Add((message, songs));
-        OnConfirmIpodRemoval?.Invoke();
-        return ConfirmIpodRemovalAnswer;
+        Overviews.Add(viewModel);
+        if (OnIpodOverview is { } act) act(viewModel);
+        else if (viewModel.SyncNowCommand.CanExecute(null)) viewModel.SyncNowCommand.Execute(null);
     }
 
     public bool ShowIpodReview(IpodReviewViewModel viewModel) => OnIpodReview?.Invoke(viewModel) ?? false;
@@ -266,7 +264,13 @@ internal sealed class FakeUi : IUiServices
         lock (Confirms) Confirms.Add((title, message));
         return ConfirmAnswer;
     }
-    public void ShowError(string title, string message) => Errors.Add(title + ": " + message);
+    /// <summary>Every plain message shown.</summary>
+    public List<(string Title, string Message)> Messages { get; } = new();
+    public void ShowError(string title, string message)
+    {
+        lock (Messages) Messages.Add((title, message));
+        lock (Errors) Errors.Add(title + ": " + message);
+    }
     public List<string> Revealed { get; } = new();
     public void RevealInExplorer(string path) => Revealed.Add(path);
     /// <summary>Every "already in the folder" question, and its answer.</summary>

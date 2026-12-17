@@ -38,10 +38,10 @@ public static class IpodPageFormatTests
         return r.Library.Snapshot().Single(x => x.Id == song.Id);
     }
 
-    private static IpodPreviewLineViewModel? AddLine(IpodPageViewModel page, long id)
+    private static IpodOverviewNode? AddLine(IpodPageViewModel page, long id)
     {
         var key = page.Plan?.Add.FirstOrDefault(a => a.Song.Id == id).Item?.Key;
-        return page.Sections.FirstOrDefault(s => s.Kind == IpodPreviewKind.Add)?.Lines.FirstOrDefault(l => l.Key == key);
+        return page.SongLines(IpodPreviewKind.Add).FirstOrDefault(l => l.Key == key);
     }
 
     private static IpodFormatOption Option(IpodPageViewModel page, IpodFormatChoice choice) => page.FormatOptions.Single(o => o.Choice == choice);
@@ -62,13 +62,13 @@ public static class IpodPageFormatTests
             Option(page, IpodFormatChoice.Alac).Text.StartsWith("ALAC – lossless · about ") && Option(page, IpodFormatChoice.Alac).Text.EndsWith(" · fits"),
             Option(page, IpodFormatChoice.Alac).Text);
 
-        t.True("format: Shrink is off while everything is ALAC", !page.CanShrink && page.FormatChoice == IpodFormatChoice.Alac);
+        t.True("format: starts with ALAC", page.FormatChoice == IpodFormatChoice.Alac);
         page.FormatChoice = null;   // what the drop-down sends while its lines are replaced
         t.True("format: a null choice from the drop-down is ignored", page.ConvertTo == IpodFormatChoice.Alac);
         page.FormatChoice = IpodFormatChoice.Aac256;
         await page.WhenIdleAsync();
-        t.True("format: choosing AAC 256 (by value) turns Shrink on and keeps the choice after the sizes arrive", page.CanShrink
-            && page.FormatChoice == IpodFormatChoice.Aac256 && page.SelectedFormat?.Choice == IpodFormatChoice.Aac256 && page.FormatOptions.All(o => o.Sized));
+        t.True("format: choosing AAC 256 (by value) keeps the choice after the sizes arrive",
+            page.FormatChoice == IpodFormatChoice.Aac256 && page.SelectedFormat?.Choice == IpodFormatChoice.Aac256 && page.FormatOptions.All(o => o.Sized));
         t.True("format: choosing AAC 256 is saved in the record", r.Records.Load(IpodSyncRunnerTests.Identity)?.ConvertTo == "aac256",
             r.Records.Load(IpodSyncRunnerTests.Identity)?.ConvertTo);
         t.True("format: the plan uses AAC 256 for the lossless song", spy.LastInput.FormatSettings?.ConvertTo == "aac256"
@@ -165,7 +165,6 @@ public static class IpodPageFormatTests
             && albums.Skip(3).All(x => x.FormatTag is null) && road.FormatTag is null);
         t.True("format summary: '3 albums use their own format' with Show…", page.FormatExceptionsText == "3 albums use their own format"
             && page.HasFormatExceptions && page.FormatExceptionsLinkText == "Show…", page.FormatExceptionsText);
-        t.True("format: an AAC override turns Shrink on while the main format is ALAC", page.CanShrink && page.ConvertTo == IpodFormatChoice.Alac);
         var first = r.Library.Snapshot().First(s => s.AlbumKey == three[0].Key);
         t.Equal("format: an album from the picker is saved as 'Artist – Album' (as the Formats window names it)",
             IpodPageText.AlbumName(first.EffectiveAlbumArtist, first.Album), overrides.Single(o => o.AlbumKey == three[0].Key).Name);
@@ -208,7 +207,7 @@ public static class IpodPageFormatTests
         t.True("format: 'Use the default format' on many clears them all in one save and one re-plan",
             r.Records.Load(IpodSyncRunnerTests.Identity)!.Overrides.Count == 0 && access.SaveChoicesCalls == saves + 1 && spy.Calls == plans + 1);
         t.True("format tags: and every tag goes", page.Albums.All(x => x.FormatTag is null) && page.Playlists.All(x => x.FormatTag is null)
-            && page.FormatExceptionsText == "Albums and playlists can have their own format" && !page.CanShrink);
+            && page.FormatExceptionsText == "Albums and playlists can have their own format");
     }
 
     /// <summary>
@@ -303,12 +302,11 @@ public static class IpodPageFormatTests
                 string.Join(", ", synced.Songs.Select(l => l.SentAs ?? "null")));
 
             page.SelectedFormat = Option(page, IpodFormatChoice.Aac128);
-            page.ShrinkLossy = true;
             await page.WhenIdleAsync();
             var alac = Option(page, IpodFormatChoice.Alac).Bytes;
             t.True("format sizes: shrinking MP3s sent as they were changes the AAC 128 size",
                 Option(page, IpodFormatChoice.Aac128).Bytes != alac && page.Plan!.Reconvert.Count > 0);
-            foreach (var line in page.Sections.Single(s => s.Kind == IpodPreviewKind.Reconvert).Lines) line.IsTicked = false;
+            page.TickOverview(page.Line(IpodPreviewKind.Reconvert)!, false);
             await page.WhenIdleAsync();
             t.Equal("format sizes: unticked re-converts keep their iPod size", alac, Option(page, IpodFormatChoice.Aac128).Bytes);
         }
@@ -376,7 +374,7 @@ public static class IpodPageFormatTests
             return;
         }
         var flac = MakeLossless(r, (long)(target / 1.05));
-        var ui = new FakeUi { ConfirmAnswer = false };
+        var ui = new FakeUi { OnIpodOverview = _ => { } };
         var spy = new PlanSpy();
         using var page = TestPage.For(r, TestAccess.For(r, r.Runner, []), spy, ui: ui);
         await TestPage.LoadAsync(page);
@@ -390,10 +388,9 @@ public static class IpodPageFormatTests
         t.True("format: the recommended line says so", better.DisplayText.EndsWith(" (Recommended)") && better.Text.EndsWith(" · fits"));
 
         await page.SyncAsync();
-        t.True("format: Sync asks first when it won't fit, and No syncs nothing", ui.Confirms.Count == 1
-            && ui.Confirms[0].Title == "Sync anyway?" && ui.Confirms[0].Message == page.WontFitText
-                + " Your iPod would have less than a tenth of its space free. Sync anyway?"
-            && page.ResultText == IpodPageText.SyncDeclined && r.Records.Load(IpodSyncRunnerTests.Identity)?.LastSyncedUtc is null);
+        t.True("format: the overview warns when little room is left, and Cancel syncs nothing", ui.Overviews.Count == 1
+            && ui.Overviews[0].Warnings.SequenceEqual([page.WontFitText!]) && ui.Confirms.Count == 0
+            && r.Records.Load(IpodSyncRunnerTests.Identity)?.LastSyncedUtc is null);
 
         page.SelectedFormat = better;
         await page.WhenIdleAsync();
@@ -422,13 +419,12 @@ public static class IpodPageFormatTests
         using var page = TestPage.For(r, TestAccess.For(r, r.Runner, []), spy);
         await TestPage.LoadAsync(page);
         page.SelectedFormat = Option(page, IpodFormatChoice.Aac192);
-        page.ShrinkLossy = true;
         await page.WhenIdleAsync();
         await page.SyncAsync();
         await page.WhenIdleAsync();
         var record = r.Records.Load(IpodSyncRunnerTests.Identity);
-        t.True("format: after a sync the record still has the format settings", record is { LastSyncedUtc: not null, ConvertTo: "aac192", ShrinkLossy: true },
-            $"{record?.LastSyncedUtc} {record?.ConvertTo} {record?.ShrinkLossy} / {page.ResultText}");
-        t.True("format: after a sync the page keeps the chosen format", page.ConvertTo == IpodFormatChoice.Aac192 && page.ShrinkLossy);
+        t.True("format: after a sync the record still has the format settings", record is { LastSyncedUtc: not null, ConvertTo: "aac192" },
+            $"{record?.LastSyncedUtc} {record?.ConvertTo} / {page.ResultText}");
+        t.True("format: after a sync the page keeps the chosen format", page.ConvertTo == IpodFormatChoice.Aac192);
     }
 }

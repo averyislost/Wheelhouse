@@ -28,6 +28,16 @@ public static class PlaysAndRatings
         return new PlaysOutcome(new SideValues(rating, plays, lastPlayed), new SideValues(rating, plays, lastPlayed), fromIpod);
     }
 
+    /// <summary>The same outcome with the plays, last played and rating of an extra copy of the song, which is being removed.</summary>
+    /// <param name="libraryRating">The library's rating now.</param>
+    public static PlaysOutcome WithExtraCopy(PlaysOutcome outcome, int libraryRating, SideValues copy)
+    {
+        var now = outcome.Library;
+        var both = new SideValues(now.Rating > 0 ? now.Rating : copy.Rating, Math.Max(now.PlayCount, copy.PlayCount),
+            Math.Max(now.LastPlayedUnix, copy.LastPlayedUnix));
+        return new PlaysOutcome(both, both, outcome.RatingFromIpod || (now.Rating == 0 && both.Rating != libraryRating));
+    }
+
     private static int ChooseRating(int library, int ipod, int? last)
     {
         if (library == ipod) return library;

@@ -45,6 +45,11 @@ public sealed record IpodCoverChange(uint TrackId, byte[]? Image);
 public sealed record IpodChangeSet
 {
     public IReadOnlyCollection<uint> Remove { get; init; } = [];
+    /// <summary>
+    /// Removed song → the song that takes its place in the iPod's ordinary playlists (track ids): the removed one was an
+    /// extra copy. Playlists in <see cref="Playlists"/> and ones Wheelhouse can't edit (smart, podcasts, in a folder) aren't changed by it.
+    /// </summary>
+    public IReadOnlyDictionary<uint, uint> StandIns { get; init; } = new Dictionary<uint, uint>();
     public IReadOnlyList<IpodTrackUpdate> Update { get; init; } = [];
     public IReadOnlyList<IpodReplaceAudio> Replace { get; init; } = [];
     public IReadOnlyList<IpodSongToAdd> Add { get; init; } = [];

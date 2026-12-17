@@ -23,9 +23,9 @@ public sealed class IpodDeviceRecord
     public List<IpodPlaylistLink> Playlists { get; set; } = [];
     /// <summary>iPod songs the user chose to keep in Review (persistent ids); not asked about again.</summary>
     public List<ulong> KeptUnmatched { get; set; } = [];
-    /// <summary>Format for lossless songs (<see cref="Wheelhouse.Core.Formats.IpodFormatChoices.Key"/>); default "alac".</summary>
+    /// <summary>The target format (<see cref="Wheelhouse.Core.Formats.IpodFormatChoices.Key"/>); default "alac".</summary>
     public string ConvertTo { get; set; } = "alac";
-    /// <summary>Also re-encode MP3/AAC above the chosen bitrate.</summary>
+    /// <summary>From older versions (a tick box that is gone; the rule is always on now). Read and ignored.</summary>
     public bool ShrinkLossy { get; set; }
     /// <summary>Playlists and albums with their own format (spec "Per-playlist/album overrides").</summary>
     public List<IpodFormatOverride> Overrides { get; set; } = [];
@@ -41,6 +41,12 @@ public sealed class IpodDeviceRecord
     internal IpodDeviceRecord WithoutNulls()
     {
         Selection ??= new();
+        Selection.PlaylistIds ??= [];
+        Selection.Artists = (Selection.Artists ?? []).OfType<string>().ToList();
+        Selection.Genres = (Selection.Genres ?? []).OfType<string>().ToList();
+        Selection.AlbumKeys = (Selection.AlbumKeys ?? []).OfType<string>().ToList();
+        Selection.SongIds ??= [];
+        Selection.FoundOnIpod ??= [];
         Songs ??= [];
         Playlists ??= [];
         KeptUnmatched ??= [];
@@ -56,20 +62,40 @@ public sealed class IpodDeviceRecord
 public sealed class IpodSelection
 {
     public List<long> PlaylistIds { get; set; } = [];
-    /// <summary>Track.EffectiveAlbumArtist or Track.Artist, compared case-insensitively.</summary>
+    /// <summary>Album artists (Track.EffectiveAlbumArtist, any case): every album of theirs, also ones added later.</summary>
     public List<string> Artists { get; set; } = [];
     public List<string> Genres { get; set; } = [];
-    /// <summary>Track.AlbumKey.</summary>
+    /// <summary>Track.AlbumKey of albums ticked one by one (not those of a ticked artist).</summary>
     public List<string> AlbumKeys { get; set; } = [];
+    /// <summary>Library ids of the chosen songs of albums that are only partly chosen (a dash).</summary>
+    public List<long> SongIds { get; set; } = [];
+    /// <summary>False for choices saved before artists and albums were linked: <see cref="IpodSelectionUpgrade"/> converts them once.</summary>
+    public bool ArtistsLinked { get; set; }
+    /// <summary>
+    /// Nothing was ticked by hand yet since this iPod was first connected: the ticks are worked out from what is on it
+    /// (<see cref="IpodFirstMatch"/>), so they aren't saved.
+    /// </summary>
+    public bool FollowIpod { get; set; }
+    /// <summary>
+    /// The iPod songs (persistent ids) matched with the library at the first connection. Unticking one removes it at the
+    /// next sync. Empty after the first successful sync, whose links say the same.
+    /// </summary>
+    public List<ulong> FoundOnIpod { get; set; } = [];
 
-    /// <summary>The <paramref name="albumKeys"/> that aren't ticked yet, each once.</summary>
-    public List<string> MissingAlbums(IEnumerable<string> albumKeys) =>
-        albumKeys.Distinct(StringComparer.OrdinalIgnoreCase).Where(k => !AlbumKeys.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
+    /// <summary>The <paramref name="albumKeys"/> that aren't ticked yet, by themselves or through their artist, each once.</summary>
+    public List<string> MissingAlbums(IEnumerable<string> albumKeys)
+    {
+        var albums = new HashSet<string>(AlbumKeys, StringComparer.OrdinalIgnoreCase);
+        var artists = new HashSet<string>(Artists.Select(a => a.Trim()), StringComparer.OrdinalIgnoreCase);
+        return albumKeys.Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(k => !albums.Contains(k) && !artists.Contains(k.Split('\u001f')[0])).ToList();
+    }
 
     /// <summary>A deep copy (the page hands copies to background work and never changes a shared one).</summary>
     public IpodSelection Clone() => new()
     {
         PlaylistIds = [.. PlaylistIds], Artists = [.. Artists], Genres = [.. Genres], AlbumKeys = [.. AlbumKeys],
+        SongIds = [.. SongIds], ArtistsLinked = ArtistsLinked, FollowIpod = FollowIpod, FoundOnIpod = [.. FoundOnIpod],
     };
 }
 
@@ -91,19 +117,18 @@ public sealed class IpodFormatOverride
 }
 
 /// <summary>An iPod's format settings as one value (the page saves them, the runner keeps them in the record).</summary>
-public sealed record IpodFormatSettings(string ConvertTo, bool ShrinkLossy, IReadOnlyList<IpodFormatOverride> Overrides)
+public sealed record IpodFormatSettings(string ConvertTo, IReadOnlyList<IpodFormatOverride> Overrides)
 {
-    public static IpodFormatSettings Default { get; } = new("alac", false, []);
+    public static IpodFormatSettings Default { get; } = new("alac", []);
 
     /// <summary>The record's settings (copies; the record is not shared).</summary>
     public static IpodFormatSettings From(IpodDeviceRecord? record) => record is null ? Default
-        : new(record.ConvertTo ?? "alac", record.ShrinkLossy, (record.Overrides ?? []).OfType<IpodFormatOverride>().Select(o => o.Clone()).ToList());
+        : new(record.ConvertTo ?? "alac", (record.Overrides ?? []).OfType<IpodFormatOverride>().Select(o => o.Clone()).ToList());
 
     /// <summary>Writes these settings into <paramref name="record"/> (copies of the overrides).</summary>
     public void ApplyTo(IpodDeviceRecord record)
     {
         record.ConvertTo = ConvertTo;
-        record.ShrinkLossy = ShrinkLossy;
         record.Overrides = Overrides.Select(o => o.Clone()).ToList();
     }
 }

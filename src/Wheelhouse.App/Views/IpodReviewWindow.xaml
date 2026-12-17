@@ -9,6 +9,7 @@
         FontFamily="{StaticResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
     <Window.Resources>
         <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+        <conv:NotEmptyToVisibilityConverter x:Key="NotEmptyToVis" />
     </Window.Resources>
     <!-- Layout only: IpodReviewViewModel holds all the logic. -->
     <Grid>
@@ -44,9 +45,12 @@
                                 <TextBlock TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="0,1,0,0">
                                     <Run Text="{Binding Artist, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding Album, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding LengthText, Mode=OneWay}" />
                                 </TextBlock>
-                                <TextBlock Text="{Binding Reason}" FontSize="12" Foreground="{DynamicResource TextSubtle}" TextWrapping="Wrap" Margin="0,1,0,0" />
+                                <TextBlock Text="{Binding ShownLikenessNote}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0"
+                                           Visibility="{Binding ShownLikenessNote, Converter={StaticResource NotEmptyToVis}}" />
+                                <TextBlock Text="{Binding ShownReason}" FontSize="12" Foreground="{DynamicResource TextSubtle}" TextWrapping="Wrap" Margin="0,1,0,0"
+                                           Visibility="{Binding ShownReason, Converter={StaticResource NotEmptyToVis}}" />
                                 <TextBlock Text="{Binding PairedLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,2,0,0"
-                                           TextTrimming="CharacterEllipsis" Visibility="{Binding IsPaired, Converter={StaticResource BoolToVis}}" />
+                                           TextWrapping="Wrap" Visibility="{Binding IsPaired, Converter={StaticResource BoolToVis}}" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,4,0">
                                 <RadioButton Content="Keep" IsChecked="{Binding IsKeep}" Margin="0,0,14,0" />
@@ -82,6 +86,8 @@
                                         <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}" />
                                         <TextBlock Text="Possible match" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"
                                                    Visibility="{Binding IsPossibleMatch, Converter={StaticResource BoolToVis}}" />
+                                        <TextBlock Text="Already on the iPod" FontSize="12" Foreground="{DynamicResource TextSubtle}"
+                                                   Visibility="{Binding IsOnIpod, Converter={StaticResource BoolToVis}}" />
                                         <TextBlock Text="Already paired" FontSize="12" Foreground="{DynamicResource TextSubtle}"
                                                    Visibility="{Binding IsTaken, Converter={StaticResource BoolToVis}}" />
                                     </StackPanel>
@@ -103,6 +109,9 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                     <Button Content="Keep all" Style="{StaticResource RaisedButton}" MinWidth="88" Margin="0,0,10,0" Command="{Binding KeepAllCommand}" />
                     <Button Content="Remove all" Style="{StaticResource RaisedButton}" MinWidth="88" Command="{Binding RemoveAllCommand}" />
+                    <Button Content="{Binding PairExtraCopiesText}" Style="{StaticResource RaisedButton}" MinWidth="88" Margin="10,0,0,0" Command="{Binding PairExtraCopiesCommand}"
+                            Visibility="{Binding HasExtraCopies, Converter={StaticResource BoolToVis}}"
+                            ToolTip="Pairs each song marked as an extra copy with the song it looks like. Nothing changes on the iPod until you sync." />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="Cancel" Style="{StaticResource RaisedButton}" IsCancel="True" MinWidth="88" Margin="0,0,10,0" />

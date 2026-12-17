@@ -42,7 +42,9 @@ public static class IpodSyncSelectionTests
         var byArtist = Pick(lib, new IpodSelection { Artists = ["pink floyd"] });
         t.True("artist, case-insensitive", byArtist.SetEquals([ids["a1"], ids["a2"]]));
         t.True("artist also matches album artist", Pick(lib, new IpodSelection { Artists = ["Various Artists"] }).SetEquals([ids["d1"]]));
-        t.True("artist also matches track artist on a compilation", Pick(lib, new IpodSelection { Artists = ["Guest"] }).SetEquals([ids["d1"]]));
+        t.Equal("an artist who is only a guest has no songs of their own", 0, Pick(lib, new IpodSelection { Artists = ["Guest"], ArtistsLinked = true }).Count);
+        t.True("older choices: that guest's songs are still chosen", Pick(lib, new IpodSelection { Artists = ["Guest"] }).SetEquals([ids["d1"]]));
+        t.True("single songs", Pick(lib, new IpodSelection { SongIds = [ids["a2"], 9999], ArtistsLinked = true }).SetEquals([ids["a2"]]));
         t.True("genre", Pick(lib, new IpodSelection { Genres = ["ROCK"] }).SetEquals([ids["a1"], ids["a2"], ids["b1"]]));
         var albumKey = lib.Get(ids["c1"])!.AlbumKey;
         t.True("album key", Pick(lib, new IpodSelection { AlbumKeys = [albumKey] }).SetEquals([ids["c1"]]));
@@ -78,7 +80,7 @@ public static class IpodSyncSelectionTests
         var sel = new IpodSelection { Artists = ["Pink Floyd"], Genres = ["Electronic"] };
         var rows = IpodSyncSelection.PickerRows(lib, sel);
         var floyd = rows.Artists.Single(r => r.Key == "Pink Floyd");
-        t.True("artist row: ticked, 2 songs, 3000 bytes", floyd.Ticked && floyd.Songs == 2 && floyd.Bytes == 3000);
+        t.True("artist row: ticked, 2 songs, 3000 bytes", floyd.Tick.Tick == IpodTick.All && floyd.Songs == 2 && floyd.Bytes == 3000);
         t.True("artist rows sorted by label", rows.Artists.Select(r => r.Label).SequenceEqual(rows.Artists.Select(r => r.Label).Order(StringComparer.CurrentCultureIgnoreCase)));
         t.True("artist not ticked stays unticked", !rows.Artists.Single(r => r.Key == "Daft Punk").Ticked);
         t.True("genre row", rows.Genres.Single(r => r.Key == "Electronic") is { Ticked: true, Songs: 1, Bytes: 8000 });

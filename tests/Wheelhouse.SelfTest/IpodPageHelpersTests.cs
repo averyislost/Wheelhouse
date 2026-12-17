@@ -96,7 +96,7 @@ public static class IpodPageHelpersTests
         var frees = IpodPreview.Sections(Plan(aac, (1, 30 * MB, 10 * MB, false), (2, 30 * MB, 10 * MB, false), (3, 30 * MB, 10 * MB, true)));
         t.True("re-convert: its own section", frees.Count == 1 && frees[0].Kind == IpodPreviewKind.Reconvert && frees[0].CanUntick && frees[0].Count == 3);
         t.Equal("re-convert: title counts the ticked songs and says how much is freed",
-            "Re-convert 2 of 3 songs to AAC 256 (frees about 40 MB)", frees[0].Title);
+            "Convert 2 of 3 songs again | To AAC 256: the target format changed. | frees about 40 MB", All(frees[0]));
         t.True("re-convert: lines are tickable, keyed, with the target and the new size",
             frees[0].Lines.Select(l => l.Key).SequenceEqual(["reconvert:1", "reconvert:2", "reconvert:3"])
             && frees[0].Lines.Select(l => l.Ticked).SequenceEqual([true, true, false])
@@ -104,7 +104,7 @@ public static class IpodPageHelpersTests
 
         var uses = IpodPreview.Sections(Plan(alac, (1, 5 * MB, 25 * MB, false), (2, 5 * MB, 25 * MB, false)));
         t.Equal("re-convert: bigger files say how much more they use, and mixed targets say \"other formats\"",
-            "Re-convert 2 songs to other formats (uses about 40 MB more)", uses[0].Title);
+            "Convert 2 songs again | To other formats: the target format changed. | about 40 MB more", All(uses[0]));
 
         var ordered = Plan(aac, (1, 30 * MB, 10 * MB, false)) with
         {
@@ -114,6 +114,9 @@ public static class IpodPageHelpersTests
         t.True("re-convert: the section sits between Add and Remove",
             IpodPreview.Sections(ordered).Select(s => s.Kind).SequenceEqual([IpodPreviewKind.Add, IpodPreviewKind.Reconvert, IpodPreviewKind.Remove]));
     }
+
+    /// <summary>A section's title, reason and size in one text.</summary>
+    private static string All(IpodPreviewSection s) => $"{s.Title} | {s.Reason} | {s.SizeText}";
 
     private static void Sections(Check t, string dir)
     {
@@ -125,10 +128,10 @@ public static class IpodPageHelpersTests
         {
             Add = Enumerable.Range(1, n).Select(i => (new IpodPlanItem($"add:{i}", $"Song {i}", 4 * MB, unticked.Contains(i)), Song(i))).ToList(),
         };
-        string AddTitle(IpodSyncPlan p) => IpodPreview.Sections(p).Single().Title;
-        t.Equal("preview: add title for many songs", "Add 12 songs (48 MB)", AddTitle(Adds(12)));
-        t.Equal("preview: add title for one song", "Add 1 song (4 MB)", AddTitle(Adds(1)));
-        t.Equal("preview: add title with some unticked counts only the ticked ones", "Add 10 of 12 songs (40 MB)", AddTitle(Adds(12, 3, 4)));
+        string AddTitle(IpodSyncPlan p) => All(IpodPreview.Sections(p).Single());
+        t.Equal("preview: add title for many songs", "Add 12 songs | Not on the iPod yet. | 48 MB", AddTitle(Adds(12)));
+        t.Equal("preview: add title for one song", "Add 1 song | Not on the iPod yet. | 4 MB", AddTitle(Adds(1)));
+        t.Equal("preview: add title with some unticked counts only the ticked ones", "Add 10 of 12 songs | Not on the iPod yet. | 40 MB", AddTitle(Adds(12, 3, 4)));
         var addSection = IpodPreview.Sections(Adds(3, 2)).Single();
         t.True("preview: add lines are ticked exactly when the item isn't unticked",
             addSection is { Kind: IpodPreviewKind.Add, CanUntick: true, Count: 3 }
@@ -142,13 +145,13 @@ public static class IpodPageHelpersTests
         var copy = new Wheelhouse.Core.Formats.IpodPlan(Wheelhouse.Core.Formats.IpodAction.Copy, AudioFormat.Mp3, 192, "MP3");
         var conv = Adds(4, 4) with { Formats = new Dictionary<long, Wheelhouse.Core.Formats.IpodPlan> { [1] = alac, [2] = alac16, [3] = copy, [4] = alac } };
         var convSection = IpodPreview.Sections(conv).Single();
-        t.Equal("preview: add title counts the ticked conversions and names the format", "Add 3 of 4 songs (12 MB) — 2 converted to ALAC", convSection.Title);
+        t.Equal("preview: add title counts the ticked conversions and names the format", "Add 3 of 4 songs | Not on the iPod yet. 2 are converted to ALAC. | 12 MB", All(convSection));
         t.True("preview: each converted line shows its target, copies show nothing",
             convSection.Lines.Select(l => l.Detail).SequenceEqual(["→ ALAC", "→ ALAC 16/48", null, "→ ALAC"]),
             string.Join(" | ", convSection.Lines.Select(l => l.Detail)));
         var mixed = Adds(2) with { Formats = new Dictionary<long, Wheelhouse.Core.Formats.IpodPlan> { [1] = alac, [2] = aac } };
-        t.Equal("preview: mixed conversions say \"other formats\"", "Add 2 songs (8 MB) — 2 converted to other formats", AddTitle(mixed));
-        t.Equal("preview: AAC conversions name the bitrate", "Add 1 song (4 MB) — 1 converted to AAC 256",
+        t.Equal("preview: mixed conversions say \"other formats\"", "Add 2 songs | Not on the iPod yet. 2 are converted to other formats. | 8 MB", AddTitle(mixed));
+        t.Equal("preview: AAC conversions name the bitrate", "Add 1 song | Not on the iPod yet. 1 is converted to AAC 256. | 4 MB",
             AddTitle(Adds(1) with { Formats = new Dictionary<long, Wheelhouse.Core.Formats.IpodPlan> { [1] = aac } }));
 
         // Update (tags, cover, replaced audio), Remove, Review, Skipped, Plays, Playlists.
@@ -171,24 +174,24 @@ public static class IpodPageHelpersTests
         };
         var sections = IpodPreview.Sections(plan);
         t.True("preview: sections come in the fixed order", sections.Select(s => s.Kind).SequenceEqual(
-            [IpodPreviewKind.Update, IpodPreviewKind.Remove, IpodPreviewKind.Review, IpodPreviewKind.Skipped]));
+            [IpodPreviewKind.Update, IpodPreviewKind.Remove, IpodPreviewKind.Skipped, IpodPreviewKind.Review]));
         var update = sections[0];
         t.Equal("preview: update title counts unticked ones out", "Update 3 of 4 songs", update.Title);
         t.True("preview: update lines say what changed", update.Lines[0].Detail == "title" && update.Lines[1].Detail == "tags"
             && update.Lines[2].Detail == "cover" && update.Lines[3].Detail == "new audio file", string.Join(" | ", update.Lines.Select(l => l.Detail)));
         t.True("preview: update lines tick with their items", update.Lines.Select(l => l.Ticked).SequenceEqual([true, false, true, true]) && update.CanUntick);
-        t.Equal("preview: remove title with bytes of the ticked ones", "Remove 1 of 2 songs (3 MB)", sections[1].Title);
+        t.Equal("preview: remove title with bytes of the ticked ones", "Remove 1 of 2 songs | Not chosen any more, or no longer in your library. | 3 MB", All(sections[1]));
         t.True("preview: remove lines carry the iPod song's size", sections[1].Lines.Select(l => l.Bytes).SequenceEqual([3 * MB, 6 * MB]) && sections[1].CanUntick);
-        t.Equal("preview: review title (one)", "1 iPod song not in your library — Review…", sections[2].Title);
+        t.Equal("preview: review title (one)", "1 iPod song not in your library", sections[3].Title);
         t.True("preview: review line says it isn't in the library, has no key and can't be unticked",
-            sections[2].Lines[0] is { Key: null, Detail: "not in your library" } && !sections[2].CanUntick);
-        t.Equal("preview: skipped title", "1 skipped", sections[3].Title);
-        t.True("preview: skipped line keeps its reason", sections[3].Lines[0] is { Key: null, Detail: "needs conversion" });
+            sections[3].Lines[0] is { Key: null, Detail: "not in your library" } && !sections[3].CanUntick);
+        t.Equal("preview: skipped title", "Skip 1 song | Needs conversion | ", All(sections[2]));
+        t.True("preview: skipped line keeps its reason", sections[2].Lines[0] is { Key: null, Detail: "needs conversion" });
         t.True("preview: a plan with changes isn't empty", !IpodPreview.IsEmpty(plan));
 
         var two = new IpodSyncPlan { Review = [new IpodReviewItem(Ipod(0x31, "A"), [Song(1), Song(2)]), new IpodReviewItem(Ipod(0x32, "B"), [])] };
         var review = IpodPreview.Sections(two).Single();
-        t.True("preview: review title (many) and the possible matches", review.Title == "2 iPod songs not in your library — Review…"
+        t.True("preview: review title (many) and the possible matches", review.Title == "2 iPod songs not in your library"
             && review.Lines[0].Detail == "2 possible matches");
 
         var playsPlan = new IpodSyncPlan
@@ -210,16 +213,16 @@ public static class IpodPageHelpersTests
         };
         var both = IpodPreview.Sections(playsPlan);
         t.True("preview: plays then playlists", both.Select(s => s.Kind).SequenceEqual([IpodPreviewKind.Plays, IpodPreviewKind.Playlists]));
-        t.Equal("preview: plays title", "Plays and ratings from 2 songs", both[0].Title);
+        t.Equal("preview: plays title", "Plays and ratings of 2 songs", both[0].Title);
         t.True("preview: plays lines say plays and where the rating came from", both[0].Lines[0].Detail == "+3 plays, rating from iPod"
             && both[0].Lines[1].Detail == "rating from library" && both[0].Lines.All(l => l.Key is null), string.Join(" | ", both[0].Lines.Select(l => l.Detail)));
         t.Equal("preview: playlists title leaves out nothing it needs and counts each kind",
-            "Playlists: 2 to add, 1 to update, 1 to remove (other playlists on the iPod are left alone)", both[1].Title);
+            "Playlists: 2 to add, 1 to update, 1 to remove | Other playlists on the iPod are left alone. | ", All(both[1]));
         t.True("preview: playlist lines", both[1].Lines.Select(l => l.Label).SequenceEqual(
             ["Add “Road trip” (24 songs)", "Add “Two” (1 song)", "Update “Gym” (31 songs)", "Remove “Old mix”"]) && both[1].Lines.All(l => l.Key is null));
         var onlyRemove = IpodPreview.Sections(new IpodSyncPlan { Playlists = [playsPlan.Playlists[3]] }).Single();
         t.True("preview: playlist title leaves out the zero parts",
-            onlyRemove.Title == "Playlists: 1 to remove (other playlists on the iPod are left alone)");
+            onlyRemove.Title == "Playlists: 1 to remove");
 
         // A full plan from the planner scenario has every kind of line in the documented order.
         var db = ITunesDbReader.Read(File.ReadAllBytes(Path.Combine(dir, "mm-style.itdb")));
@@ -234,7 +237,7 @@ public static class IpodPageHelpersTests
                 string.Join(",", kinds));
             var adds = IpodPreview.Sections(full).First(x => x.Kind == IpodPreviewKind.Add);
             t.True("preview: a real plan's unticked add shows as unticked", adds.Lines.Single(l => l.Key == "add:202").Ticked == false
-                && adds.Lines.Single(l => l.Key == "add:200").Ticked && adds.Title.StartsWith("Add 2 of 3 songs") && adds.Title.EndsWith(" — 1 converted to ALAC")
+                && adds.Lines.Single(l => l.Key == "add:200").Ticked && adds.Title.StartsWith("Add 2 of 3 songs") && adds.Reason!.EndsWith(" 1 is converted to ALAC.")
                 && adds.Lines.Single(l => l.Key == "add:201").Detail == "→ ALAC", adds.Title);
         }
         finally { try { Directory.Delete(work, true); } catch (IOException) { } }
@@ -266,7 +269,7 @@ public static class IpodPageHelpersTests
         t.Equal("text: a sync stopped part way shows its message, not the counts", stopped.Message, IpodPageText.ResultLine(stopped, DateTime.Now, us));
         t.Equal("text: conversion progress", "Converting and copying 120 of 3,069…", IpodSyncRunner.ConvertingStep(120, 3069));
 
-        t.Equal("text: big removal question", "This sync will remove 3,790 songs from your iPod. Remove them?", IpodPageText.BigRemovalQuestion(3790));
+        t.Equal("text: big removal warning", "This sync removes 3,790 songs from your iPod. Open the Remove line to check them first.", IpodPageText.BigRemoval(3790));
         t.Equal("text: not enough space", "Not enough space: this sync needs 50 MB more. Unselect some playlists or artists.", IpodPageText.NotEnoughSpace(50 * MB));
         t.Equal("text: detail line", "149 GB · FAT32", IpodPageText.DetailLine(160_000_000_000, "FAT32"));
         t.Equal("text: detail line without a format", "149 GB", IpodPageText.DetailLine(160_000_000_000, ""));
@@ -279,7 +282,7 @@ public static class IpodPageHelpersTests
         t.Equal("text: eject failure", "Wheelhouse couldn't eject the iPod. Close any program using it and try again.",
             IpodPageText.EjectFailed("Close any program using it and try again."));
 
-        var refusals = new[] { IpodPageText.Unplugged, IpodPageText.RemovalDeclined };
+        var refusals = new[] { IpodPageText.Unplugged, IpodPageText.PreviewChanged };
         t.True("text: refusals that change nothing say so", refusals.All(r => r.Contains("Nothing was changed.")));
         t.True("text: no message shows the iPod's ID", new[] { IpodPageText.LoadedFromBackup, IpodPageText.NeedsRecovery, IpodPageText.StartFreshQuestion,
             IpodPageText.Unplugged, IpodPageText.Ejected, IpodPageText.Disconnected }.All(m => !m.Contains(IpodSyncRunnerTests.GuidHex)));

@@ -1,23 +1,28 @@
 using Wheelhouse.Core.Library;
 using Wheelhouse.Core.Models;
 using Wheelhouse.Core.Util;
+using Wheelhouse.IPod.ITunesDb;
 using Wheelhouse.Presentation.Mvvm;
 using Wheelhouse.Presentation.Sync;
 
 namespace Wheelhouse.Presentation.ViewModels;
 
-/// <summary>A library song offered for "Pair with". <see cref="IsTaken"/>: another row in the dialog is already paired with it.</summary>
-public sealed record IpodPairCandidate(Track Song, string Label, bool IsPossibleMatch, bool IsTaken);
+/// <summary>A library song offered for "Pair with". <see cref="IsTaken"/>: another row in the dialog is already paired with it.
+/// <see cref="IsOnIpod"/>: it is on the iPod already, as another song, so pairing makes the row's song an extra copy.</summary>
+public sealed record IpodPairCandidate(Track Song, string Label, bool IsPossibleMatch, bool IsTaken, bool IsOnIpod = false);
 
 /// <summary>One iPod song in the Review dialog: Keep (the default), Remove, or paired with a library song.</summary>
 public sealed class IpodReviewRowViewModel : ObservableObject
 {
-    private readonly Action<IpodReviewRowViewModel, long?> _pairChanged;
+    /// <summary>Told of every change of choice, with the library song it was paired with before.</summary>
+    private readonly Action<IpodReviewRowViewModel, long?> _choiceChanged;
     private bool _isKeep = true;
     private bool _isRemove;
     private Track? _paired;
+    private readonly IReadOnlySet<long> _onIpod;
 
-    internal IpodReviewRowViewModel(IpodReviewItem item, Action<IpodReviewRowViewModel, long?> pairChanged)
+    internal IpodReviewRowViewModel(IpodReviewItem item, Action<IpodReviewRowViewModel, long?> choiceChanged, IReadOnlySet<long> onIpod,
+        IpodLikelyDuplicate like)
     {
         var song = item.OnIpod;
         PersistentId = song.DbTrackId;
@@ -25,9 +30,15 @@ public sealed class IpodReviewRowViewModel : ObservableObject
         Artist = song.Artist?.Trim() ?? "";
         Album = song.Album?.Trim() ?? "";
         LengthText = song.LengthMs == 0 ? "" : TimeFormat.Clock(TimeSpan.FromMilliseconds(song.LengthMs));
-        Reason = IpodPageText.ReviewReason(item.Candidates.Count);
-        Candidates = item.Candidates;
-        _pairChanged = pairChanged;
+        Likeness = like.Kind;
+        LikenessNote = IpodPageText.Likeness(like.Kind, like.Song is { } s ? IpodReviewViewModel.LabelWithAlbum(s) : null);
+        // "Not in your library" would contradict the note.
+        Reason = like.Song is not null && item.Candidates.Count == 0 ? (item.KeptBefore ? "You chose to keep it" : "")
+            : IpodPageText.ReviewReason(item.Candidates.Count, item.KeptBefore);
+        // The song it looks like is offered first.
+        Candidates = like.Song is { } first ? [first, .. item.Candidates.Where(c => c.Id != first.Id)] : item.Candidates;
+        _choiceChanged = choiceChanged;
+        _onIpod = onIpod;
     }
 
     public ulong PersistentId { get; }
@@ -35,8 +46,14 @@ public sealed class IpodReviewRowViewModel : ObservableObject
     public string Artist { get; }
     public string Album { get; }
     public string LengthText { get; }
-    /// <summary>"Not in your library" or "2 possible matches in your library".</summary>
+    internal IpodLikeness Likeness { get; }
+    /// <summary>"Duplicate? Looks like an extra copy of …", or null. Hidden once the song is paired (<see cref="PairedLabel"/> says what happens).</summary>
+    public string? LikenessNote { get; }
+    public string? ShownLikenessNote => IsPaired ? null : LikenessNote;
+    /// <summary>"Not in your library", "2 possible matches in your library" or empty.</summary>
     public string Reason { get; }
+    /// <summary>Empty once the song is paired ("You chose to keep it" would be wrong then).</summary>
+    public string ShownReason => IsPaired ? "" : Reason;
     public IReadOnlyList<Track> Candidates { get; }
 
     /// <summary>Radio: keep the song on the iPod. Choosing it clears a pairing. Setting false does nothing (choose another option instead).</summary>
@@ -61,8 +78,9 @@ public sealed class IpodReviewRowViewModel : ObservableObject
 
     public bool IsPaired => _paired is not null;
 
-    /// <summary>"Paired with: Song - Artist", or null.</summary>
-    public string? PairedLabel => _paired is { } song ? "Paired with: " + IpodSyncPlanner.Label(song) : null;
+    /// <summary>"Paired with: Song - Artist", what happens to an extra copy, or null.</summary>
+    public string? PairedLabel => _paired is not { } song ? null
+        : _onIpod.Contains(song.Id) ? IpodPageText.ExtraCopyOf(IpodSyncPlanner.Label(song)) : "Paired with: " + IpodSyncPlanner.Label(song);
 
     internal long? PairedSongId => _paired?.Id;
 
@@ -90,8 +108,10 @@ public sealed class IpodReviewRowViewModel : ObservableObject
         {
             OnPropertyChanged(nameof(IsPaired));
             OnPropertyChanged(nameof(PairedLabel));
-            _pairChanged(this, old);
+            OnPropertyChanged(nameof(ShownLikenessNote));
+            OnPropertyChanged(nameof(ShownReason));
         }
+        _choiceChanged(this, old);
     }
 }
 
@@ -111,36 +131,44 @@ public sealed class IpodReviewViewModel : ObservableObject
     /// <summary>Library songs paired earlier with iPod songs that aren't rows here (paired songs leave Review). They
     /// stay taken, so one library song is never paired with two iPod songs.</summary>
     private readonly HashSet<long> _takenOutside = [];
+    /// <summary>Library songs that are on the iPod already (linked).</summary>
+    private readonly HashSet<long> _onIpod;
     private readonly object _searchGate = new();
     private int _searchVersion;
     private Task _search = Task.CompletedTask;
     private IReadOnlyList<Track> _searchResults = [];
 
-    private IpodReviewViewModel(MusicLibrary library, SynchronizationContext? context)
+    private IpodReviewViewModel(MusicLibrary library, SynchronizationContext? context, HashSet<long> onIpod)
     {
+        _onIpod = onIpod;
         _library = library;
         _context = context;
-        KeepAllCommand = new RelayCommand(() => { foreach (var row in Rows) row.IsKeep = true; });
-        RemoveAllCommand = new RelayCommand(() => { foreach (var row in Rows) row.IsRemove = true; });
+        KeepAllCommand = new RelayCommand(() => ChangeMany(() => { foreach (var row in Rows) row.IsKeep = true; }));
+        RemoveAllCommand = new RelayCommand(() => ChangeMany(() => { foreach (var row in Rows) row.IsRemove = true; }));
+        PairExtraCopiesCommand = new RelayCommand(PairExtraCopies, () => _extrasToPair > 0);
         PairCommand = new RelayCommand(p => SelectedRow!.PairWith(((IpodPairCandidate)p!).Song), CanPair);
         ClearPairCommand = new RelayCommand(() => SelectedRow!.IsKeep = true, () => SelectedRow is { IsPaired: true });
     }
 
     /// <summary>Builds the rows off the UI thread (a first sync can list thousands). Call it on the UI thread.</summary>
+    /// <param name="onIpod">The library songs on the iPod already (<see cref="IpodSyncPlan.OnIpod"/>).</param>
     public static Task<IpodReviewViewModel> CreateAsync(IReadOnlyList<IpodReviewItem> items,
-        IReadOnlyDictionary<ulong, ReviewChoice> choices, IReadOnlyDictionary<ulong, long> pairs, MusicLibrary library)
+        IReadOnlyDictionary<ulong, ReviewChoice> choices, IReadOnlyDictionary<ulong, long> pairs, MusicLibrary library,
+        IReadOnlyDictionary<long, IpodTrack>? onIpod = null)
     {
         var context = SynchronizationContext.Current;
         return Task.Run(() =>
         {
-            var vm = new IpodReviewViewModel(library, context) { BuiltOnThread = Environment.CurrentManagedThreadId };
+            var vm = new IpodReviewViewModel(library, context, onIpod?.Keys.ToHashSet() ?? []) { BuiltOnThread = Environment.CurrentManagedThreadId };
             var rows = new List<IpodReviewRowViewModel>(items.Count);
             var rowIds = items.Select(i => i.OnIpod.DbTrackId).ToHashSet();
             foreach (var (pid, songId) in pairs)
                 if (!rowIds.Contains(pid) && (!choices.TryGetValue(pid, out var c) || c == ReviewChoice.PairWith)) vm._takenOutside.Add(songId);
-            foreach (var item in items)
+            var likely = IpodLikelyDuplicates.Find(items, library.Snapshot(), onIpod ?? new Dictionary<long, IpodTrack>());
+            // Duplicates first, the two copies of a song together; otherwise the plan's order.
+            foreach (var item in items.OrderBy(i => likely[i.OnIpod.DbTrackId].Kind).ThenBy(i => likely[i.OnIpod.DbTrackId].Group))
             {
-                var row = new IpodReviewRowViewModel(item, vm.OnPairChanged);
+                var row = new IpodReviewRowViewModel(item, vm.OnChoiceChanged, vm._onIpod, likely[item.OnIpod.DbTrackId]);
                 if (choices.TryGetValue(row.PersistentId, out var choice))
                 {
                     Track? paired = null;
@@ -152,7 +180,11 @@ public sealed class IpodReviewViewModel : ObservableObject
                 rows.Add(row);
             }
             vm.Rows = rows;
-            vm.Summary = IpodPageText.ReviewSummary(rows.Count);
+            vm._extras = rows.Where(r => r.Likeness == IpodLikeness.ExtraCopy).ToList();
+            vm._extrasToPair = vm.ExtrasToPair().Count;
+            vm.Summary = IpodPageText.ReviewSummary(rows.Count, rows.Count(r => r.Likeness is IpodLikeness.ExtraCopy or IpodLikeness.Twice));
+            // The first duplicate is selected, so its match is on the right at once.
+            if (rows.Count > 0 && rows[0].Likeness != IpodLikeness.None) vm.SelectedRow = rows[0];
             return vm;
         });
     }
@@ -192,6 +224,14 @@ public sealed class IpodReviewViewModel : ObservableObject
 
     public RelayCommand KeepAllCommand { get; }
     public RelayCommand RemoveAllCommand { get; }
+    /// <summary>
+    /// Pairs every song marked as an extra copy with the song it looks like. Only those still on Keep: a Remove or a pairing
+    /// made by hand stays. Songs that are on the iPod twice aren't touched (someone has to say which copy goes).
+    /// </summary>
+    public RelayCommand PairExtraCopiesCommand { get; }
+    public bool HasExtraCopies => _extras.Count > 0;
+    /// <summary>"Pair 28 extra copies".</summary>
+    public string PairExtraCopiesText => IpodPageText.PairExtraCopies(_extrasToPair);
     /// <summary>Parameter: an <see cref="IpodPairCandidate"/> that isn't taken.</summary>
     public RelayCommand PairCommand { get; }
     /// <summary>Back to Keep.</summary>
@@ -239,12 +279,42 @@ public sealed class IpodReviewViewModel : ObservableObject
     private bool CanPair(object? parameter) =>
         parameter is IpodPairCandidate c && SelectedRow is { } row && !c.IsTaken && !IsTakenFor(c.Song.Id, row);
 
-    private void OnPairChanged(IpodReviewRowViewModel row, long? oldId)
+    private IReadOnlyList<IpodReviewRowViewModel> _extras = [];
+    private int _extrasToPair;
+    private bool _changingMany;
+
+    /// <summary>The extra copies the button would pair: one row per library song.</summary>
+    private List<IpodReviewRowViewModel> ExtrasToPair()
+    {
+        var used = new HashSet<long>();
+        return _extras.Where(r => r.IsKeep && !IsTakenFor(r.Candidates[0].Id, r) && used.Add(r.Candidates[0].Id)).ToList();
+    }
+
+    private void PairExtraCopies() => ChangeMany(() => { foreach (var row in ExtrasToPair()) row.PairWith(row.Candidates[0]); });
+
+    /// <summary>Many rows at once: what depends on all of them is worked out once, at the end.</summary>
+    private void ChangeMany(Action change)
+    {
+        _changingMany = true;
+        try { change(); }
+        finally { _changingMany = false; }
+        AfterChange();
+    }
+
+    private void AfterChange()
+    {
+        _extrasToPair = ExtrasToPair().Count;
+        OnPropertyChanged(nameof(PairExtraCopiesText));
+        PairExtraCopiesCommand.RaiseCanExecuteChanged();
+        RebuildResults();
+        ClearPairCommand.RaiseCanExecuteChanged();
+    }
+
+    private void OnChoiceChanged(IpodReviewRowViewModel row, long? oldId)
     {
         if (oldId is { } old && _pairedBy.TryGetValue(old, out var owner) && ReferenceEquals(owner, row)) _pairedBy.Remove(old);
         if (row.PairedSongId is { } id) _pairedBy[id] = row;
-        RebuildResults();
-        ClearPairCommand.RaiseCanExecuteChanged();
+        if (!_changingMany) AfterChange();
     }
 
     /// <summary>At most the selected row's candidates plus 100 search results: cheap enough for the UI thread.</summary>
@@ -263,8 +333,11 @@ public sealed class IpodReviewViewModel : ObservableObject
     }
 
     private IpodPairCandidate Candidate(Track song, bool possibleMatch, IpodReviewRowViewModel? row) =>
-        new(song, IpodSyncPlanner.Label(song) + (string.IsNullOrWhiteSpace(song.Album) ? "" : " · " + song.Album), possibleMatch,
-            IsTakenFor(song.Id, row));
+        new(song, LabelWithAlbum(song), possibleMatch,
+            IsTakenFor(song.Id, row), _onIpod.Contains(song.Id));
+
+    internal static string LabelWithAlbum(Track song) =>
+        IpodSyncPlanner.Label(song) + (string.IsNullOrWhiteSpace(song.Album) ? "" : " · " + song.Album);
 
     private void StartSearch(string text)
     {

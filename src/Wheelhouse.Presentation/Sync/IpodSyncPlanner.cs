@@ -128,6 +128,9 @@ public static partial class IpodSyncPlanner
         public readonly List<(IpodPlanItem, Track, IpodTrack)> Replace = [];
         public readonly List<(IpodPlanItem, IpodTrack)> Remove = [];
         public readonly List<IpodReviewItem> Review = [];
+        public readonly List<IpodReviewItem> Kept = [];
+        /// <summary>Extra copies (<see cref="IpodSyncPlan.ExtraCopies"/>): the iPod song, and the library song it is a copy of.</summary>
+        public readonly List<(IpodTrack Song, long LibraryId)> Extra = [];
         public readonly List<(Track, IpodPlan, string)> Skipped = [];
         public readonly List<IpodPlaysChange> Plays = [];
         /// <summary>Plays outcome of every linked song (by persistent id), changed or not.</summary>
@@ -299,7 +302,8 @@ public static partial class IpodSyncPlanner
         /// <summary>
         /// The matcher pairs unlinked iPod songs with unlinked library songs. A match to a chosen song is linked. A match to
         /// a song that isn't chosen (only possible in "Selected" mode) is left alone: not linked (that would remove it on an
-        /// unconfirmed match) and not listed in Review, because the song is in the library, just not picked for this iPod.
+        /// unconfirmed match) and not listed in Review, because the song is in the library, just not picked for this iPod. Only
+        /// a song the first connection found and showed ticked (<see cref="IpodSelection.FoundOnIpod"/>) is removed: it was unticked.
         /// Songs not in the library and songs with more than one possible match go to Review, except songs whose earlier
         /// link is gone ("Entire library" mode) and that have no possible match at all, which are removed.
         /// </summary>
@@ -308,12 +312,14 @@ public static partial class IpodSyncPlanner
             var library = In.Library.Where(t => !LinkedLibrary.Contains(t.Id)).ToList();
             var ipod = IpodSongs.Where(p => !Links.ContainsKey(p.DbTrackId) && !Handled.Contains(p.DbTrackId)).ToList();
             var result = IpodMatcher.Match(library, ipod);
+            var found = In.Selection?.FoundOnIpod.ToHashSet() ?? [];
             foreach (var (song, track) in result.Linked)
                 if (In.Chosen.Contains(track.Id))
                 {
                     Link(song.DbTrackId, track.Id, null);
                     if (GoneRecord.TryGetValue(song.DbTrackId, out var old)) RelinkedFrom[song.DbTrackId] = old;
                 }
+                else if (found.Contains(song.DbTrackId)) RemoveSong(song);
             // A gone link with more than one possible match isn't removed: it goes to Review like other unsure songs.
             RemoveGoneLinks(result.Ambiguous.Select(a => a.Ipod.DbTrackId).ToHashSet());
             var order = ipod.Select((p, i) => (p.DbTrackId, i)).ToDictionary(x => x.DbTrackId, x => x.i);
@@ -337,24 +343,34 @@ public static partial class IpodSyncPlanner
         }
 
         /// <summary>
-        /// Review choices: "Pair with" links the song unless that library song is already linked (then the song stays in
-        /// Review without it); "Remove" removes it; songs kept earlier aren't listed. Linked songs are never candidates.
+        /// Review choices: "Pair with" links the song. When that library song is on the iPod already (linked to another song), this
+        /// one is an extra copy and is removed: leaving it would do nothing, and it would come back in Review after every sync.
+        /// Two songs paired with one library song in the same plan: the first gets it, the other stays in Review without it.
+        /// "Remove" removes it. Songs kept earlier are in <see cref="Kept"/> unless the user now chose something else for
+        /// them. Linked songs are never candidates.
         /// Candidates stay held back from adding unless their iPod song is really being removed (ticked).
         /// </summary>
         public void ApplyReview()
         {
             var kept = In.Record?.KeptUnmatched.ToHashSet() ?? [];
+            var linkedBefore = LinkedLibrary.ToHashSet();
             var waiting = new List<(IpodTrack Ipod, IReadOnlyList<Track> Candidates, bool Kept)>();
             foreach (var (song, candidates) in Unplaced)
             {
-                var isKept = kept.Contains(song.DbTrackId);
+                var isKept = kept.Contains(song.DbTrackId) && Choice(song) == ReviewChoice.Keep;
                 var list = candidates;
-                if (!isKept && Choice(song) == ReviewChoice.PairWith && In.ReviewPairs.TryGetValue(song.DbTrackId, out var target))
+                if (Choice(song) == ReviewChoice.PairWith && In.ReviewPairs.TryGetValue(song.DbTrackId, out var target))
                 {
                     if (ById.ContainsKey(target) && !LinkedLibrary.Contains(target))
                     {
                         Link(song.DbTrackId, target, null);
                         Paired.Add(song.DbTrackId);
+                        continue;
+                    }
+                    if (linkedBefore.Contains(target))
+                    {
+                        Extra.Add((song, target));
+                        RemoveSong(song);
                         continue;
                     }
                     list = candidates.Where(c => c.Id != target).ToList();
@@ -365,7 +381,8 @@ public static partial class IpodSyncPlanner
             {
                 var free = candidates.Where(c => !LinkedLibrary.Contains(c.Id)).ToList();
                 var released = false;
-                if (!isKept)
+                if (isKept) Kept.Add(new IpodReviewItem(song, free, KeptBefore: true));
+                else
                 {
                     Review.Add(new IpodReviewItem(song, free));
                     if (Choice(song) == ReviewChoice.Remove)
@@ -381,6 +398,23 @@ public static partial class IpodSyncPlanner
                         if (!isKept) HeldInReview.Add(c.Id);
                     }
             }
+            RemovedDuplicates();
+        }
+
+        /// <summary>
+        /// "Remove" chosen for a song that looks like one that stays linked: an extra copy too, so its plays and its places in
+        /// playlists go to the one that stays, as when it is paired.
+        /// </summary>
+        private void RemovedDuplicates()
+        {
+            var removed = Review.Where(r => Choice(r.OnIpod) == ReviewChoice.Remove)
+                .Select(r => r with { Candidates = Unplaced.First(u => u.Item1.DbTrackId == r.OnIpod.DbTrackId).Item2 }).ToList();
+            if (removed.Count == 0) return;
+            var byPid = IpodSongs.ToDictionary(p => p.DbTrackId);
+            var linked = Links.ToDictionary(l => l.Value.LibraryId, l => byPid[l.Key]);
+            var likely = IpodLikelyDuplicates.Find(removed, In.Library, linked);
+            foreach (var r in removed)
+                if (likely[r.OnIpod.DbTrackId] is { Song: { } stays } && linked.ContainsKey(stays.Id)) Extra.Add((r.OnIpod, stays.Id));
         }
 
         private ReviewChoice Choice(IpodTrack song) => In.ReviewChoices.GetValueOrDefault(song.DbTrackId, ReviewChoice.Keep);
@@ -484,7 +518,7 @@ public static partial class IpodSyncPlanner
                 else if (HeldForReview.Contains(t.Id))
                     Skipped.Add((t, PlanOf(t), HeldInReview.Contains(t.Id)
                         ? "it may already be on the iPod; choose in Review first"
-                        : "it may be the iPod song you chose to keep, so it isn't added again"));
+                        : "it may be the iPod song you chose to keep, so it isn't added again; change that in Review"));
                 else if (WhyNot(t) is { } reason)
                     Skipped.Add((t, PlanOf(t), reason));
                 else
@@ -492,10 +526,16 @@ public static partial class IpodSyncPlanner
             }
         }
 
-        /// <summary>Plays, last played and ratings for every linked song (task 11).</summary>
+        /// <summary>
+        /// Plays, last played and ratings for every linked song (task 11). An extra copy that is being removed hands its own to
+        /// the song that stays: the higher play count (as for a first match, shared history isn't counted twice), the later
+        /// last played, and its rating if that song has none.
+        /// </summary>
         public void PlanPlays()
         {
             var stale = In.Record?.LoadedFromBackup == true;
+            var removed = RemovedTicked();
+            var extra = Extra.Where(x => removed.Contains(x.Song.DbTrackId)).ToLookup(x => x.LibraryId, x => x.Song);
             foreach (var song in IpodSongs)
             {
                 if (!Links.TryGetValue(song.DbTrackId, out var link)) continue;
@@ -507,7 +547,11 @@ public static partial class IpodSyncPlanner
                 // last-sync count makes the result max(library, iPod), so no plays are lost or counted twice.
                 var last = link.Last is not { } l ? null
                     : new SideValues(l.Rating, stale ? t.PlayCount : l.PlayCount, l.LastPlayedUnix);
-                var outcome = Outcomes[song.DbTrackId] = PlaysAndRatings.Resolve(library, ipod, last);
+                var outcome = PlaysAndRatings.Resolve(library, ipod, last);
+                foreach (var copy in extra[t.Id])
+                    outcome = PlaysAndRatings.WithExtraCopy(outcome, library.Rating, new SideValues(copy.Rating,
+                        (int)Math.Min(copy.PlayCount, int.MaxValue), MacTime.ToUnix(copy.LastPlayedRaw, In.DeviceZone, In.Ipod.HeaderTimeZoneOffset)));
+                Outcomes[song.DbTrackId] = outcome;
                 if (outcome.Library != library || outcome.Ipod != ipod) Plays.Add(new IpodPlaysChange(t, song, outcome, ipod, library));
             }
         }
@@ -531,6 +575,7 @@ public static partial class IpodSyncPlanner
                 Add = Add, Update = Update, Remove = Remove,
                 ReplaceAudio = Replace.Where(r => !r.Item1.Key.StartsWith("reconvert:", StringComparison.Ordinal)).ToList(),
                 Reconvert = Replace.Where(r => r.Item1.Key.StartsWith("reconvert:", StringComparison.Ordinal)).ToList(), Review = Review, Skipped = Skipped,
+                Kept = Kept, ExtraCopies = Extra.ToDictionary(x => x.Song.DbTrackId, x => x.LibraryId),
                 PlaysAndRatings = Plays, Playlists = playlists, NewLinks = newLinks, LinksAfter = LinksAfter(newLinks),
                 NewCoverHashes = NewCovers, Formats = Formats, OnIpod = Links.ToDictionary(l => l.Value.LibraryId, l => byPid[l.Key]),
                 BytesToAdd = add, BytesToRemove = remove, FreeAfter = free, IsBigRemoval = big,

@@ -4,7 +4,7 @@ using Wheelhouse.Core.Util;
 
 namespace Wheelhouse.Presentation.Sync;
 
-/// <summary>One line of the "Convert lossless songs to" drop-down: a choice, the size of the iPod's music with it, and whether it fits.</summary>
+/// <summary>One line of the "Target format" drop-down: a choice, the size of the iPod's music with it, and whether it fits.</summary>
 public sealed record IpodFormatOption(IpodFormatChoice Choice, string Label, long Bytes, bool Fits, bool Recommended)
 {
     /// <summary>"ALAC – lossless · about 88 GB · fits" / "AAC 256 kbps · about 25 GB · won't fit".</summary>

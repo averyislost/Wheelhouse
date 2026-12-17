@@ -21,6 +21,16 @@ public enum IpodAction
     Unsupported,
 }
 
+/// <summary>Why a song stays as it is although another format is the target.</summary>
+public enum IpodKept
+{
+    None,
+    /// <summary>Lower quality than the target: converting up makes a file bigger, not better.</summary>
+    Lower,
+    /// <summary>Same bitrate, other format: converting could make it sound worse.</summary>
+    SameQuality,
+}
+
 public readonly record struct IpodPlan(IpodAction Action, AudioFormat TargetFormat, int TargetBitrate, string Label);
 
 public static class FormatInfo
@@ -61,19 +71,19 @@ public static class FormatInfo
     }
 
     /// <summary>
-    /// What a song becomes on the iPod (spec "The rules"). <paramref name="choice"/> is the format chosen for lossless
-    /// songs; <paramref name="shrinkLossy"/> also re-encodes MP3/AAC above the chosen bitrate (+8 kbps tolerance).
-    /// The one-argument form is ALAC without shrinking (the rules before the setting existed): lossless → ALAC
-    /// (downsampled above 16-bit/48 kHz), MP3/AAC copied untouched, other lossy formats → AAC at the source bitrate.
+    /// What a song becomes on the iPod with the target format <paramref name="choice"/>: lossless songs and MP3/AAC more
+    /// than <see cref="SameBitrateKbps"/> above the target are converted to it; MP3/AAC at or below it are copied as they
+    /// are (<see cref="KeptAs"/>); other lossy formats are converted, never above their own bitrate. With ALAC (the
+    /// default) lossless songs become ALAC (downsampled above 16-bit/48 kHz) and MP3/AAC are always copied.
     /// </summary>
-    public static IpodPlan PlanForIpod(Track t, IpodFormatChoice choice = IpodFormatChoice.Alac, bool shrinkLossy = false)
+    public static IpodPlan PlanForIpod(Track t, IpodFormatChoice choice = IpodFormatChoice.Alac)
     {
         var lossyChoice = IpodFormatChoices.IsLossy(choice);
         var n = IpodFormatChoices.Kbps(choice);
         IpodPlan Encode(int kbps) => IpodFormatChoices.IsMp3(choice)
             ? new IpodPlan(IpodAction.ToMp3, AudioFormat.Mp3, kbps, $"MP3 {kbps}")
             : new IpodPlan(IpodAction.ToAac, AudioFormat.Aac, kbps, $"AAC {kbps}");
-        bool Shrink(int sourceKbps) => lossyChoice && shrinkLossy && sourceKbps > n + 8;
+        bool Shrink(int sourceKbps) => lossyChoice && sourceKbps > n + SameBitrateKbps;
 
         switch (t.Format)
         {
@@ -103,6 +113,24 @@ public static class FormatInfo
             default:
                 return new IpodPlan(IpodAction.Unsupported, AudioFormat.Unknown, 0, "Not supported");
         }
+    }
+
+    /// <summary>Bitrates this close count as the same (files report e.g. 252 for a 256 encode).</summary>
+    public const int SameBitrateKbps = 8;
+
+    /// <summary>
+    /// Why an MP3 or AAC song is copied instead of converted to <paramref name="choice"/>: it is below the target (any
+    /// MP3/AAC is, when the target is ALAC), or it is the same quality in the other format. None for songs that are
+    /// converted, already in the target format, or whose bitrate isn't known.
+    /// </summary>
+    public static IpodKept KeptAs(Track t, IpodFormatChoice choice)
+    {
+        if (t.Format is not (AudioFormat.Mp3 or AudioFormat.Aac)) return IpodKept.None;
+        if (PlanForIpod(t, choice).Action is not (IpodAction.Copy or IpodAction.Rewrap)) return IpodKept.None;
+        if (!IpodFormatChoices.IsLossy(choice)) return IpodKept.Lower;
+        if (t.Bitrate <= 0) return IpodKept.None;
+        if (t.Bitrate < IpodFormatChoices.Kbps(choice) - SameBitrateKbps) return IpodKept.Lower;
+        return IpodFormatChoices.IsMp3(choice) == (t.Format == AudioFormat.Mp3) ? IpodKept.None : IpodKept.SameQuality;
     }
 
     /// <summary>

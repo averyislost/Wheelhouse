@@ -18,11 +18,10 @@ public sealed class IpodFormatRules
     /// <summary>Track.AlbumKey → the best choice among album overrides for it.</summary>
     private readonly Dictionary<string, IpodFormatChoice> _byAlbum = new(StringComparer.Ordinal);
 
-    public IpodFormatRules(IpodFormatChoice main, bool shrinkLossy, IReadOnlyList<IpodFormatOverride> overrides,
+    public IpodFormatRules(IpodFormatChoice main, IReadOnlyList<IpodFormatOverride> overrides,
         IReadOnlyDictionary<long, IReadOnlyList<long>> playlistMembers)
     {
         Main = main;
-        ShrinkLossy = shrinkLossy;
         _overrides = overrides.Select(o => o.Clone()).ToList();
         _playlistMembers = playlistMembers;
         foreach (var o in _overrides)
@@ -36,10 +35,12 @@ public sealed class IpodFormatRules
 
     /// <summary>The rules for a record's settings (defaults without a record).</summary>
     public static IpodFormatRules For(IpodFormatSettings settings, IReadOnlyDictionary<long, IReadOnlyList<long>> playlistMembers) =>
-        new(IpodFormatChoices.Parse(settings.ConvertTo), settings.ShrinkLossy, settings.Overrides, playlistMembers);
+        new(IpodFormatChoices.Parse(settings.ConvertTo), settings.Overrides, playlistMembers);
 
     public IpodFormatChoice Main { get; }
-    public bool ShrinkLossy { get; }
+
+    /// <summary>The songs of each playlist with its own format.</summary>
+    public IReadOnlyDictionary<long, IReadOnlyList<long>> PlaylistMembers => _playlistMembers;
 
     private static void Keep<TKey>(Dictionary<TKey, IpodFormatChoice> map, TKey key, IpodFormatChoice choice) where TKey : notnull =>
         map[key] = map.TryGetValue(key, out var had) ? IpodFormatChoices.Best(had, choice) : choice;
@@ -54,7 +55,7 @@ public sealed class IpodFormatRules
         return best ?? Main;
     }
 
-    public IpodPlan PlanFor(Track t) => FormatInfo.PlanForIpod(t, ChoiceFor(t), ShrinkLossy);
+    public IpodPlan PlanFor(Track t) => FormatInfo.PlanForIpod(t, ChoiceFor(t));
 
     /// <summary>The same rules with a different main choice (for the size of each drop-down option).</summary>
     public IpodFormatRules WithMain(IpodFormatChoice main) => new(main, this);
@@ -63,7 +64,6 @@ public sealed class IpodFormatRules
     private IpodFormatRules(IpodFormatChoice main, IpodFormatRules from)
     {
         Main = main;
-        ShrinkLossy = from.ShrinkLossy;
         _overrides = from._overrides;
         _playlistMembers = from._playlistMembers;
         _byTrack = from._byTrack;

@@ -223,9 +223,9 @@ public static class ConversionRuleTests
         Channels = 2, DurationMs = 200_000, FileSize = 10_000_000,
     };
 
-    private static string P(Track s, IpodFormatChoice c = IpodFormatChoice.Alac, bool shrink = false)
+    private static string P(Track s, IpodFormatChoice c = IpodFormatChoice.Alac)
     {
-        var p = FormatInfo.PlanForIpod(s, c, shrink);
+        var p = FormatInfo.PlanForIpod(s, c);
         return $"{p.Action} {p.TargetFormat} {p.TargetBitrate} {FormatInfo.SentAsKey(p)}";
     }
 
@@ -256,15 +256,27 @@ public static class ConversionRuleTests
         t.Equal("rules: FLAC → AAC 256", "ToAac Aac 256 aac256", P(flac, IpodFormatChoice.Aac256));
         t.Equal("rules: 24/96 FLAC → MP3 192", "ToMp3 Mp3 192 mp3192", P(flac24, IpodFormatChoice.Mp3192));
         t.Equal("rules: ALAC m4a → AAC 128", "ToAac Aac 128 aac128", P(alacM4a, IpodFormatChoice.Aac128));
-        t.Equal("rules: MP3 320 kept without shrink", "Copy Mp3 320 copy", P(mp3, IpodFormatChoice.Aac256));
-        t.Equal("rules: MP3 320 shrunk to AAC 256", "ToAac Aac 256 aac256", P(mp3, IpodFormatChoice.Aac256, shrink: true));
-        t.Equal("rules: MP3 128 never grown", "Copy Mp3 128 copy", P(mp3low, IpodFormatChoice.Aac256, shrink: true));
-        t.Equal("rules: AAC 256 at AAC 256 kept (tolerance)", "Copy Aac 256 copy", P(aac, IpodFormatChoice.Aac256, shrink: true));
-        t.Equal("rules: shrink ignored for ALAC choice", "Copy Mp3 320 copy", P(mp3, IpodFormatChoice.Alac, shrink: true));
-        t.Equal("rules: ADTS 128 repackaged under AAC 256", "Rewrap Aac 128 copy", P(adts, IpodFormatChoice.Aac256, shrink: true));
+        t.Equal("rules: MP3 320 shrunk to AAC 256", "ToAac Aac 256 aac256", P(mp3, IpodFormatChoice.Aac256));
+        t.Equal("rules: MP3 128 never grown", "Copy Mp3 128 copy", P(mp3low, IpodFormatChoice.Aac256));
+        t.Equal("rules: AAC 256 at AAC 256 kept (tolerance)", "Copy Aac 256 copy", P(aac, IpodFormatChoice.Aac256));
+        t.Equal("rules: MP3 kept for the ALAC choice", "Copy Mp3 320 copy", P(mp3, IpodFormatChoice.Alac));
+        t.Equal("rules: ADTS 128 repackaged under AAC 256", "Rewrap Aac 128 copy", P(adts, IpodFormatChoice.Aac256));
         t.Equal("rules: Ogg 192 capped at AAC 128", "ToAac Aac 128 aac128", P(ogg, IpodFormatChoice.Aac128));
         t.Equal("rules: Ogg 192 under AAC 256 stays 192", "ToAac Aac 192 aac192", P(ogg, IpodFormatChoice.Aac256));
         t.Equal("rules: Ogg under MP3 320 → MP3 192", "ToMp3 Mp3 192 mp3192", P(ogg, IpodFormatChoice.Mp3320));
+        // The edges of "same bitrate", and why a song stays as it is.
+        string K(AudioFormat f, int kbps, IpodFormatChoice c) => FormatInfo.KeptAs(Song(f, f == AudioFormat.Mp3 ? ".mp3" : ".m4a", kbps: kbps), c).ToString();
+        t.Equal("kept: MP3 265 at AAC 256 is converted", "ToAac Aac 256 aac256", P(Song(AudioFormat.Mp3, ".mp3", kbps: 265), IpodFormatChoice.Aac256));
+        t.Equal("kept: so it has no reason to stay", "None", K(AudioFormat.Mp3, 265, IpodFormatChoice.Aac256));
+        t.Equal("kept: MP3 264 is the same quality", "SameQuality", K(AudioFormat.Mp3, 264, IpodFormatChoice.Aac256));
+        t.Equal("kept: MP3 248 is the same quality", "SameQuality", K(AudioFormat.Mp3, 248, IpodFormatChoice.Aac256));
+        t.Equal("kept: MP3 247 is lower", "Lower", K(AudioFormat.Mp3, 247, IpodFormatChoice.Aac256));
+        t.Equal("kept: AAC 256 already is the target", "None", K(AudioFormat.Aac, 256, IpodFormatChoice.Aac256));
+        t.Equal("kept: AAC 192 is lower", "Lower", K(AudioFormat.Aac, 192, IpodFormatChoice.Aac256));
+        t.Equal("kept: AAC 320 at MP3 320 is the same quality", "SameQuality", K(AudioFormat.Aac, 320, IpodFormatChoice.Mp3320));
+        t.Equal("kept: any MP3 is lower than ALAC", "Lower", K(AudioFormat.Mp3, 320, IpodFormatChoice.Alac));
+        t.Equal("kept: an unknown bitrate gives no reason", "None", K(AudioFormat.Mp3, 0, IpodFormatChoice.Aac256));
+        t.Equal("kept: FLAC is converted", "None", FormatInfo.KeptAs(flac, IpodFormatChoice.Aac256).ToString());
         t.Equal("rules: DRM refused", "Unsupported Unknown 0 none",
             P(Song(AudioFormat.Aac, ".m4p", kbps: 128), IpodFormatChoice.Aac128));
         t.True("rules: needs conversion", FormatInfo.NeedsConversion(FormatInfo.PlanForIpod(flac))

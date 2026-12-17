@@ -166,6 +166,21 @@ internal static class TestPage
         })
         { IsActive = active };
 
+    /// <summary>
+    /// Saves empty choices of the person's own for the rig's iPod, so the page opens with nothing ticked (without them the
+    /// Selected lists show what is already on the iPod, see IpodFirstConnectionTests).
+    /// </summary>
+    public static void NothingTicked(IpodSyncRunnerTests.Rig rig) =>
+        rig.Records.Save(IpodSyncRunnerTests.Identity, new IpodDeviceRecord { Selection = new IpodSelection { ArtistsLinked = true } });
+
+    /// <summary>The overview's line for what happens (Add, Remove…), or null when there is none.</summary>
+    public static IpodOverviewNode? Line(this Wheelhouse.Presentation.ViewModels.IpodPageViewModel page, IpodPreviewKind kind) =>
+        page.OverviewLines.FirstOrDefault(l => l.Kind == kind);
+
+    /// <summary>The songs under that line, in the overview's order.</summary>
+    public static List<IpodOverviewNode> SongLines(this Wheelhouse.Presentation.ViewModels.IpodPageViewModel page, IpodPreviewKind kind) =>
+        page.Line(kind) is { } line ? line.Leaves().ToList() : [];
+
     /// <summary>Loads the page and waits for everything it started.</summary>
     public static async Task LoadAsync(Wheelhouse.Presentation.ViewModels.IpodPageViewModel page)
     {

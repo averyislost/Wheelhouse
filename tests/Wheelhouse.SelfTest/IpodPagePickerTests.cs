@@ -19,6 +19,7 @@ public static class IpodPagePickerTests
         r.Library.CreatePlaylist("Pop songs", new SmartRules { Rules = { new SmartRule(SmartField.Genre, SmartOperator.Is, "Pop") } });
 
         var spy = new PlanSpy();
+        TestPage.NothingTicked(r);
         using var page = TestPage.For(r, TestAccess.For(r, r.Runner, []), spy);
         await TestPage.LoadAsync(page);
         Lists(t, r, page);
@@ -44,6 +45,7 @@ public static class IpodPagePickerTests
         for (var i = 0; i < 30; i++) r.Library.CreatePlaylist($"List {i:00}");
         var spy = new PlanSpy();
         var access = new WrappedAccess(TestAccess.For(r, r.Runner, []));
+        TestPage.NothingTicked(r);
         using var page = TestPage.For(r, access, spy);
         await TestPage.LoadAsync(page);
         page.IsSelectedMode = true;
@@ -186,6 +188,7 @@ public static class IpodPagePickerTests
         for (var i = 0; i < 2500; i++) r.Library.CreatePlaylist($"List {i:0000}");
         var spy = new PlanSpy();
         var access = new WrappedAccess(TestAccess.For(r, r.Runner, []));
+        TestPage.NothingTicked(r);
         using var page = TestPage.For(r, access, spy);
         await TestPage.LoadAsync(page);
         page.IsSelectedMode = true;
@@ -262,6 +265,7 @@ public static class IpodPagePickerTests
         using var r = IpodSyncRunnerTests.MakeRig(dir, Enumerable.Range(1, 12).ToList(), 2, withPlayCounts: false);
         var spy = new PlanSpy();
         var access = new WrappedAccess(TestAccess.For(r, r.Runner, []));
+        TestPage.NothingTicked(r);
         using var page = TestPage.For(r, access, spy);
         await TestPage.LoadAsync(page);
         page.IsSelectedMode = true;
@@ -274,10 +278,10 @@ public static class IpodPagePickerTests
         page.TickAllCommand.Execute(IpodPickerList.Albums);
         await page.WhenIdleAsync();
         var saved = r.Records.Load(IpodSyncRunnerTests.Identity)!.Selection;
-        t.True("tick all: every album is ticked and no other list changes", AllTicked(page.Albums) && NoneTicked(page.Artists)
+        t.True("tick all: every album and so every artist is ticked, playlists and genres aren't", AllTicked(page.Albums) && AllTicked(page.Artists)
             && NoneTicked(page.Genres) && NoneTicked(page.Playlists));
-        t.True("tick all: the record and the plan get every album key", saved.AlbumKeys.ToHashSet().SetEquals(albums.Select(a => a.Key))
-            && saved.Artists.Count == 0 && spy.LastInput.Selection!.AlbumKeys.Count == albums.Count);
+        t.True("tick all: the record and the plan get every artist, so new albums are included", saved.AlbumKeys.Count == 0
+            && saved.Artists.ToHashSet().SetEquals(page.Artists.Select(a => a.Key)) && spy.LastInput.Chosen.Count == r.Library.Count);
         t.True("tick all: one save and one re-plan", access.SaveChoicesCalls == saves + 1 && spy.Calls == plans + 1,
             $"{access.SaveChoicesCalls - saves} saves, {spy.Calls - plans} plans");
         t.True("tick all: the header and the buttons follow", page.AlbumsHeader == $"Albums ({albums.Count} of {albums.Count} selected)"
@@ -316,15 +320,15 @@ public static class IpodPagePickerTests
         await page.WhenIdleAsync();
         t.True("show selected only: Tick all is off when every shown row is ticked", page.Albums.SequenceEqual([hidden])
             && !page.TickAllCommand.CanExecute(IpodPickerList.Albums) && page.UntickAllCommand.CanExecute(IpodPickerList.Albums));
-        t.True("tick all: a list with nothing shown has both off", page.Artists.Count == 0
-            && !page.TickAllCommand.CanExecute(IpodPickerList.Artists) && !page.UntickAllCommand.CanExecute(IpodPickerList.Artists));
+        t.True("tick all: a list with nothing shown has both off", page.Genres.Count == 0
+            && !page.TickAllCommand.CanExecute(IpodPickerList.Genres) && !page.UntickAllCommand.CanExecute(IpodPickerList.Genres));
+        t.True("show selected only: the artist of one ticked album shows as a dash", page.Artists is [{ State: IpodTick.Some }]);
         page.ShowSelectedOnly = false;
         await page.WhenIdleAsync();
 
         page.TickAllCommand.Execute(IpodPickerList.Artists);
         await page.WhenIdleAsync();
-        t.True("tick all on artists leaves the albums as they were", AllTicked(page.Artists) && hidden.IsTicked
-            && page.Albums.Count(a => a.IsTicked) == 1 && page.ArtistsHeader == $"Artists ({page.Artists.Count} of {page.Artists.Count} selected)");
+        t.True("tick all on artists ticks every album too", AllTicked(page.Artists) && AllTicked(page.Albums) && page.ArtistsHeader == $"Artists ({page.Artists.Count} of {page.Artists.Count} selected)");
     }
 
     /// <summary>
@@ -336,6 +340,7 @@ public static class IpodPagePickerTests
         using var r = IpodSyncRunnerTests.MakeRig(dir, Enumerable.Range(1, 12).ToList(), 2, withPlayCounts: false);
         var spy = new PlanSpy();
         var access = new WrappedAccess(TestAccess.For(r, r.Runner, []));
+        TestPage.NothingTicked(r);
         using var page = TestPage.For(r, access, spy);
         await TestPage.LoadAsync(page);
         page.IsSelectedMode = true;
@@ -345,13 +350,14 @@ public static class IpodPagePickerTests
 
         page.Albums[0].IsTicked = true;
         await page.WhenIdleAsync();
-        t.True("heading box: a dash when some rows are selected", page.AlbumsAllSelected is null && page.ArtistsAllSelected == false);
+        t.True("heading box: a dash when some rows are selected", page.AlbumsAllSelected is null && page.ArtistsAllSelected is null
+            && page.GenresAllSelected == false);
 
         var (saves, plans) = (access.SaveChoicesCalls, spy.Calls);
         page.AlbumsAllSelected = true;
         await page.WhenIdleAsync();
         t.True("heading box: ticking it selects every album, in one save and one re-plan", AllTicked(page.Albums) && page.AlbumsAllSelected == true
-            && NoneTicked(page.Artists) && access.SaveChoicesCalls == saves + 1 && spy.Calls == plans + 1,
+            && page.ArtistsAllSelected == true && access.SaveChoicesCalls == saves + 1 && spy.Calls == plans + 1,
             $"{access.SaveChoicesCalls - saves} saves, {spy.Calls - plans} plans");
 
         page.AlbumsAllSelected = false;
@@ -361,7 +367,8 @@ public static class IpodPagePickerTests
 
         page.ArtistsAllSelected = true;
         await page.WhenIdleAsync();
-        t.True("heading box: each list has its own", AllTicked(page.Artists) && page.ArtistsAllSelected == true && NoneTicked(page.Albums));
+        t.True("heading box: every artist is every album too, and no genre", AllTicked(page.Artists) && page.ArtistsAllSelected == true && AllTicked(page.Albums)
+            && NoneTicked(page.Genres));
 
         page.PickerSearch = "no list has this name";
         await page.WhenIdleAsync();
@@ -415,8 +422,8 @@ public static class IpodPagePickerTests
     private static IReadOnlyList<IpodPickerRowViewModel>[] Shown(IpodPageViewModel page) => [page.Playlists, page.Artists, page.Genres, page.Albums];
 
     private static bool Same(IReadOnlyList<IpodPickerRow> expected, IReadOnlyList<IpodPickerRowViewModel> actual) =>
-        expected.Select(x => (x.Key, x.Label, x.Ticked, IpodPageText.RowCount(x.Songs, x.Bytes)))
-            .SequenceEqual(actual.Select(x => (x.Key, x.Label, x.IsTicked, x.CountText)));
+        expected.Select(x => (x.Key, x.Label, x.Tick.Tick, IpodPageText.RowCount(x.Songs, x.Bytes)))
+            .SequenceEqual(actual.Select(x => (x.Key, x.Label, x.State, x.CountText)));
 
     private static void Lists(Check t, IpodSyncRunnerTests.Rig r, IpodPageViewModel page)
     {
@@ -454,7 +461,7 @@ public static class IpodPagePickerTests
         page.ShowSelectedOnly = true;
         await page.WhenIdleAsync();
         t.True("picker: Show selected only shows only ticked rows", page.Artists.SequenceEqual([zeta]) && page.Playlists.Count == 0
-            && page.Genres.Count == 0 && page.Albums.Count == 0);
+            && page.Genres.Count == 0 && page.Albums.Count > 0 && page.Albums.All(a => a.IsTicked));
         page.PickerSearch = "bee";
         await page.WhenIdleAsync();
         t.True("picker: Show selected only with a search that misses the ticked row shows nothing", Shown(page).All(l => l.Count == 0));
@@ -470,8 +477,8 @@ public static class IpodPagePickerTests
     private static async Task Ticks(Check t, IpodSyncRunnerTests.Rig r, IpodPageViewModel page, PlanSpy spy)
     {
         var artist = page.Artists.Single(a => a.Label == "The Zeta");
-        var album = page.Albums.First(a => a.Label.StartsWith("Alpha Album"));
         artist.IsTicked = true;
+        var album = page.Albums.First(a => !a.IsTicked);   // one by somebody else
         album.IsTicked = true;
         await page.WhenIdleAsync();
         var selection = new IpodSelection { Artists = ["The Zeta"], AlbumKeys = [album.Key] };
@@ -479,11 +486,11 @@ public static class IpodPagePickerTests
         var (songs, bytes) = IpodSyncSelection.Totals(r.Library, chosen);
         var artistSongs = IpodSyncSelection.Chosen(r.Library, IpodSyncMode.Selected, new IpodSelection { Artists = ["The Zeta"] }).Count;
         var albumSongs = IpodSyncSelection.Chosen(r.Library, IpodSyncMode.Selected, new IpodSelection { AlbumKeys = [album.Key] }).Count;
-        t.True("picker: the total counts songs shared by a ticked artist and album once",
-            page.PickerTotalText == IpodPageText.PickerTotal(songs, bytes, page.PickerFits) && songs < artistSongs + albumSongs && page.PickerFits,
+        t.True("picker: the total adds a ticked artist and an album by somebody else",
+            page.PickerTotalText == IpodPageText.PickerTotal(songs, bytes, page.PickerFits) && songs == artistSongs + albumSongs && page.PickerFits,
             page.PickerTotalText);
-        t.True("picker: the header says how many are ticked", page.ArtistsHeader.StartsWith("Artists (1 of ") && page.AlbumsHeader.StartsWith("Albums (1 of "),
-            page.ArtistsHeader);
+        t.True("picker: the header says how many are ticked", page.ArtistsHeader.StartsWith("Artists (2 of ") && page.AlbumsHeader.StartsWith("Albums (2 of "),
+            $"{page.ArtistsHeader} {page.AlbumsHeader}");
         var saved = r.Records.Load(Identity)?.Selection;
         t.True("picker: the ticks are saved in the record", saved is not null && saved.Artists.SequenceEqual(["The Zeta"]) && saved.AlbumKeys.SequenceEqual([album.Key]));
         t.True("picker: in Entire library mode the plan still syncs everything", spy.LastInput.Mode == IpodSyncMode.EntireLibrary
@@ -541,6 +548,6 @@ public static class IpodPagePickerTests
         await page.WhenIdleAsync();
         t.True("picker: a library change adds the new artist", page.Artists.Any(a => a.Label == "Brand New Artist"));
         t.True("picker: …and keeps the ticks on other rows", page.Artists.Single(a => a.Label == "The Zeta").IsTicked
-            && page.Albums.Count(a => a.IsTicked) == 1 && page.ArtistsHeader.StartsWith("Artists (1 of "));
+            && page.Albums.Count(a => a.IsTicked) == 2 && page.ArtistsHeader.StartsWith("Artists (2 of "));
     }
 }

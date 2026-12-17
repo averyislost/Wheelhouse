@@ -34,15 +34,6 @@ public partial class MessageWindow : Window
     public static bool Ask(Window? owner, string title, string message, string okLabel = "OK", string cancelLabel = "Cancel") =>
         Create(owner, title, message, okLabel, cancelLabel).ShowDialog() == true;
 
-    /// <summary>Asks a yes/no question with a list one click away ("Show the songs (3,790)"); true if the person chose
-    /// <paramref name="okLabel"/>. The list is virtualised, so thousands of lines are fine.</summary>
-    public static bool AskWithList(Window? owner, string title, string message, string okLabel, IReadOnlyList<string> items)
-    {
-        var w = Create(owner, title, message, okLabel, "Cancel");
-        w.AddList($"Show the songs ({items.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)})", items);
-        return w.ShowDialog() == true;
-    }
-
     /// <summary>Shows a message with a list one click away and one OK button.</summary>
     public static void InformWithList(Window? owner, string title, string message, string listHeader, IReadOnlyList<string> items)
     {

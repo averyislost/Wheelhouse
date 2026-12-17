@@ -160,7 +160,21 @@ public partial class MainWindow : Window
                 break;
             case "ipod-sync":
                 await page.WhenIdleAsync();
-                if (page.Sections.FirstOrDefault(s => s.Kind == Presentation.Sync.IpodPreviewKind.Add) is { } add) add.IsExpanded = true;
+                // The overview is modal: this runs once it's up.
+                _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+                {
+                    if (OwnedWindows.OfType<IpodOverviewWindow>().FirstOrDefault()?.DataContext is Presentation.ViewModels.IpodOverviewViewModel o) o.SyncNowCommand.Execute(null);
+                });
+                if (page.SyncCommand.CanExecute(null)) page.SyncCommand.Execute(null);
+                break;
+            case "ipod-overview" or "ipod-overview-open":
+                await page.WhenIdleAsync();
+                if (mode == "ipod-overview-open") _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+                {
+                    if (OwnedWindows.OfType<IpodOverviewWindow>().FirstOrDefault()?.DataContext is not Presentation.ViewModels.IpodOverviewViewModel { Rows.Count: > 0 } o) return;
+                    o.Rows[0].IsExpanded = true;
+                    if (o.Rows.Count > 1 && o.Rows[1].Depth == 1) o.Rows[1].IsExpanded = true;
+                });
                 if (page.SyncCommand.CanExecute(null)) page.SyncCommand.Execute(null);
                 break;
             case "ipod-selected":
