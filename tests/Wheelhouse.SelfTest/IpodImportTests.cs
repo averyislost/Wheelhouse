@@ -20,6 +20,7 @@ public static class IpodImportTests
         Console.WriteLine("Importing from the iPod (fake iPod):");
         FileNames(t);
         OnADrive(t);
+        FailedByAlbum(t);
         Comparing(t, dir);
         CopiesSongs(t, dir);
         KeepsWhatTheFileSays(t, dir);
@@ -27,6 +28,25 @@ public static class IpodImportTests
         Playlists(t, dir);
         PlaylistsThatStayApart(t, dir);
         Ticks(t, dir);
+    }
+
+    /// <summary>What couldn't be copied is listed by album.</summary>
+    private static void FailedByAlbum(Check t)
+    {
+        static IpodTrack Song(string title, string artist, string album) => new() { TrackId = 1, DbTrackId = 1,
+            Strings = new Dictionary<int, string> { [MhodType.Title] = title, [MhodType.Artist] = artist, [MhodType.Album] = album } };
+        IpodCopyFailure gone = new("its file is missing", "their files are missing"), other = new("something went wrong");
+        var better = Enumerable.Range(1, 11).Select(n => Song($"Song {n}", "3 Doors Down", n == 2 ? "the better life" : "The Better Life")).ToList();
+        void Says(string name, IReadOnlyList<string> lines, params string[] expected) => t.True("failed: " + name, lines.SequenceEqual(expected), string.Join(" | ", lines));
+        Says("a whole album is one line", IpodImportFailures.Lines(better.Select(s => (s, gone)).ToList(), better), "11 songs from \"The Better Life\" by 3 Doors Down weren't copied: their files are missing.");
+        Says("part of an album names the songs", IpodImportFailures.Lines([(better[0], gone), (better[4], gone)], better), "2 of 11 songs from \"The Better Life\" by 3 Doors Down weren't copied (\"Song 1\", \"Song 5\"): their files are missing.");
+        Says("… but not a long list of them", IpodImportFailures.Lines(better.Take(8).Select(s => (s, gone)).ToList(), better),
+            "8 of 11 songs from \"The Better Life\" by 3 Doors Down weren't copied (\"Song 1\", \"Song 2\", \"Song 3\", \"Song 4\", \"Song 5\" and 3 more): their files are missing.");
+        var loner = Song("Alone", "Bonobo", "Migration");
+        Says("one song keeps its name, other albums and reasons their own line", IpodImportFailures.Lines([(better[0], gone), (better[1], gone), (loner, gone), (better[2], other)], [.. better.Take(3), loner]),
+            "2 of 3 songs from \"The Better Life\" by 3 Doors Down weren't copied (\"Song 1\", \"Song 2\"): their files are missing.", "\"Alone\" wasn't copied: its file is missing.", "\"Song 3\" wasn't copied: something went wrong.");
+        Says("songs without names", IpodImportFailures.Lines([(Song("", "", ""), gone), (Song("", "", ""), gone)], [Song("", "", ""), Song("", "", "")]), "2 songs from \"Unknown Album\" by Unknown Artist weren't copied: their files are missing.");
+        Says("nothing failed", IpodImportFailures.Lines([], better));
     }
 
     /// <summary>A real iPod is a whole drive, unlike the folders of the other checks.</summary>

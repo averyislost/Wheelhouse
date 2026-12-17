@@ -33,6 +33,8 @@ public static class IpodPageHelpersTests
         t.Equal("layout: a medium page shows them two by two", 2, Wheelhouse.Presentation.ViewModels.IpodPageLayout.PickerColumns(600));
         t.Equal("layout: the narrowest page shows two, each at least the minimum width", 2, Wheelhouse.Presentation.ViewModels.IpodPageLayout.PickerColumns(392));
         t.Equal("layout: narrower still shows one list per row", 1, Wheelhouse.Presentation.ViewModels.IpodPageLayout.PickerColumns(300));
+        t.True("layout: On This iPod has its two lists side by side, except on a narrow page", !Wheelhouse.Presentation.ViewModels.IpodPageLayout.ContentsStacked(1103)
+            && !Wheelhouse.Presentation.ViewModels.IpodPageLayout.ContentsStacked(double.NaN) && Wheelhouse.Presentation.ViewModels.IpodPageLayout.ContentsStacked(500));
         t.Equal("layout: before the page is measured, the wide layout", 4, Wheelhouse.Presentation.ViewModels.IpodPageLayout.PickerColumns(double.NaN));
         t.True("layout: header buttons go below the name only on a narrow page",
             Wheelhouse.Presentation.ViewModels.IpodPageLayout.HeaderButtonsBelow(392) && !Wheelhouse.Presentation.ViewModels.IpodPageLayout.HeaderButtonsBelow(808)

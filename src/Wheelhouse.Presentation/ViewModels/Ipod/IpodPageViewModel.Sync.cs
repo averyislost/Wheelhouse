@@ -104,7 +104,19 @@ public sealed partial class IpodPageViewModel
 
     private string? _resultText;
     /// <summary>The line under the Sync button after a sync (or a refusal, or a failed eject).</summary>
-    public string? ResultText { get => _resultText; private set => Set(ref _resultText, value); }
+    public string? ResultText
+    {
+        get => _resultText;
+        private set
+        {
+            if (Set(ref _resultText, value)) OnPropertyChanged(nameof(ShowsResult));
+        }
+    }
+
+    private bool _resultIsOfContents;
+    /// <summary>The result and its problems are on the tab in front. What an import or removal says is only on On This iPod;
+    /// the rest is on both, as Sync… and Eject are above the tabs.</summary>
+    public bool ShowsResult => !string.IsNullOrEmpty(_resultText) && (_showsContents || !_resultIsOfContents);
 
     private bool _resultIsProblem;
     /// <summary>The result line reports a failure (the sync didn't happen, crashed, needs Start fresh) or an "updated,
@@ -117,10 +129,12 @@ public sealed partial class IpodPageViewModel
     public bool LastSyncFailed { get => _lastSyncFailed; private set => Set(ref _lastSyncFailed, value); }
 
     /// <summary>Sets the result line and whether it reports a problem, together.</summary>
-    private void ShowResult(string? text, bool problem)
+    private void ShowResult(string? text, bool problem, bool ofContents = false)
     {
+        _resultIsOfContents = ofContents;
         ResultText = text;
         ResultIsProblem = problem;
+        OnPropertyChanged(nameof(ShowsResult));   // also when the same words now belong to another tab
     }
 
     private IReadOnlyList<string> _problems = [];

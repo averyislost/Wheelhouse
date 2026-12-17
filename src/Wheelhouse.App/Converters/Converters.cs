@@ -143,6 +143,15 @@ public sealed class PickerColumnsConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+/// <summary>The On This iPod tab's width → whether the songs go under the playlists (IpodPageLayout.ContentsStacked).</summary>
+public sealed class ContentsStackedConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        Wheelhouse.Presentation.ViewModels.IpodPageLayout.ContentsStacked(value is double w ? w : double.NaN);
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>The iPod page's width → whether the header's buttons go under the name (IpodPageLayout.HeaderButtonsBelow).</summary>
 public sealed class HeaderButtonsBelowConverter : IValueConverter
 {

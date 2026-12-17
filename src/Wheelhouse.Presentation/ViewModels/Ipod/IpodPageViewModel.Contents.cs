@@ -29,6 +29,7 @@ public sealed partial class IpodPageViewModel
         {
             if (!Set(ref _showsContents, value)) return;
             OnPropertyChanged(nameof(ShowsSync));
+            OnPropertyChanged(nameof(ShowsResult));
             if (value && _contentsStale) ScheduleContents();
         }
     }
@@ -148,7 +149,7 @@ public sealed partial class IpodPageViewModel
         Track(allow);
         await allow.ConfigureAwait(true);
         if (_disposed || IsSyncing) return;   // a sync started meanwhile reads the record itself, and the reload after it
-        ShowResult(error ?? IpodPageText.Allowed(playlist.Name), problem: error is not null);
+        ShowResult(error ?? IpodPageText.Allowed(playlist.Name), problem: error is not null, ofContents: true);
         Problems = [];
         await LoadAsync().ConfigureAwait(true);
     }
@@ -178,7 +179,7 @@ public sealed partial class IpodPageViewModel
             {
                 var failed = !result.Done && !cts.IsCancellationRequested;
                 LastSyncFailed = failed;
-                ShowResult(result.Message, problem: failed);
+                ShowResult(result.Message, problem: failed, ofContents: true);
                 Problems = result.Problems;
                 whenDone?.Invoke();
                 _contentsStale = true;

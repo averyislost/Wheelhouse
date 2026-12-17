@@ -20,10 +20,10 @@ public static class IpodContentsTree
     }
 
     public static IReadOnlyList<IpodOverviewNode> Make(IReadOnlyList<IpodOnlySong> songs, Func<IpodOnlySong, bool> ticked) =>
-        songs.GroupBy(s => Artist(s.Song), StringComparer.CurrentCultureIgnoreCase).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase).Select(artist =>
+        songs.GroupBy(s => ArtistOf(s.Song), StringComparer.CurrentCultureIgnoreCase).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase).Select(artist =>
         {
             var id = "artist:" + artist.Key.ToLowerInvariant();
-            var albums = artist.GroupBy(s => Or(s.Song.Album, "Unknown Album"), StringComparer.CurrentCultureIgnoreCase)
+            var albums = artist.GroupBy(s => AlbumOf(s.Song), StringComparer.CurrentCultureIgnoreCase)
                 .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
                 .Select(album => Line($"{id}\u001f{album.Key.ToLowerInvariant()}", album.Key, album.ToList(), album
                     .OrderBy(s => s.Song.DiscNumber).ThenBy(s => s.Song.TrackNumber).ThenBy(s => s.Song.Title, StringComparer.CurrentCultureIgnoreCase)
@@ -53,6 +53,7 @@ public static class IpodContentsTree
     public static IReadOnlySet<string> Parents(IReadOnlyList<IpodOverviewNode> lines) =>
         lines.SelectMany(a => a.Children.Select(b => b.Id).Prepend(a.Id)).ToHashSet(StringComparer.Ordinal);
 
-    private static string Artist(IpodTrack s) => !string.IsNullOrWhiteSpace(s.AlbumArtist) ? s.AlbumArtist.Trim() : s.Compilation ? "Various Artists" : Or(s.Artist, "Unknown Artist");
+    public static string AlbumOf(IpodTrack s) => Or(s.Album, "Unknown Album");
+    public static string ArtistOf(IpodTrack s) => !string.IsNullOrWhiteSpace(s.AlbumArtist) ? s.AlbumArtist.Trim() : s.Compilation ? "Various Artists" : Or(s.Artist, "Unknown Artist");
     private static string Or(string? text, string other) => string.IsNullOrWhiteSpace(text) ? other : text.Trim();
 }

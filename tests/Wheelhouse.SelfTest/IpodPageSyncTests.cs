@@ -57,6 +57,10 @@ public static class IpodPageSyncTests
         }
 
         t.True("result: a plain success isn't a problem", !await SyncWith(() => Ok()) && page.ResultText is not null);
+        var onSync = page.ShowsResult;
+        page.ShowsContents = true;
+        t.True("result: a sync's is on both tabs (the Sync button is above them)", onSync && page.ShowsResult);
+        page.ShowsContents = false;
         t.True("result: \"updated, but…\" is a problem", await SyncWith(() => new IpodSyncResult(true,
             "Your iPod was updated, but Wheelhouse hit a problem afterwards (made up).", 1, 0, 0, [], null, null)));
         t.True("result: a sync that didn't happen is a problem", await SyncWith(() => new IpodSyncResult(false,

@@ -137,6 +137,14 @@ public static class IpodContentsTests
         await page.WhenIdleAsync();
         t.True("import: the one ticked song was copied and is in the library", r.Library.Snapshot().Count == 2 && !page.ResultIsProblem && page.ResultText is not null && !page.IsSyncing, page.ResultText);
         t.True("import: it has left the list; the rest is still unticked", c.Rows.Sum(x => x.Node.Leaves().Count()) == 10 && c.AllSongsTicked == false, c.SongsHeader);
+        var told = new List<string?>();
+        page.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+        var here = page.ShowsResult;
+        page.ShowsContents = false;
+        t.True("import: its result is on this tab, not on Sync", here && !page.ShowsResult && told.Contains(nameof(page.ShowsResult)));
+        page.ShowsContents = true;
+        await page.WhenIdleAsync();
+        t.True("import: … and still here on coming back", page.ShowsResult);
         t.True("import: it is linked to the iPod's song", r.Records.Load(Identity)!.Songs.Count == 1 && page.ShowsContents);
     }
 

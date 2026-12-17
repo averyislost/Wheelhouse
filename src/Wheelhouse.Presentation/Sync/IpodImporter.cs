@@ -71,6 +71,7 @@ public sealed class IpodImporter(MusicLibrary library, IIpodAccess access)
     {
         private readonly MusicLibrary _library = importer._library;
         private readonly List<string> _problems = [];
+        private readonly List<(IpodTrack Song, IpodCopyFailure Why)> _failed = [];
         private readonly List<IpodSongLink> _links = [];
         private readonly List<(Track Track, IpodTrack Song, SideValues Plays)> _waiting = [];
         private readonly Dictionary<ulong, long> _copied = [];
@@ -88,21 +89,25 @@ public sealed class IpodImporter(MusicLibrary library, IIpodAccess access)
                 {
                     if (ct.IsCancellationRequested) return "Stopped.";
                     var song = songs[i];
-                    progress?.Report(new IpodSyncProgress("Copying from your iPod", i, songs.Count, NameOf(song)));
+                    progress?.Report(new IpodSyncProgress("Copying from your iPod", i, songs.Count, IpodImportFailures.NameOf(song)));
                     try { CopyOne(song, ct); }
                     catch (OperationCanceledException) { return "Stopped."; }
                     catch (Exception e) when (e is not OutOfMemoryException)
                     {
                         if (!importer._access.IsPresent(request.Snapshot.Root)) return "The iPod was unplugged.";
                         if (IsDiskFull(e)) return "The disk is full.";
-                        _problems.Add($"\"{NameOf(song)}\" wasn't copied: {Reason(e)}.");
+                        _failed.Add((song, Reason(e)));
                     }
                     if (Environment.TickCount64 - _lastAdded >= AddEvery) AddToLibrary();
                 }
                 progress?.Report(new IpodSyncProgress("Copying from your iPod", songs.Count, songs.Count, null));
                 return null;
             }
-            finally { AddToLibrary(); }
+            finally
+            {
+                AddToLibrary();
+                _problems.AddRange(IpodImportFailures.Lines(_failed, songs));
+            }
         }
 
         private void CopyOne(IpodTrack song, CancellationToken ct)
@@ -256,7 +261,6 @@ public sealed class IpodImporter(MusicLibrary library, IIpodAccess access)
         }
 
         private static string Songs(int n) => n == 1 ? "1 song" : $"{n:N0} songs";
-        private static string NameOf(IpodTrack s) => string.IsNullOrWhiteSpace(s.Title) ? "Untitled song" : s.Title;
     }
 
     private readonly MusicLibrary _library = library;
@@ -305,13 +309,13 @@ public sealed class IpodImporter(MusicLibrary library, IIpodAccess access)
 
     private static bool IsDiskFull(Exception e) => e is IOException && (e.HResult & 0xFFFF) is 112 or 39;   // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL
 
-    private static string Reason(Exception e) => e switch
+    private static IpodCopyFailure Reason(Exception e) => e switch
     {
-        FileNotFoundException or DirectoryNotFoundException => "its file is missing on the iPod",
-        PathTooLongException => "the folder is too deep",
-        UnauthorizedAccessException => "Windows didn't allow writing there",
-        IOException => "the file couldn't be read or written",
-        _ => "something went wrong",
+        FileNotFoundException or DirectoryNotFoundException => new("its file is missing on the iPod", "their files are missing on the iPod"),
+        PathTooLongException => new("the folder is too deep"),
+        UnauthorizedAccessException => new("Windows didn't allow writing there"),
+        IOException => new("the file couldn't be read or written", "the files couldn't be read or written"),
+        _ => new("something went wrong"),
     };
 
     private static void TryDelete(string path)

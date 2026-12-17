@@ -258,8 +258,8 @@
                     </StackPanel>
                 </Border>
 
-                <!-- ================= After a sync ================= -->
-                <StackPanel Margin="0,12,0,0" Visibility="{Binding ResultText, Converter={StaticResource NotEmptyToVis}}">
+                <!-- ================= After a sync, import or removal (ShowsResult: on which tab) ================= -->
+                <StackPanel Margin="0,12,0,0" Visibility="{Binding ShowsResult, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="{Binding ResultText}" TextWrapping="Wrap" FontWeight="SemiBold">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">

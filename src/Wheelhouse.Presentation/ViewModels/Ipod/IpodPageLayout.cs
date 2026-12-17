@@ -24,6 +24,12 @@ public static class IpodPageLayout
 
     private static double Needed(int columns) => columns * PickerListMinWidth + (columns - 1) * PickerGap;
 
+    /// <summary>From this width the On This iPod tab has the playlists and the songs side by side.</summary>
+    public const double ContentsSideBySideWidth = 700;
+
+    /// <summary>Whether the On This iPod tab puts the songs under the playlists instead of beside them.</summary>
+    public static bool ContentsStacked(double width) => !double.IsNaN(width) && width > 0 && width < ContentsSideBySideWidth;
+
     /// <summary>Whether the header's buttons go on their own row.</summary>
     public static bool HeaderButtonsBelow(double width) =>
         !double.IsNaN(width) && width > 0 && width < HeaderButtonsBelowWidth;

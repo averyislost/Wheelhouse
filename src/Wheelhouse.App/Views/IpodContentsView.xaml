@@ -10,15 +10,11 @@
         <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
         <conv:NotEmptyToVisibilityConverter x:Key="NotEmptyToVis" />
         <conv:DepthToMarginConverter x:Key="DepthToMargin" />
+        <conv:ContentsStackedConverter x:Key="Stacked" />
 
         <Style x:Key="Muted" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
             <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
-        <Style x:Key="FieldLabel" TargetType="TextBlock" BasedOn="{StaticResource Muted}">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Margin" Value="1,0,0,3" />
-            <Setter Property="TextWrapping" Value="NoWrap" />
         </Style>
         <Style x:Key="HeadingCheck" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
             <Setter Property="IsThreeState" Value="False" />
@@ -79,7 +75,6 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="22" />
                     <ColumnDefinition Width="28" />
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -89,10 +84,9 @@
                 <!-- A dash when some of the songs under the line are ticked. -->
                 <CheckBox Grid.Column="1" IsChecked="{Binding IsTicked}" IsThreeState="False" Focusable="False" VerticalAlignment="Center"
                           AutomationProperties.Name="{Binding Title}" Visibility="{Binding CanUntick, Converter={StaticResource BoolToVis}}" />
-                <TextBlock x:Name="TitleText" Grid.Column="2" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" MaxWidth="420" />
-                <TextBlock Grid.Column="3" Text="{Binding Detail}" Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="12,0,0,0"
-                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                <TextBlock Grid.Column="4" Text="{Binding SizeText}" Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="12,0,4,0"
+                <!-- One text, so that the title has all the room and only what is left goes to the detail. -->
+                <TextBlock Grid.Column="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"><Run x:Name="TitleText" Text="{Binding Title, Mode=OneWay}" /><Run Text="&#x2003;" /><Run Text="{Binding Detail, Mode=OneWay}" Foreground="{DynamicResource TextMuted}" FontSize="12" /></TextBlock>
+                <TextBlock Grid.Column="3" Text="{Binding SizeText}" Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="12,0,4,0"
                            VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
             </Grid>
             <DataTemplate.Triggers>
@@ -114,13 +108,34 @@
         <TextBlock Text="Comparing this iPod with your library…" Style="{StaticResource Muted}" Margin="0,6,0,0"
                    Visibility="{Binding IsReady, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
 
-        <StackPanel Visibility="{Binding IsReady, Converter={StaticResource BoolToVis}}">
+        <!-- Playlists and songs side by side; on a narrow page (IpodPageLayout.ContentsStacked) the songs go underneath. -->
+        <Grid x:Name="Sides" Visibility="{Binding IsReady, Converter={StaticResource BoolToVis}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*" />
+                <ColumnDefinition Width="28" />
+                <ColumnDefinition Width="3*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <!-- ================= Playlists ================= -->
-            <CheckBox Style="{StaticResource HeadingCheck}" IsChecked="{Binding AllPlaylistsTicked}" AutomationProperties.Name="Select all playlists on this iPod" Margin="11,4,0,8">
+            <StackPanel>
+            <StackPanel.Style>
+                <Style TargetType="StackPanel">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ActualWidth, ElementName=Sides, Converter={StaticResource Stacked}}" Value="True">
+                            <Setter Property="Grid.ColumnSpan" Value="3" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </StackPanel.Style>
+            <!-- As tall as the songs' heading with its search box, so that both lists start on one line. -->
+            <CheckBox Style="{StaticResource HeadingCheck}" IsChecked="{Binding AllPlaylistsTicked}" AutomationProperties.Name="Select all playlists on this iPod" Height="34" Margin="11,0,0,8">
                 <TextBlock Text="{Binding PlaylistsHeader}" Style="{StaticResource Heading}" />
             </CheckBox>
             <TextBlock Text="{Binding PlaylistsSummary}" Style="{StaticResource Muted}" Margin="2,0,0,8" Visibility="{Binding PlaylistsSummary, Converter={StaticResource NotEmptyToVis}}" />
-            <ListBox x:Name="PlaylistLines" Style="{StaticResource PlainList}" MaxHeight="300" ItemsSource="{Binding Playlists}" ItemTemplate="{StaticResource PlaylistRow}"
+            <ListBox x:Name="PlaylistLines" Style="{StaticResource PlainList}" MaxHeight="420" ItemsSource="{Binding Playlists}" ItemTemplate="{StaticResource PlaylistRow}"
                      ItemContainerStyle="{StaticResource PlaylistItem}" AutomationProperties.Name="Playlists on this iPod"
                      Visibility="{Binding Playlists.Count, Converter={StaticResource NotEmptyToVis}}"
                      MouseLeftButtonUp="OnPlaylistClick" PreviewKeyDown="OnPlaylistKeyDown" />
@@ -149,16 +164,35 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </StackPanel>
+            </StackPanel>
 
             <!-- ================= Songs ================= -->
-            <TextBlock Text="{Binding SongsHeader}" Style="{StaticResource Heading}" Margin="2,26,0,8" />
+            <StackPanel>
+            <StackPanel.Style>
+                <Style TargetType="StackPanel">
+                    <Setter Property="Grid.Column" Value="2" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ActualWidth, ElementName=Sides, Converter={StaticResource Stacked}}" Value="True">
+                            <Setter Property="Grid.Column" Value="0" />
+                            <Setter Property="Grid.ColumnSpan" Value="3" />
+                            <Setter Property="Grid.Row" Value="1" />
+                            <Setter Property="Margin" Value="0,24,0,0" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </StackPanel.Style>
+            <DockPanel Height="34" Margin="0,0,0,8">
+                <TextBox DockPanel.Dock="Right" Style="{StaticResource SearchBox}" Tag="Search these songs" Width="180" Margin="12,0,0,0" AutomationProperties.Name="Search the songs not in Wheelhouse"
+                         Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=200}" Visibility="{Binding HasSongs, Converter={StaticResource BoolToVis}}" />
+                <CheckBox Style="{StaticResource HeadingCheck}" IsChecked="{Binding AllSongsTicked}" AutomationProperties.Name="Select all songs shown" Margin="11,0,0,0" VerticalAlignment="Center"
+                          Visibility="{Binding HasSongs, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="{Binding SongsHeader}" Style="{StaticResource Heading}" TextTrimming="CharacterEllipsis" />
+                </CheckBox>
+                <TextBlock Text="{Binding SongsHeader}" Style="{StaticResource Heading}" Margin="2,0,0,0" VerticalAlignment="Center"
+                           Visibility="{Binding HasSongs, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+            </DockPanel>
             <TextBlock Text="{Binding SongsSummary}" Style="{StaticResource Muted}" Margin="2,0,0,0" Visibility="{Binding SongsSummary, Converter={StaticResource NotEmptyToVis}}" />
             <StackPanel Visibility="{Binding HasSongs, Converter={StaticResource BoolToVis}}">
-                <WrapPanel Margin="0,0,0,2">
-                    <CheckBox Style="{StaticResource HeadingCheck}" IsChecked="{Binding AllSongsTicked}" Content="All" AutomationProperties.Name="Select all songs shown" Margin="11,0,20,8" VerticalAlignment="Center" />
-                    <TextBox Style="{StaticResource SearchBox}" Tag="Search these songs" Width="300" Margin="0,0,0,8" AutomationProperties.Name="Search the songs not in Wheelhouse"
-                             Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=200}" />
-                </WrapPanel>
                 <TextBlock Text="No songs match your search." Style="{StaticResource Muted}" Margin="2,4,0,8" Visibility="{Binding NothingFound, Converter={StaticResource BoolToVis}}" />
                 <!-- One flat, virtualised list: an open artist's albums, and an open album's songs, are rows under it. -->
                 <ListBox x:Name="SongLines" Style="{StaticResource PlainList}" MaxHeight="420" ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource SongRow}"
@@ -166,14 +200,10 @@
                          Visibility="{Binding NothingFound, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"
                          MouseLeftButtonUp="OnSongClick" PreviewKeyDown="OnSongKeyDown" />
                 <!-- ================= Where copied songs go (as on the CD page) ================= -->
-                <Grid Margin="0,14,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Margin="0,0,20,0">
-                        <TextBlock Text="Folders" Style="{StaticResource FieldLabel}" />
-                        <ComboBox ItemsSource="{Binding FolderLayouts}" SelectedItem="{Binding SelectedFolderLayout}" DisplayMemberPath="Label" Width="190"
+                <StackPanel Margin="0,12,0,0">
+                    <DockPanel>
+                        <TextBlock Text="Folders:" VerticalAlignment="Center" Margin="1,0,8,0" />
+                        <ComboBox HorizontalAlignment="Left" ItemsSource="{Binding FolderLayouts}" SelectedItem="{Binding SelectedFolderLayout}" DisplayMemberPath="Label" Width="190"
                                   ToolTip="{Binding SelectedFolderLayout.Description}" AutomationProperties.Name="Folders">
                             <ComboBox.ItemContainerStyle>
                                 <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
@@ -181,8 +211,8 @@
                                 </Style>
                             </ComboBox.ItemContainerStyle>
                         </ComboBox>
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Bottom">
+                    </DockPanel>
+                    <StackPanel Margin="0,6,0,0">
                         <DockPanel>
                             <TextBlock Text="Import to:" VerticalAlignment="Center" Margin="1,0,6,0" />
                             <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Change…" Command="{Binding ChangeFolderCommand}" Padding="8,3"
@@ -194,10 +224,11 @@
                             <TextBlock Text="{Binding ExamplePath}" ToolTip="{Binding ExamplePath}" FontSize="12" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis" />
                         </DockPanel>
                     </StackPanel>
-                </Grid>
+                </StackPanel>
                 <Button Style="{StaticResource AccentButton}" Content="{Binding ImportSongsText}" Command="{Binding ImportSongsCommand}" HorizontalAlignment="Left" Margin="0,16,0,0"
                         ToolTip="{Binding ImportSongsOffReason}" ToolTipService.ShowOnDisabled="True" />
             </StackPanel>
-        </StackPanel>
+            </StackPanel>
+        </Grid>
     </StackPanel>
 </UserControl>

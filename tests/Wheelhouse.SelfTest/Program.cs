@@ -17,13 +17,15 @@ using Wheelhouse.SelfTest;
 // (and, with a FireWire GUID, whether the stored HASH58 signature verifies).
 // The check runs (`--ipod`, or a media folder) get their own temp folder, so two runs at once don't share the iPod
 // writer lock. Commands that work on a real iPod keep the usual temp folder (and so the real lock).
-if (args.Length >= 1 && (args[0] is "--ipod" or "--cd-media" || !args[0].StartsWith("--", StringComparison.Ordinal))) TestTemp.Isolate();
+if (args.Length >= 1 && (args[0] is "--ipod" or "--only" or "--cd-media" || !args[0].StartsWith("--", StringComparison.Ordinal))) TestTemp.Isolate();
 if (args.Length == 1 && args[0] == "--ipod")
 {
     var ipod = new Check();
     IpodTests.Run(ipod);
     return ipod.Summary();
 }
+// `-- --only <name,name,…>`: only these groups of checks ("IpodImport,IpodContents" = IpodImportTests and IpodContentsTests).
+if (args.Length == 2 && args[0] == "--only") return OnlyChecks.Run(args[1]);
 // `-- --cd-media <ffmpeg.exe> [full ffmpeg.exe]`: imports a made-up CD of tones with the real converter, in a temp folder,
 // and reads the files back. No CD drive, no network. Wheelhouse's own small ffmpeg can't write raw samples, so checking it
 // needs a full build as the second path.
