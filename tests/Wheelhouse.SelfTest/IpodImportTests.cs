@@ -19,6 +19,7 @@ public static class IpodImportTests
     {
         Console.WriteLine("Importing from the iPod (fake iPod):");
         FileNames(t);
+        OnADrive(t);
         Comparing(t, dir);
         CopiesSongs(t, dir);
         KeepsWhatTheFileSays(t, dir);
@@ -26,6 +27,16 @@ public static class IpodImportTests
         Playlists(t, dir);
         PlaylistsThatStayApart(t, dir);
         Ticks(t, dir);
+    }
+
+    /// <summary>A real iPod is a whole drive, unlike the folders of the other checks.</summary>
+    private static void OnADrive(Check t)
+    {
+        t.True("drive: a song on an iPod that is a whole drive is on it", IpodImporter.IsInside(@"E:\", @"E:\iPod_Control\Music\F01\3 Do.m4a") && IpodImporter.IsInside(@"e:\", @"E:\iPod_Control\Music\F01\3 Do.m4a"));
+        t.True("drive: so are the drive itself and a folder on it", IpodImporter.IsInside(@"E:\", @"E:\") && IpodImporter.IsInside(@"E:\", @"E:\Songs") && IpodImporter.IsInside(@"E:\", @"E:\Songs\"));
+        t.True("drive: another drive isn't", !IpodImporter.IsInside(@"E:\", @"D:\Music") && !IpodImporter.IsInside(@"E:\", @"D:\"));
+        t.True("drive: an iPod in a folder works the same", IpodImporter.IsInside(@"C:\ipod", @"C:\ipod\Songs") && IpodImporter.IsInside(@"C:\ipod\", @"C:\ipod")
+            && !IpodImporter.IsInside(@"C:\ipod", @"C:\ipod2\Songs") && !IpodImporter.IsInside(@"C:\ipod", @"C:\ipod\..\secret.mp3"));
     }
 
     /// <summary>A rig whose iPod songs are real (silent) MP3s without any tags.</summary>

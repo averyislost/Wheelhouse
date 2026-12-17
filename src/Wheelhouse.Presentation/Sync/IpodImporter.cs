@@ -55,8 +55,7 @@ public sealed class IpodImporter(MusicLibrary library, IIpodAccess access)
     private string? WhyNotThere(IpodImportRequest request, List<IpodTrack> songs)
     {
         if (request.Folder is not { Length: > 0 } folder) return "Choose a folder for the songs first.";
-        var ipod = Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.Snapshot.Root)) + Path.DirectorySeparatorChar;
-        if ((Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar).StartsWith(ipod, StringComparison.OrdinalIgnoreCase))
+        if (IsInside(request.Snapshot.Root, folder))
             return "That folder is on the iPod itself. Choose one on this PC.";
         try { Directory.CreateDirectory(folder); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
@@ -150,9 +149,8 @@ public sealed class IpodImporter(MusicLibrary library, IIpodAccess access)
         /// <summary>The song's file, which must really be on the iPod.</summary>
         private string SourceOf(IpodTrack song)
         {
-            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.Snapshot.Root)) + Path.DirectorySeparatorChar;
             var path = Path.GetFullPath(IpodDevice.LocationToPath(request.Snapshot.Root, song.Location ?? ""));
-            if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) throw new FileNotFoundException();
+            if (!IsInside(request.Snapshot.Root, path) || !File.Exists(path)) throw new FileNotFoundException();
             return path;
         }
 
@@ -295,6 +293,14 @@ public sealed class IpodImporter(MusicLibrary library, IIpodAccess access)
         t.SkipCount = (int)Math.Min(p.SkipCount, int.MaxValue);
         t.LastPlayedUtc = plays.LastPlayedUnix > 0 ? DateTimeOffset.FromUnixTimeSeconds(plays.LastPlayedUnix).UtcDateTime : null;
         if (addedUnix > 0 && DateTimeOffset.FromUnixTimeSeconds(addedUnix).UtcDateTime is var added && added <= DateTime.UtcNow) t.DateAddedUtc = added;
+    }
+
+    /// <summary>Whether a path is the folder <paramref name="root"/> or in it. A real iPod's root is a whole drive ("E:\"), which
+    /// keeps its separator when trimmed.</summary>
+    internal static bool IsInside(string root, string path)
+    {
+        static string Closed(string p) => Path.GetFullPath(p).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return Closed(path).StartsWith(Closed(root), StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsDiskFull(Exception e) => e is IOException && (e.HResult & 0xFFFF) is 112 or 39;   // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL
