@@ -58,6 +58,7 @@ public static class MainViewModelDeviceTests
         await LabelChanged(t, dir);
         await TwoIpods(t, dir);
         await StopAll(t, dir);
+        await CloseDuringImport(t, dir);
         await Ejected(t, dir);
         await DisposeIsSafe(t, dir);
     }
@@ -231,6 +232,28 @@ public static class MainViewModelDeviceTests
         t.True("close: answering yes stops the running sync before the window closes", mayClose && s.Runner.Cancelled.Count == 2
             && s.Runner.Cancelled[1] && !s.Vm.IsSyncingAnyIpod);
         await second;
+    }
+
+    /// <summary>Closing the window while an import runs asks about the import.</summary>
+    private static async Task CloseDuringImport(Check t, string dir)
+    {
+        using var a = IpodImportTests.RealRig(dir, [5]);
+        using var s = Make(a);
+        s.Watcher.Set(a.Root);
+        s.Vm.SelectedSource = s.Vm.DeviceSources[0];
+        var page = s.Pages[a.Root];
+        page.ShowsContents = true;
+        page.Options.Settings.IpodImportFolder = Path.Combine(a.Work, "imported");
+        await page.WhenIdleAsync();
+        using var gate = new ManualResetEventSlim(false);
+        a.Library.Changed += (_, _) => gate.Wait(TimeSpan.FromSeconds(10));   // holds the import where it adds its songs
+        var import = page.Contents.ImportSongsAsync();
+        s.Ui.ConfirmAnswer = false;
+        t.True("close: an import is asked about in its own words", page.IsSyncing && !await s.Vm.StopSyncsForCloseAsync() && s.Ui.Confirms.Single().Title == "Stop the import?");
+        gate.Set();
+        await import;
+        await page.WhenIdleAsync();
+        t.True("close: answering no lets it finish", a.Library.Snapshot().Count == 12, page.ResultText);
     }
 
     private static async Task Ejected(Check t, string dir)

@@ -65,7 +65,7 @@ public partial class App : Application
         var libraryFolder = DataFolder;
         var artworkFolder = Path.Combine(DataFolder, "ArtworkCache");
 #if DEBUG
-        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=ipod|ipod-review|ipod-sync|ipod-selected|ipod-unsupported|music shows a
+        // Debug builds only: WHEELHOUSE_DEBUG_OPEN=ipod|ipod-review|ipod-sync|ipod-selected|ipod-contents|ipod-unsupported|music shows a
         // practice iPod instead of real ones (screenshots; "music" stays on the Music view, "recent" opens Recently Added, "artists", "albums" and "genres" those pages; "ipod-unsupported" shows it as
         // an iPod nano (4th generation), so Sync is off with its reason), and WHEELHOUSE_DEBUG_THEME=Dark|Light picks the theme for this run.
         // "cd" adds a practice CD and shows its page; "cd-play" plays it (muted); "cd-import" imports it, into the temp folder;
@@ -155,14 +155,14 @@ public partial class App : Application
             var ffmpeg = Wheelhouse.Core.Conversion.FfmpegLocator.Find();
             var converter = ffmpeg is null ? null : new Wheelhouse.Core.Conversion.FfmpegConverter(ffmpeg);
             var runner = new IpodSyncRunner(_library, records, editor, guid, model, converter: converter);   // backups: the usual %LOCALAPPDATA% place
-            var access = new IpodAccess(records, runner, guid, model, DriveEject.Eject);
+            var access = new IpodAccess(records, runner, guid, model, DriveEject.Eject, new IpodPlaylistRemover(records, guid, model));
             _viewModel.IpodLinkedSongs = records.LinkedLibraryIds;   // read-only: warns before songs leave the library
             _recycler = new ShellFileRecycler();   // Recycle Bin only; not offered in the practice mode
             _viewModel.Recycler = _recycler;
             DriveEject.ProtectedPaths = () => [DataFolder, .. library.WatchFolders];
             var watcher = new IpodWatcher();
             _ipodWatcher = watcher;
-            var pageOptions = new IpodPageOptions { CanConvert = converter is not null };
+            var pageOptions = new IpodPageOptions { CanConvert = converter is not null, Settings = settings, SaveSettings = () => settingsStore.Save(settings) };
             _viewModel.AttachIpods(watcher, root => new IpodPageViewModel(root, library, access, ui, pageOptions));
             watcher.Start();
 
@@ -209,7 +209,7 @@ public partial class App : Application
     }
 
     /// <summary>Debug builds: the WHEELHOUSE_DEBUG_OPEN practice mode ("ipod", "ipod-review", "ipod-sync",
-    /// "ipod-selected", "ipod-unsupported", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover"), else null. Always null in Release.</summary>
+    /// "ipod-selected", "ipod-contents", "ipod-unsupported", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover"), else null. Always null in Release.</summary>
     public static string? PracticeOpen { get; private set; }
 
     /// <summary>Debug builds with WHEELHOUSE_DEBUG_OPEN=ipod…: the page shows a practice iPod made in %TEMP%.</summary>
@@ -250,7 +250,9 @@ public partial class App : Application
         var access = new Practice.PracticeIpodAccess(Practice.FakeIpod.DevicesFolder, Practice.FakeIpod.ModelFor(PracticeOpen));
         var watcher = new Practice.FakeIpodWatcher(root);
         // Timing for screenshots runs: the page's background and UI steps, and any time the UI thread was stuck.
-        var options = new IpodPageOptions { Trace = Log.Info };
+        // Songs copied from the practice iPod go to this run's temp folder, never to the real music folder.
+        settings.IpodImportFolder = Directory.CreateDirectory(Path.Combine(_debugFolder!, "ipod-music")).FullName;
+        var options = new IpodPageOptions { Trace = Log.Info, Settings = settings, SaveSettings = saveSettings };
         _viewModel!.AttachIpods(watcher, r => new IpodPageViewModel(r, library, access, ui, options));
         watcher.Start();
         if (PracticeOpen is "cd" or "cd-play" or "cd-import" or "cd-cover") AttachPracticeCd(library, access, ui, settings, saveSettings, cdPlayback);

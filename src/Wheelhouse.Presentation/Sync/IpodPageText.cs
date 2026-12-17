@@ -1,6 +1,7 @@
 using System.Globalization;
 using Wheelhouse.Core.Formats;
 using Wheelhouse.Core.Util;
+using Wheelhouse.IPod.ITunesDb;
 
 namespace Wheelhouse.Presentation.Sync;
 
@@ -107,6 +108,47 @@ public static class IpodPageText
     /// <summary>Added to the result line when "Eject when done" couldn't run because the iPod was being read again.</summary>
     public const string EjectSkipped = "Wheelhouse didn't eject the iPod because it was still reading it. Press Eject when you're ready.";
     /// <summary>Shown before the first progress report arrives.</summary>
+    // ---------- On This iPod ----------
+
+    public const string BusyNow = "Wheelhouse is busy with this iPod.";
+    public const string NotNoted = "Wheelhouse couldn't save where these came from. The next sync finds the songs by name instead.";
+    public const string SyncFirst = "Wheelhouse is using a backup copy of what it knows about this iPod. Sync it once, then try again.";
+    public static string WorkStopped(string reason) => "Something went wrong: " + reason;
+
+    /// <summary>"Kept off this iPod: Gym, Run and 2 more. …"</summary>
+    public static string KeptOff(IReadOnlyList<string> names) =>
+        $"Kept off this iPod: {string.Join(", ", names.Take(3))}{(names.Count > 3 ? $" and {names.Count - 3:N0} more" : "")}. Change this under On This iPod.";
+    public static string Allowed(string name) => $"\"{name}\" can go on this iPod again with the next sync.";
+
+    /// <summary>"42 songs · Only on this iPod · 4 songs not in your library".</summary>
+    public static string PlaylistLine(IpodListedPlaylist p)
+    {
+        if (p.Kind == IpodPlaylistKind.Folder) return "Folder";
+        var parts = new List<string> { TimeFormat.Count(p.Songs.Count, "song", "songs") };
+        if (p.Kind == IpodPlaylistKind.Podcasts) return parts[0];
+        if (p.Kind == IpodPlaylistKind.Smart) parts.Add("Smart playlist");
+        if (p.Kind == IpodPlaylistKind.Genius) parts.Add("Genius playlist");
+        parts.Add(p.LibraryPlaylist is null ? "Only on this iPod" : "Also in Wheelhouse");
+        if (p.Missing > 0) parts.Add($"{TimeFormat.Count(p.Missing, "song", "songs")} not in your library");
+        return string.Join(" · ", parts);
+    }
+
+    public static string WillCopy(int songs, long bytes, string folder) =>
+        $"{TimeFormat.Count(songs, "song", "songs")} ({TimeFormat.Size(bytes)}) will be copied to {folder} first.";
+    /// <param name="onIpodToo">The next sync makes the iPod's playlist the same.</param>
+    public static string WillLack(int songs, bool onIpodToo) => $"{TimeFormat.Count(songs, "song", "songs")} will be left out."
+        + (onIpodToo ? " The next sync then makes the playlist on your iPod the same." : "");
+
+    public static string RemovePlaylistsTitle(IReadOnlyList<IpodListedPlaylist> p) => p.Count == 1 ? "Remove this playlist from your iPod?" : $"Remove {p.Count:N0} playlists from your iPod?";
+    public static string RemovePlaylistsQuestion(IReadOnlyList<IpodListedPlaylist> p)
+    {
+        var names = string.Join("\n", p.Take(12).Select(x => "•  " + (string.IsNullOrWhiteSpace(x.Name) ? "Untitled playlist" : x.Name)))
+            + (p.Count > 12 ? $"\n…and {p.Count - 12:N0} more" : "");
+        return names + "\n\nThis happens right away. The songs stay on the iPod."
+            + (p.All(x => x.LibraryPlaylist is null) ? "" : p.Count == 1 ? " The playlist stays in Wheelhouse, and syncs leave it off this iPod from now on."
+                : " Playlists that are also in Wheelhouse stay there, and syncs leave them off this iPod from now on.");
+    }
+
     public const string Starting = "Starting the sync…";
 
     // ---------- First connection ----------

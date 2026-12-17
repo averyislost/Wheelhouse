@@ -21,6 +21,9 @@ public sealed class IpodDeviceRecord
     public string? ModelNumber { get; set; }
     public List<IpodSongLink> Songs { get; set; } = [];
     public List<IpodPlaylistLink> Playlists { get; set; } = [];
+    /// <summary>Library playlists that aren't made on this iPod: it was taken off there, or the iPod has its own version
+    /// that Wheelhouse can't change. Their songs are synced as before. Older records have none.</summary>
+    public List<long> KeptOffPlaylists { get; set; } = [];
     /// <summary>iPod songs the user chose to keep in Review (persistent ids); not asked about again.</summary>
     public List<ulong> KeptUnmatched { get; set; } = [];
     /// <summary>The target format (<see cref="Wheelhouse.Core.Formats.IpodFormatChoices.Key"/>); default "alac".</summary>
@@ -37,6 +40,9 @@ public sealed class IpodDeviceRecord
     [System.Text.Json.Serialization.JsonIgnore]
     public bool LoadedFromBackup { get; set; }
 
+    /// <summary>The notes of an iPod that was never synced: its ticks follow what is on it (<see cref="IpodFirstMatch"/>).</summary>
+    public static IpodDeviceRecord ForNewIpod() => new() { Selection = new IpodSelection { ArtistsLinked = true, FollowIpod = true } };
+
     /// <summary>A hand-edited or damaged file may say null for a list or the format: read those as the defaults.</summary>
     internal IpodDeviceRecord WithoutNulls()
     {
@@ -49,6 +55,7 @@ public sealed class IpodDeviceRecord
         Selection.FoundOnIpod ??= [];
         Songs ??= [];
         Playlists ??= [];
+        KeptOffPlaylists ??= [];
         KeptUnmatched ??= [];
         ConvertTo ??= "alac";
         Overrides = (Overrides ?? []).Where(o => o is not null).ToList();

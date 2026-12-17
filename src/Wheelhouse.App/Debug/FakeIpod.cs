@@ -28,10 +28,11 @@ public static class FakeIpod
     /// With WHEELHOUSE_DEBUG_LIBRARY=<n> (say 50000) the library is n made-up songs instead of a copy of the real one.
     /// "ipod-overview" opens the Sync Overview, "ipod-overview-open" with its first line and album open; "ipod-sync" goes through it and starts the scripted sync.
     /// "ipod-unsupported" shows the practice iPod as an iPod nano (4th generation), so Sync is off with its reason.
+    /// "ipod-contents" opens the On This iPod tab; removing and importing there really happen, on the temp iPod and into the temp folder.
     /// "cd" adds a practice CD (<c>PracticeCd</c> in Presentation) and shows the page that plays it; "cd-play" also plays
     /// it, muted; "cd-import" imports it, into the temp folder; "cd-cover" opens its Look Up Cover window (made-up covers).
     /// "about" is "music" with About Wheelhouse open.</summary>
-    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-overview", "ipod-overview-open", "ipod-unsupported", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover", "about"];
+    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-overview", "ipod-overview-open", "ipod-unsupported", "ipod-contents", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover", "about"];
 
     /// <summary>The practice CD's converter: the usual one, else the copy in the project's tools\ffmpeg (build.cmd puts
     /// it beside the app, a Debug build doesn't). Null when neither is there: Import is then off with its reason.</summary>
@@ -83,7 +84,23 @@ public static class FakeIpod
         Copy("FakeIpod.ArtworkDB", Path.Combine(artwork, "ArtworkDB"));
         File.WriteAllText(Path.Combine(device, "SysInfo"), "FirewireGuid: 0x" + Guid + "\n");
         Directory.CreateDirectory(DevicesFolder);
+        // Silent one-second songs without tags, so importing from the practice iPod has something to copy.
+        foreach (var song in ITunesDbReader.Read(File.ReadAllBytes(Path.Combine(itunes, "iTunesDB"))).Tracks)
+        {
+            if (string.IsNullOrEmpty(song.Location)) continue;
+            var file = IpodDevice.LocationToPath(Root, song.Location);
+            if (file.StartsWith(Root, StringComparison.OrdinalIgnoreCase) && file.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)) WriteSilence(file);
+        }
         return Root;
+    }
+
+    private static void WriteSilence(string path)
+    {
+        var frame = new byte[417];   // MPEG-1 Layer III, 128 kbps, 44.1 kHz
+        (frame[0], frame[1], frame[2], frame[3]) = (0xFF, 0xFB, 0x90, 0xC4);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var file = File.Create(path);
+        for (var i = 0; i < 39; i++) file.Write(frame);
     }
 
     private static void Copy(string resource, string to)
@@ -163,7 +180,9 @@ public sealed class PracticeIpodAccess : IIpodAccess
         _inner = new IpodAccess(records, new NoRunner(),
             _ => new IpodGuid(FakeIpod.Guid, "practice", GuidCheck.Unchecked),
             _ => model,
-            _ => Ejected);
+            _ => Ejected,
+            new IpodPlaylistRemover(records, _ => new IpodGuid(FakeIpod.Guid, "practice", GuidCheck.Unchecked), _ => model,
+                Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(devicesFolder))!, "backups")));
     }
 
     public const string Ejected = "This is a practice iPod for screenshots, so there's nothing to eject.";
@@ -211,6 +230,11 @@ public sealed class PracticeIpodAccess : IIpodAccess
     }
 
     private static IpodSyncResult Result(string message) => new(false, message, 0, 0, 0, [], null, null);
+
+    public IpodWorkResult RemovePlaylists(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists,
+        IProgress<IpodSyncProgress>? progress, CancellationToken ct) => _inner.RemovePlaylists(root, identity, playlists, progress, ct);
+    public bool AllowPlaylist(string identity, long libraryPlaylistId) => _inner.AllowPlaylist(identity, libraryPlaylistId);
+    public bool SaveImported(string identity, IpodImportNotes notes) => _inner.SaveImported(identity, notes);
 
     public string? Eject(string root) => Ejected;
 

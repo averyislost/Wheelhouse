@@ -149,7 +149,44 @@ public static class IpodPlaylistTests
         })
         {
             Refused<NotSupportedException>($"changing a {label} playlist", mm, prepare, d => d.SetPlaylist(Empty, "x", null));
-            Refused<NotSupportedException>($"deleting a {label} playlist", mm, prepare, d => d.DeletePlaylist(Empty));
+            if (label != "smart") Refused<NotSupportedException>($"deleting a {label} playlist", mm, prepare, d => d.DeletePlaylist(Empty));
+        }
+        Refused<NotSupportedException>("deleting a Genius playlist", mm, d =>
+        {
+            var seed = SmartRulesMhod();
+            seed.SetU32(0x0C, MhodType.GeniusSeed);
+            Row(d, Empty).Children.Insert(1, seed);
+        }, d => d.DeletePlaylist(Empty));
+        {
+            // A smart playlist goes as a whole: exactly what deleting the same playlist without its rules leaves.
+            var smart = ITunesDbDocument.Load(mm);
+            Row(smart, Empty).Children.Insert(1, SmartRulesMhod(Mix));
+            var read = ITunesDbReader.Read(smart.Write(guid)).Playlists.First(p => p.PlaylistId == Empty && p.Dataset == 3);
+            t.Equal("a smart playlist is read as one", IpodPlaylistKind.Smart, read.Kind);
+            smart.DeletePlaylist(Empty);
+            var plain = ITunesDbDocument.Load(mm);
+            plain.DeletePlaylist(Empty);
+            t.True("a smart playlist can be deleted, and nothing else changes", smart.Write(guid).AsSpan().SequenceEqual(plain.Write(guid)));
+            t.True("and then the playlist its rules used can be deleted too", !Throws<NotSupportedException>(() => smart.DeletePlaylist(Mix)));
+        }
+        {
+            // A playlist with an entry for a missing song can't be rebuilt, but it can go.
+            var doc = ITunesDbDocument.Load(mm);
+            var ip = Row(doc, Mix).ChildrenWith("mhip").First().Clone();
+            ip.SetU32(0x18, 999999);
+            Row(doc, Mix).Children.Add(ip);
+            doc.DeletePlaylist(Mix);
+            t.True("a playlist with an entry for a missing song can be deleted", ITunesDbReader.Read(doc.Write(guid)).Playlists.All(p => p.PlaylistId != Mix));
+        }
+        {
+            IpodPlaylistKind KindWith(ushort flags)
+            {
+                var doc = ITunesDbDocument.Load(mm);
+                Row(doc, Empty).SetU16(0x2A, flags);
+                return ITunesDbReader.Read(doc.Write(guid)).Playlists.First(p => p.PlaylistId == Empty && p.Dataset == 3).Kind;
+            }
+            t.True("the reader tells ordinary, podcast and folder playlists apart",
+                (KindWith(0), KindWith(1), KindWith(0x100)) == (IpodPlaylistKind.Ordinary, IpodPlaylistKind.Podcasts, IpodPlaylistKind.Folder));
         }
         Refused<NotSupportedException>("deleting a playlist a smart playlist's rules use", mm,
             d => Row(d, Empty).Children.Insert(1, SmartRulesMhod(Mix)), d => d.DeletePlaylist(Mix));

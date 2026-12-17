@@ -52,7 +52,7 @@ public partial class MainWindow : Window
 #if DEBUG
         // Debug builds only: WHEELHOUSE_DEBUG_OPEN=playback|smart|folders opens that dialog at startup, for screenshots and
         // checks ("folders" only shows the Music Folders window; it never removes anything by itself);
-        // ipod, ipod-review, ipod-sync, ipod-selected and ipod-unsupported open the practice iPod's page (see App.AttachPracticeIpod);
+        // ipod, ipod-review, ipod-sync, ipod-selected, ipod-contents and ipod-unsupported open the practice iPod's page (see App.AttachPracticeIpod);
         // cd, cd-play, cd-import and cd-cover open the practice CD's pages (see App.AttachPracticeCd);
         // music runs the same practice mode but stays on the Music view; about does too, and opens About Wheelhouse (the
         // pictures are then of that window).
@@ -176,6 +176,13 @@ public partial class MainWindow : Window
                     if (o.Rows.Count > 1 && o.Rows[1].Depth == 1) o.Rows[1].IsExpanded = true;
                 });
                 if (page.SyncCommand.CanExecute(null)) page.SyncCommand.Execute(null);
+                break;
+            case "ipod-contents":
+                page.ShowsContents = true;
+                await page.WhenIdleAsync();
+                if (page.Contents.Playlists.FirstOrDefault() is { } onIpod) onIpod.IsTicked = true;
+                if (page.Contents.Rows.FirstOrDefault() is { } first) first.IsExpanded = true;
+                if (page.Contents.Rows.Count > 1 && page.Contents.Rows[1].Depth == 1) page.Contents.Rows[1].IsExpanded = true;
                 break;
             case "ipod-selected":
                 page.IsSelectedMode = true;
@@ -429,7 +436,9 @@ public partial class MainWindow : Window
             }
         }
 
-        if (!typing)
+        // A row of the iPod page's On This iPod tab: Space ticks it, Left and Right close and open it (IpodContentsView).
+        var onTickRow = Keyboard.FocusedElement is ListBoxItem { DataContext: Presentation.ViewModels.IpodContentsPlaylistViewModel or Presentation.ViewModels.IpodOverviewRowViewModel };
+        if (!typing && !(onTickRow && Keyboard.Modifiers == ModifierKeys.None && (e.Key is Key.Space or Key.Left or Key.Right)))
         {
             switch (e.Key)
             {

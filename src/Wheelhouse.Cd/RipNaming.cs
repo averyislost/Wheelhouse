@@ -45,16 +45,22 @@ public static class RipNaming
     };
 
     /// <exception cref="PathTooLongException">The root folder leaves no room for a name.</exception>
-    public static string PathFor(string root, RipTrackInfo info, RipFormat format, RipFolderLayout layout = RipFolderLayout.ArtistAlbum)
+    public static string PathFor(string root, RipTrackInfo info, RipFormat format, RipFolderLayout layout = RipFolderLayout.ArtistAlbum) =>
+        PathFor(root, info, format.Extension, layout);
+
+    /// <summary>The same for a file that keeps its type (<paramref name="extension"/>, with the dot). A song without a track
+    /// number is named by its title alone.</summary>
+    public static string PathFor(string root, RipTrackInfo info, string extension, RipFolderLayout layout)
     {
         var number = info.TrackNumber.ToString("00");
-        var prefix = (info.DiscCount > 1 ? $"{Math.Max(info.DiscNumber, 1)}-{number}" : number) + " ";
+        var prefix = info.TrackNumber <= 0 ? "" : (info.DiscCount > 1 ? $"{Math.Max(info.DiscNumber, 1)}-{number}" : number) + " ";
         var dir = Path.Combine(root, AlbumFolders(root, info, layout));
         // The title gets all the room that is left.
-        var room = RoomIn(dir) - prefix.Length - format.Extension.Length;
+        var room = RoomIn(dir) - prefix.Length - extension.Length;
         if (room < 1)
             throw new PathTooLongException($"The folder \"{root}\" is too deep to save songs in (paths must stay within {MaxPath} characters).");
-        return Path.Combine(dir, prefix + Clean(info.Title, "Track " + number, room) + format.Extension);
+        var title = Clean(info.Title, info.TrackNumber > 0 ? "Track " + number : "Unknown Title", room);
+        return Path.Combine(dir, prefix + (prefix.Length > 0 ? title : Folder(title)) + extension);
     }
 
     /// <summary>The characters left for what comes inside a folder.</summary>
@@ -94,9 +100,12 @@ public static class RipNaming
 
     /// <summary><see cref="PathFor"/> without the root folder in front ("Artist\Album\01 Title.ext"), or null when the root
     /// is too deep. With an empty root nothing is shortened for it.</summary>
-    public static string? PathInside(string root, RipTrackInfo info, RipFormat format, RipFolderLayout layout)
+    public static string? PathInside(string root, RipTrackInfo info, RipFormat format, RipFolderLayout layout) =>
+        PathInside(root, info, format.Extension, layout);
+
+    public static string? PathInside(string root, RipTrackInfo info, string extension, RipFolderLayout layout)
     {
-        try { return PathFor(root, info, format, layout)[root.Length..].TrimStart('\\', '/'); }
+        try { return PathFor(root, info, extension, layout)[root.Length..].TrimStart('\\', '/'); }
         catch (PathTooLongException) { return null; }
     }
 

@@ -8,6 +8,20 @@ public static partial class IpodSyncPlanner
     /// <summary>A tag hash that never matches, so a change the user unticked is offered again next time.</summary>
     public const string NotSent = "";
 
+    /// <summary>A link with the library song's file facts as they are now. Plays, rating and how it was sent are left for the caller.</summary>
+    internal static IpodSongLink Facts(Track t, ulong persistentId, string? coverHash) => new()
+    {
+        IpodPersistentId = persistentId,
+        LibraryTrackId = t.Id,
+        LibraryPath = t.Path,
+        FileSize = t.FileSize,
+        FileModifiedUtc = t.FileModifiedUtc,
+        AudioKey = IpodSongFacts.AudioKey(t),
+        LyricsHash = t.LyricsHash,
+        TagHash = IpodSongFacts.TagHash(t),
+        CoverHash = coverHash,
+    };
+
     private sealed partial class Work
     {
         /// <summary>
@@ -81,19 +95,6 @@ public static partial class IpodSyncPlanner
                 }
             return result;
         }
-
-        private static IpodSongLink Facts(Track t, ulong persistentId, string? coverHash) => new()
-        {
-            IpodPersistentId = persistentId,
-            LibraryTrackId = t.Id,
-            LibraryPath = t.Path,
-            FileSize = t.FileSize,
-            FileModifiedUtc = t.FileModifiedUtc,
-            AudioKey = IpodSongFacts.AudioKey(t),
-            LyricsHash = t.LyricsHash,
-            TagHash = IpodSongFacts.TagHash(t),
-            CoverHash = coverHash,
-        };
 
         private static IpodSongLink Clone(IpodSongLink l) => new()
         {

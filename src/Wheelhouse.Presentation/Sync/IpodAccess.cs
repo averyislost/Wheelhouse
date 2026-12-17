@@ -14,14 +14,17 @@ public sealed class IpodAccess : IIpodAccess
     private readonly Func<string, IpodGuid?> _resolveGuid;
     private readonly Func<string, IpodModelResult> _identifyModel;
     private readonly Func<string, string?> _eject;
+    private readonly IpodPlaylistRemover? _remover;
     private readonly object _choicesLock = new();
 
     /// <param name="resolveGuid">Usually root => IpodDevice.TryOpen(root)?.ResolveFirewireGuid() (the same one the runner gets).</param>
     /// <param name="identifyModel">Usually root => IpodDevice.TryOpen(root)?.IdentifyModel() (the same one the runner gets).</param>
     /// <param name="eject">The App's DriveEject.Eject; tests pass a fake.</param>
+    /// <param name="remover">Takes playlists off the iPod; null = not offered (it answers so).</param>
     public IpodAccess(IpodDeviceRecordStore records, IIpodSyncRunner runner,
-        Func<string, IpodGuid?> resolveGuid, Func<string, IpodModelResult> identifyModel, Func<string, string?> eject)
+        Func<string, IpodGuid?> resolveGuid, Func<string, IpodModelResult> identifyModel, Func<string, string?> eject, IpodPlaylistRemover? remover = null)
     {
+        _remover = remover;
         _records = records;
         _runner = runner;
         _resolveGuid = resolveGuid;
@@ -160,6 +163,27 @@ public sealed class IpodAccess : IIpodAccess
         IProgress<IpodSyncProgress>? progress, CancellationToken ct, bool startFresh) =>
         // Same lock as SaveChoices: a choices save during a sync waits, then reloads the record the sync wrote.
         WithChoicesLock(() => _runner.Run(root, plan, input, progress, ct, startFresh));
+
+    public IpodWorkResult RemovePlaylists(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists,
+        IProgress<IpodSyncProgress>? progress, CancellationToken ct) => _remover is null
+            ? IpodWorkResult.Refused("Playlists can't be removed here. " + NothingChanged)
+            : WithChoicesLock(() => _remover.Remove(root, identity, playlists, progress, ct));
+
+    public bool AllowPlaylist(string identity, long libraryPlaylistId) => WithChoicesLock(() =>
+    {
+        if (_records.Load(identity) is not { LoadedFromBackup: false } record) return false;
+        if (record.KeptOffPlaylists.RemoveAll(id => id == libraryPlaylistId) > 0) _records.Save(identity, record);
+        return true;
+    });
+
+    public bool SaveImported(string identity, IpodImportNotes notes) => WithChoicesLock(() =>
+    {
+        var record = _records.Load(identity) ?? IpodDeviceRecord.ForNewIpod();
+        if (record.LoadedFromBackup) return false;
+        notes.AddTo(record);
+        _records.Save(identity, record);
+        return true;
+    });
 
     private T WithChoicesLock<T>(Func<T> work)
     {

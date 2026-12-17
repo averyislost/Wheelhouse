@@ -35,6 +35,17 @@ public interface IIpodAccess
     event EventHandler<IReadOnlyList<string>>? AlbumsAdded;
     IpodSyncResult Sync(string root, IpodSyncPlan plan, IpodSyncInput input,
         IProgress<IpodSyncProgress>? progress, CancellationToken ct, bool startFresh);
+    /// <summary>Takes playlists off the iPod right away (<see cref="IpodPlaylistRemover"/>). Songs and library stay.</summary>
+    /// <param name="identity">The iPod the page shows; another one at this drive letter is refused.</param>
+    IpodWorkResult RemovePlaylists(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists,
+        IProgress<IpodSyncProgress>? progress, CancellationToken ct);
+    /// <summary>Lets a library playlist go on the iPod again (<see cref="IpodDeviceRecord.KeptOffPlaylists"/>). False if
+    /// the notes can't be changed (none, or from a backup).</summary>
+    bool AllowPlaylist(string identity, long libraryPlaylistId);
+    /// <summary>Remembers what was imported from the iPod, so that a sync neither adds it again nor removes it. False if
+    /// the notes came from a backup: they aren't changed then, and the next sync matches the songs by their names.
+    /// Throws IOException, UnauthorizedAccessException or InvalidDataException when they can't be read or saved.</summary>
+    bool SaveImported(string identity, IpodImportNotes notes);
     /// <summary>Safely ejects. Null = done; otherwise a plain message saying what to do.</summary>
     string? Eject(string root);
     /// <summary>For IpodSyncInput.CoverHash (IpodSyncRunner.CoverHashOf in the real app).</summary>

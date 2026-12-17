@@ -314,7 +314,7 @@ public sealed partial class ITunesDbDocument
                     break;
                 }
                 case DeletePlaylistEdit d:
-                    Editable(d.PersistentId, "deleted");
+                    Editable(d.PersistentId, Deleted);
                     CheckNotInSmartRules(d.PersistentId);
                     if (add.Any(s => s.Playlists.Contains(d.PersistentId)))
                         throw new ArgumentException($"A new song can't be added to a playlist that's being deleted. {NothingChanged}");

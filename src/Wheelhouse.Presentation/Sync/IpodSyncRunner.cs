@@ -83,85 +83,36 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
     public IpodSyncResult Run(string ipodRoot, IpodSyncPlan plan, IpodSyncInput input,
         IProgress<IpodSyncProgress>? progress = null, CancellationToken ct = default, bool startFresh = false)
     {
-        IpodWriterLock? writerLock = null;
-        string? backup = null;
-        var recovered = false;
+        // Its checks hold for anything that writes to an iPod, so they are shared (IpodPlaylistRemover).
+        using var session = new IpodWriteSession(ipodRoot, _records, _resolveGuid, _identifyModel, _backupRoot, progress);
         try
         {
-            progress?.Report(new IpodSyncProgress("Checking your iPod", 0, 0, null));
-            var device = IpodDevice.TryOpen(ipodRoot);
-            if (device is null) return Refused("Wheelhouse can't find an iPod there. " + NothingChanged);
-            // Second guard (the page checks first): only a model Wheelhouse supports is written to.
-            var model = _identifyModel(ipodRoot);
-            if (IpodSyncEligibility.WhyNot(model) is { } notAllowed) return Refused(notAllowed + " " + NothingChanged);
-            var guid = _resolveGuid(ipodRoot);
-            if (guid is null)
-                return Refused("Wheelhouse couldn't work out this iPod's ID, which it needs to write to it safely. " + NothingChanged);
-            if (guid.Check == GuidCheck.Mismatch)
-                return Refused("This iPod's ID doesn't match the signature on its song list, so Wheelhouse won't write to it. " + NothingChanged);
-
-            string identity;
-            try { identity = IpodIdentity.For(guid.Hex, IpodIdentity.VolumeSerial(ipodRoot)); }
-            catch (InvalidOperationException e) { return Refused(e.Message); }
-
-            try { writerLock = IpodWriterLock.Acquire(identity); }
-            catch (InvalidOperationException e)
-            {
-                return Refused(e.Message.EndsWith(NothingChanged) ? e.Message : e.Message + " " + NothingChanged);
-            }
-
-            IpodDeviceRecord? loaded = null;
-            if (!startFresh)
-            {
-                try { loaded = _records.Load(identity); }
-                catch (InvalidDataException e) { return Refused(e.Message + " " + NothingChanged) with { NeedsStartFresh = true }; }
-                catch (IOException e) { return Refused(e.Message); }
-            }
-
-            // Finishing an interrupted sync writes to the iPod, so it gets a backup first, and from then on "Nothing was changed" is not true.
-            var recovery = Path.Combine(ipodRoot, IpodTransaction.RecoveryFolder);
-            if (Directory.Exists(recovery) && Directory.EnumerateFileSystemEntries(recovery).Any())
-            {
-                progress?.Report(new IpodSyncProgress("Backing up your iPod's song list", 0, 0, null));
-                backup = IpodBackup.Create(device, _backupRoot);
-                progress?.Report(new IpodSyncProgress("Finishing an earlier sync that was interrupted", 0, 0, null));
-                IpodTransaction.Recover(ipodRoot);
-                recovered = true;
-            }
-            string AfterRecovery(string message) => !recovered ? message
-                : message.Replace(" " + NothingChanged, "").Replace(NothingChanged, "").TrimEnd()
-                  + " Wheelhouse first finished an earlier sync that had been interrupted, so the iPod was repaired.";
-
-            var snapshot = IpodSnapshot.Read(ipodRoot);
-            if (snapshot.Blocker is { } blocker) return Refused(AfterRecovery(blocker)) with { BackupFolder = backup };
+            if (session.Open(startFresh) is { } refused)
+                return Refused(refused.Reason) with { NeedsStartFresh = refused.NeedsStartFresh, BackupFolder = session.Backup };
+            var (loaded, snapshot) = (session.Record, session.Snapshot);
             if (snapshot.Fingerprint != plan.SnapshotFingerprint)
             {
                 var fresh = IpodSyncPlanner.Plan(input with { Library = _library.Snapshot(), Ipod = snapshot, Record = input.Record ?? loaded });
                 return new IpodSyncResult(false,
-                    AfterRecovery("Your iPod changed since the preview (another app may have synced it). The preview has been refreshed."),
-                    0, 0, 0, [], backup, fresh);
+                    session.AfterRecovery("Your iPod changed since the preview (another app may have synced it). The preview has been refreshed."),
+                    0, 0, 0, [], session.Backup, fresh);
             }
             if (_converter is null && TickedSongs(plan, input.Unticked).Any(s => NeedsConverting(plan, s.Song)))
-                return Refused(AfterRecovery("Some songs need converting, but the converter (ffmpeg) is missing. " + NothingChanged)) with { BackupFolder = backup };
+                return Refused(session.AfterRecovery("Some songs need converting, but the converter (ffmpeg) is missing. " + NothingChanged)) with { BackupFolder = session.Backup };
 
-            progress?.Report(new IpodSyncProgress("Backing up your iPod's song list", 0, 0, null));
-            backup = IpodBackup.Create(device, _backupRoot);
+            session.BackUp();
             ct.ThrowIfCancellationRequested();
 
-            return RunBatches(ipodRoot, plan, input, loaded, identity, guid, model, backup, AfterRecovery, progress, ct);
+            return RunBatches(ipodRoot, plan, input, loaded, session.Identity, session.Guid, session.Model, session.Backup, session.AfterRecovery, progress, ct);
         }
         catch (OperationCanceledException)
         {
-            return new IpodSyncResult(false, recovered ? "The sync was cancelled after Wheelhouse finished an earlier interrupted sync." : "The sync was cancelled. " + NothingChanged,
-                0, 0, 0, [], backup, null);
+            return new IpodSyncResult(false, session.Recovered ? "The sync was cancelled after Wheelhouse finished an earlier interrupted sync." : "The sync was cancelled. " + NothingChanged,
+                0, 0, 0, [], session.Backup, null);
         }
         catch (Exception e)
         {
-            return new IpodSyncResult(false, "The sync stopped: " + e.Message, 0, 0, 0, [], backup, null);
-        }
-        finally
-        {
-            writerLock?.Dispose();
+            return new IpodSyncResult(false, "The sync stopped: " + e.Message, 0, 0, 0, [], session.Backup, null);
         }
     }
 
@@ -439,6 +390,7 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
             // A song kept earlier that was removed or paired this time is no longer "kept".
             KeptUnmatched = [.. (baseRecord?.KeptUnmatched ?? []).Where(id => input.ReviewChoices.GetValueOrDefault(id, ReviewChoice.Keep) == ReviewChoice.Keep),
                 .. input.ReviewChoices.Where(c => c.Value == ReviewChoice.Keep).Select(c => c.Key)],
+            KeptOffPlaylists = [.. baseRecord?.KeptOffPlaylists ?? []],
             Fingerprint = after.Fingerprint,
             LastSyncedUtc = DateTime.UtcNow,
         };

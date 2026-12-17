@@ -9,6 +9,7 @@ namespace Wheelhouse.IPod.ITunesDb;
 public sealed partial class ITunesDbDocument
 {
     private const int NewMhypHeaderSize = 0xB8;
+    private const string Deleted = "deleted";
 
     /// <summary>
     /// New ordinary playlist with these songs in this order (a song may appear more than once). Returns its persistent
@@ -26,7 +27,10 @@ public sealed partial class ITunesDbDocument
     public void SetPlaylist(ulong persistentId, string? name, IReadOnlyList<uint>? trackIds) =>
         Apply([], [], [], [new ChangePlaylistEdit(persistentId, name, trackIds)]);
 
-    /// <summary>Delete an ordinary playlist (never the master, smart, podcast or folder playlists).</summary>
+    /// <summary>
+    /// Delete an ordinary or smart playlist (never the master, podcast, Genius or folder playlists). Only its own rows go:
+    /// the songs and the other playlists stay as they are.
+    /// </summary>
     public void DeletePlaylist(ulong persistentId) => Apply([], [], [], [new DeletePlaylistEdit(persistentId)]);
 
     /// <summary>edit_playlist with no prior record: header defaults, playlist preferences, title, then the songs.</summary>
@@ -120,10 +124,11 @@ public sealed partial class ITunesDbDocument
 
     /// <summary>
     /// The playlist's row in dataset 3 (the authority; RequireSupportedLayout guarantees exactly one), refused unless
-    /// it's an ordinary playlist.
+    /// it's an ordinary playlist (a smart one, or one with entries Wheelhouse can't rebuild, may still be deleted whole).
     /// </summary>
     private Chunk EditablePlaylist(ulong persistentId, string verb)
     {
+        var deleting = verb == Deleted;
         var all = PlaylistRows(2, 3).Where(p => PlaylistIdOf(p.Row) == persistentId).ToList();
         if (all.Any(p => IsMaster(p.Kind, p.Row)))
             throw new InvalidOperationException($"The iPod's main library list (master playlist) can't be {verb}. {NothingChanged}");
@@ -133,12 +138,13 @@ public sealed partial class ITunesDbDocument
             IsFolder(row) ? "a folder"
             : HasPodcastFlag(row) ? "the Podcasts list"
             : row.ChildrenWith("mhod").Any(m => m.MhodType == MhodType.GeniusSeed) ? "a Genius playlist"
-            : row.ChildrenWith("mhod").Any(m => m.MhodType is MhodType.SmartPrefs or MhodType.SmartRules) ? "a smart playlist"
+            : !deleting && row.ChildrenWith("mhod").Any(m => m.MhodType is MhodType.SmartPrefs or MhodType.SmartRules) ? "a smart playlist"
             : null;
         if (special is not null)
             throw new NotSupportedException($"\"{PlaylistName(row)}\" is {special}; Wheelhouse can only change ordinary playlists. {NothingChanged}");
         if (row.U64(0x30) != 0)
             throw new NotSupportedException($"\"{PlaylistName(row)}\" is inside a playlist folder, which Wheelhouse can't edit yet. {NothingChanged}");
+        if (deleting) return row;
         // edit_playlist moves entries it can't place (podcast groups, songs missing from the database) to the end; not
         // ported, so refuse when any copy of the playlist has them.
         var known = Tracks.Select(t => t.U32(0x10)).ToHashSet();

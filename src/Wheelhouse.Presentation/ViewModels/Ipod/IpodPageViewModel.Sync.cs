@@ -206,17 +206,7 @@ public sealed partial class IpodPageViewModel
         var rules = _planRules!;
         var startFresh = _startFresh;
         var look = _look!;
-        var cts = new CancellationTokenSource();
-        _syncCts = cts;
-        ShowResult(null, problem: false);
-        Problems = [];
-        IsStopping = false;
-        ProgressStep = IpodPageText.Starting;
-        ProgressSong = null;
-        ProgressValue = 0;
-        ProgressIsIndeterminate = true;
-        LastSyncFailed = false;
-        IsSyncing = true;
+        var cts = StartWork(IpodWork.Sync, IpodPageText.Starting);
 
         SyncOutcome outcome;
         try
@@ -257,6 +247,28 @@ public sealed partial class IpodPageViewModel
             if (CanEject) await EjectAsync().ConfigureAwait(true);
             else ResultText = ResultText is { Length: > 0 } line ? line + " " + IpodPageText.EjectSkipped : IpodPageText.EjectSkipped;
         }
+    }
+
+    private IpodWork _work;
+    /// <summary>What <see cref="IsSyncing"/> is about: a sync, or something done on the On This iPod tab.</summary>
+    public IpodWork Work { get => _work; private set => Set(ref _work, value); }
+
+    /// <summary>Clears the last result and turns <see cref="IsSyncing"/> on.</summary>
+    private CancellationTokenSource StartWork(IpodWork work, string step)
+    {
+        var cts = new CancellationTokenSource();
+        _syncCts = cts;
+        ShowResult(null, problem: false);
+        Problems = [];
+        IsStopping = false;
+        ProgressStep = step;
+        ProgressSong = null;
+        ProgressValue = 0;
+        ProgressIsIndeterminate = true;
+        LastSyncFailed = false;
+        Work = work;
+        IsSyncing = true;
+        return cts;
     }
 
     /// <summary>The background part: the sync itself, then what the result needs from the disk.</summary>

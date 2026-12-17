@@ -97,6 +97,9 @@ public sealed class IpodTrack
     private string? Get(int type) => Strings.TryGetValue(type, out var s) ? s : null;
 }
 
+/// <summary>What a playlist on the iPod is. Wheelhouse can change only ordinary ones, and delete ordinary and smart ones.</summary>
+public enum IpodPlaylistKind { Ordinary, Smart, Genius, Podcasts, Folder }
+
 /// <summary>One MHYP playlist (regular, podcast or smart list).</summary>
 public sealed class IpodPlaylist
 {
@@ -112,6 +115,9 @@ public sealed class IpodPlaylist
     public required IReadOnlyList<IpodPlaylistItem> Items { get; init; }
     /// <summary>MHOD types present on the playlist (50/51 = smart, 52/53 = library indexes, 100 = column data, …).</summary>
     public required IReadOnlyList<int> MhodTypes { get; init; }
+    public IpodPlaylistKind Kind { get; init; }
+    /// <summary>One of the iPod's own menu entries (Music, Movies, …) or Genius Mixes rather than a playlist someone made.</summary>
+    public bool IsBuiltIn { get; init; }
 }
 
 /// <summary>One MHIP row: a track reference, or (podcasts) a group header.</summary>

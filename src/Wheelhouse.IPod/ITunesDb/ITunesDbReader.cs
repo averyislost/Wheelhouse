@@ -206,6 +206,13 @@ public static class ITunesDbReader
             Name = strings.TryGetValue(MhodType.Title, out var n) ? n : null,
             Items = items,
             MhodTypes = types,
+            // The same tests as the writer's IsFolder, HasPodcastFlag and IsVisible (ITunesDbDocument).
+            Kind = (U16(d, o + 0x2A, c) & 0x100) != 0 ? IpodPlaylistKind.Folder
+                : (U16(d, o + 0x2A, c) & 0x1) != 0 ? IpodPlaylistKind.Podcasts
+                : types.Contains(MhodType.GeniusSeed) ? IpodPlaylistKind.Genius
+                : types.Contains(MhodType.SmartPrefs) || types.Contains(MhodType.SmartRules) ? IpodPlaylistKind.Smart
+                : IpodPlaylistKind.Ordinary,
+            IsBuiltIn = dataset == 5 || U16(d, o + 0x50, c) != 0 || (U16(d, o + 0x52, c) & 0xFF) == 32,
         };
     }
 

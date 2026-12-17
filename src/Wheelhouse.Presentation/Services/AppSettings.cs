@@ -92,6 +92,11 @@ public sealed class AppSettings
     public Wheelhouse.Cd.RipFolderLayout? RipFolderLayout { get; set; }
     public bool? RipEjectWhenDone { get; set; }
     public bool? RipAddToIpod { get; set; }
+    /// <summary>Where songs copied from an iPod go (see Sync/IpodImportSettings); null = the first watched music folder.</summary>
+    public string? IpodImportFolder { get; set; }
+    /// <summary>The folders inside it; null = Artist\Album.</summary>
+    [JsonConverter(typeof(LenientEnumConverter<Wheelhouse.Cd.RipFolderLayout>))]
+    public Wheelhouse.Cd.RipFolderLayout? IpodImportLayout { get; set; }
     /// <summary>CD drives' read offsets in samples, by drive identity (vendor|model|revision; never a serial).</summary>
     public Dictionary<string, int>? DriveOffsets { get; set; }
     /// <summary>Other offsets that one disc gave for a drive with a saved one, by drive identity: a second, different

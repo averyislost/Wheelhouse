@@ -49,6 +49,50 @@ public static class TagWriter
     }
 
     /// <summary>
+    /// Fills only the tags that <paramref name="path"/> has empty with those of <paramref name="known"/>, and sets the star rating
+    /// when <paramref name="rating"/> isn't 0. Used on a copy of a song from the iPod, whose song list may know more than the file.
+    /// Returns whether the file was changed.
+    /// </summary>
+    /// <param name="extension">The kind of file (".mp3"): the copy may have another ending meanwhile.</param>
+    public static bool FillMissing(string path, string extension, Track known, int rating)
+    {
+        using var file = TagLib.File.Create(path, "taglib/" + extension.TrimStart('.').ToLowerInvariant(), TagLib.ReadStyle.None);
+        var tag = file.Tag;
+        var changed = false;
+        void Text(string? now, string value, Action<string> set)
+        {
+            if (!string.IsNullOrWhiteSpace(now) || string.IsNullOrWhiteSpace(value)) return;
+            set(value.Trim());
+            changed = true;
+        }
+        void Number(uint now, int value, Action<uint> set)
+        {
+            if (now != 0 || value <= 0) return;
+            set((uint)value);
+            changed = true;
+        }
+        Text(tag.Title, known.Title, v => tag.Title = v);
+        Text(tag.JoinedPerformers, known.Artist, v => tag.Performers = [v]);
+        Text(tag.JoinedAlbumArtists, known.AlbumArtist, v => tag.AlbumArtists = [v]);
+        Text(tag.Album, known.Album, v => tag.Album = v);
+        Text(tag.JoinedGenres, known.Genre, v => tag.Genres = [v]);
+        Text(tag.JoinedComposers, known.Composer, v => tag.Composers = [v]);
+        Number(tag.Year, known.Year, v => tag.Year = v);
+        Number(tag.Track, known.TrackNumber, v => tag.Track = v);
+        Number(tag.TrackCount, known.TrackCount, v => tag.TrackCount = v);
+        Number(tag.Disc, known.DiscNumber, v => tag.Disc = v);
+        Number(tag.DiscCount, known.DiscCount, v => tag.DiscCount = v);
+        if (known.Compilation && !CompilationFlag.Read(file))
+        {
+            CompilationFlag.Write(file, true);
+            changed = true;
+        }
+        if (rating > 0) changed |= FileTagExtras.WriteRating(file, rating);
+        if (changed) file.Save();
+        return changed;
+    }
+
+    /// <summary>
     /// Writes an imported CD song's tags: names, numbers, year, genre, compilation, the front cover (if any) and the
     /// MusicBrainz ids (if any). Used on the freshly converted file before it is moved into the library.
     /// </summary>

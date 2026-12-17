@@ -103,6 +103,16 @@ internal sealed class WrappedAccess(IIpodAccess inner) : IIpodAccess
         IProgress<IpodSyncProgress>? progress, CancellationToken ct, bool startFresh) => inner.Sync(root, plan, input, progress, ct, startFresh);
     public int AddAlbums(IReadOnlyList<string> albumKeys) => inner.AddAlbums(albumKeys);
     public event EventHandler<IReadOnlyList<string>>? AlbumsAdded { add => inner.AlbumsAdded += value; remove => inner.AlbumsAdded -= value; }
+    public IpodWorkResult RemovePlaylists(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists,
+        IProgress<IpodSyncProgress>? progress, CancellationToken ct) => inner.RemovePlaylists(root, identity, playlists, progress, ct);
+    public bool AllowPlaylist(string identity, long libraryPlaylistId) => inner.AllowPlaylist(identity, libraryPlaylistId);
+    /// <summary>Runs at the end of an import, on its background thread.</summary>
+    public Action? BeforeSaveImported { get; set; }
+    public bool SaveImported(string identity, IpodImportNotes notes)
+    {
+        BeforeSaveImported?.Invoke();
+        return inner.SaveImported(identity, notes);
+    }
     public string? Eject(string root) => inner.Eject(root);
     public string? CoverHash(Wheelhouse.Core.Models.Track track) => inner.CoverHash(track);
     public bool IsPresent(string root) => inner.IsPresent(root);
@@ -207,5 +217,8 @@ internal static class TestAccess
     /// that records calls in <paramref name="ejects"/> and returns <paramref name="ejectAnswer"/>.</summary>
     public static IpodAccess For(IpodSyncRunnerTests.Rig rig, IIpodSyncRunner runner, List<string> ejects, string? ejectAnswer = null) =>
         new(rig.Records, runner, _ => new IpodGuid(IpodSyncRunnerTests.GuidHex, "test", GuidCheck.Unchecked), _ => TestModels.Classic,
-            root => { ejects.Add(root); return ejectAnswer; });
+            root => { ejects.Add(root); return ejectAnswer; }, Remover(rig));
+
+    public static IpodPlaylistRemover Remover(IpodSyncRunnerTests.Rig rig, IpodGuid? guid = null, Wheelhouse.IPod.Models.IpodModelResult? model = null) =>
+        new(rig.Records, _ => guid ?? new IpodGuid(IpodSyncRunnerTests.GuidHex, "test", GuidCheck.Unchecked), _ => model ?? TestModels.Classic, rig.BackupRoot);
 }

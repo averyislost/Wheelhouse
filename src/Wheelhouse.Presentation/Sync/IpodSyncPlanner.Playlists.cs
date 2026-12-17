@@ -6,7 +6,8 @@ public static partial class IpodSyncPlanner
 {
     /// <summary>
     /// Wheelhouse's own playlists: create (no link yet), update (name, members or order differ), delete (a link whose
-    /// library playlist is gone or no longer synced). iPod playlists without a link are never touched.
+    /// library playlist is gone or no longer synced). iPod playlists without a link are never touched, and a library
+    /// playlist that is kept off this iPod isn't created.
     /// </summary>
     private static IReadOnlyList<IpodPlaylistPlan> PlanPlaylists(Work w)
     {
@@ -18,6 +19,7 @@ public static partial class IpodSyncPlanner
         var links = (w.In.Record?.Playlists ?? []).Where(l => ipodLists.ContainsKey(l.IpodPlaylistId))
             .GroupBy(l => l.LibraryPlaylistId).ToDictionary(g => g.Key, g => g.First().IpodPlaylistId);
 
+        var keptOff = (w.In.Record?.KeptOffPlaylists ?? []).ToHashSet();
         var plans = new List<IpodPlaylistPlan>();
         foreach (var p in w.In.Playlists)
         {
@@ -25,6 +27,7 @@ public static partial class IpodSyncPlanner
             var members = source.Where(onIpodAfter.Contains).ToList();
             if (!links.TryGetValue(p.Id, out var ipodId))
             {
+                if (keptOff.Contains(p.Id)) continue;
                 plans.Add(new IpodPlaylistPlan(IpodPlaylistAction.Create, p, null, p.Name, members));
                 continue;
             }

@@ -23,6 +23,9 @@ public sealed record IpodPageOptions
     public Action<string>? Trace { get; init; }
     /// <summary>Tests only: called in the background with the search text before a picker filter runs (lets a test hold one).</summary>
     internal Action<string>? BeforeFilter { get; init; }
+    /// <summary>The app's settings: where songs copied from an iPod go (<see cref="IpodImportSettings"/>).</summary>
+    public AppSettings Settings { get; init; } = new();
+    public Action SaveSettings { get; init; } = static () => { };
 }
 
 /// <summary>
@@ -99,6 +102,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         ReviewCommand = new RelayCommand(() => _ = ReviewAsync(), () => CanReview);
         TickAllCommand = new RelayCommand(p => SetListTicked(p, true), p => CanSetListTicked(p, true));
         UntickAllCommand = new RelayCommand(p => SetListTicked(p, false), p => CanSetListTicked(p, false));
+        Contents = new IpodContentsViewModel(this);
         PropertyChanged += OnOwnPropertyChanged;
         _library.Changed += OnLibraryChanged;
         _access.AlbumsAdded += OnAlbumsAdded;
@@ -318,6 +322,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         ScheduleRowsBuild();
         ScheduleTotal();
         ScheduleReplan();
+        ScheduleContents();
     }
 
     private bool _isLoading;
@@ -402,7 +407,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
     }
 
     private bool _isSyncing;
-    /// <summary>True while a sync runs (set by the sync part). Library changes then only mark the preview stale; when
+    /// <summary>True while a sync runs, or an import or removal (<see cref="Work"/>; set by the sync part). Library changes then only mark the preview stale; when
     /// it goes false, anything marked stale is brought up to date.</summary>
     public bool IsSyncing
     {
@@ -438,6 +443,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
             ScheduleTotal();
         }
         if (_previewStale) ScheduleReplan();
+        if (_contentsStale) ScheduleContents();
     }
 
     // ---------- Notices ----------
@@ -452,6 +458,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         if (NeedsLibraryFirst) all.Add(IpodPageText.LibraryEmpty);
         else if (_first is { } first && _look is not null && !RecordDamaged && !RecordBusy && _record?.LastSyncedUtc is null)
             all.Add(IpodPageText.FirstTime(first, _mode == IpodSyncMode.Selected, _startFresh));
+        if (KeptOffNotice() is { } keptOff) all.Add(keptOff);
         if (_planWarning is not null) all.Add(_planWarning);
         if (_damagedNotice is not null) all.Add(_damagedNotice);
         if (_planError is not null) all.Add(_planError);
@@ -672,12 +679,15 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
                 {
                     _rowsStale = true;
                     _previewStale = true;
+                    _contentsStale = true;
                     return;
                 }
                 ScheduleRowsBuild();
                 ScheduleTotal();
                 ScheduleReplan();
                 _formatsList?.Rebuild();
+                ScheduleContents();
+                RebuildNotices();   // a playlist kept off the iPod may have another name, or be gone
             }
         });
     }

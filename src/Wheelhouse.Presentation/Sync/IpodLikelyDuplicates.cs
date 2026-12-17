@@ -84,11 +84,17 @@ public static class IpodLikelyDuplicates
             var songs = group.ToList();
             number++;
             foreach (var p in songs)
-                if (songs.Any(q => !ReferenceEquals(p, q) && Close(p.LengthMs, q.LengthMs) && SameArtist(p.Artist, q.Artist)))
+                if (songs.Any(q => !ReferenceEquals(p, q) && AreCopies(p, q)))
                     found[p.DbTrackId] = found[p.DbTrackId] with { Kind = IpodLikeness.Twice, Group = number };
         }
         return found;
     }
+
+    /// <summary>The titles agree, guests and punctuation aside.</summary>
+    internal static bool SameTitle(IpodTrack song, Track t) => Title(song.Title, song.Artist) is { Length: > 0 } title && title == Title(t.DisplayTitle, t.Artist);
+
+    /// <summary>Two songs of one <see cref="IpodLikelyDuplicate.Group"/> (so the same title) are copies of each other.</summary>
+    internal static bool AreCopies(IpodTrack a, IpodTrack b) => Close(a.LengthMs, b.LengthMs) && SameArtist(a.Artist, b.Artist);
 
     /// <summary>0 = not alike; higher = more alike.</summary>
     private static int Score(IpodTrack song, string title, Track t, IpodTrack? linked)

@@ -234,8 +234,15 @@ public sealed partial class MainViewModel
         // Every round waits until all that was running has ended, so only something newly started brings another one.
         while (IsBusyWithDevices)
         {
-            if (IsSyncingAnyIpod
+            var work = _devices.Where(d => d.Page.IsSyncing).Select(d => d.Page.Work).ToList();
+            if (work.Contains(IpodWork.Sync)
                 && !_ui.Confirm("Stop the sync?", "Wheelhouse is syncing your iPod. Stop at the next safe point and close Wheelhouse? Nothing half-written is left on the iPod."))
+                return false;
+            if (work.Contains(IpodWork.RemovePlaylists)
+                && !_ui.Confirm("Stop removing playlists?", "Wheelhouse is removing playlists from your iPod. Stop at the next safe point and close Wheelhouse? Nothing half-written is left on the iPod."))
+                return false;
+            if (work.Contains(IpodWork.Import)
+                && !_ui.Confirm("Stop the import?", "Wheelhouse is importing from your iPod. Stop and close Wheelhouse? Songs already copied stay in your library."))
                 return false;
             if (_cds.Any(c => c.Page.IsImporting && !c.Page.IsStopping)
                 && !_ui.Confirm("Stop the import?", "Wheelhouse is importing a CD. Stop and close Wheelhouse? Songs already imported stay in your library. Songs that were already read may take a moment to finish."))
