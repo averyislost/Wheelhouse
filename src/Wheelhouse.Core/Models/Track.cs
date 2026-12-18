@@ -79,6 +79,10 @@ public sealed class Track
     public DateTime? LastSkippedUtc { get; set; }
     public DateTime DateAddedUtc { get; set; }
 
+    /// <summary>The song's own equalizer preset (a preset name), or null = none. Library only: never written to the file
+    /// or sent to the iPod.</summary>
+    public string? EqPreset { get; set; }
+
     [JsonIgnore]
     public TimeSpan Duration => TimeSpan.FromMilliseconds(DurationMs);
 

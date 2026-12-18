@@ -20,6 +20,8 @@ public sealed class NAudioPlayer : IAudioPlayer
     private IWavePlayer? _output;
     private GaplessSampleProvider? _gapless;
     private SpectrumAnalyzer? _spectrum;
+    private EqualizerSampleProvider? _equalizer;
+    private EqualizerPlan _equalizerPlan = EqualizerPlan.Off;
     private TransportFader? _fader;
     private VolumeSampleProvider? _volumeStage;
     private float _volume = 1f;
@@ -184,7 +186,7 @@ public sealed class NAudioPlayer : IAudioPlayer
         }
     }
 
-    /// <summary>Builds a fresh chain (gapless → spectrum → transport fades → volume) around the first song.</summary>
+    /// <summary>Builds a fresh chain (gapless → equalizer → spectrum → transport fades → volume) around the first song.</summary>
     private void BuildChain(TrackSource source)
     {
         var rateOut = source.Samples.WaveFormat.SampleRate;
@@ -193,7 +195,9 @@ public sealed class NAudioPlayer : IAudioPlayer
         _gapless.Ended += OnEnded;
         _gapless.Failed += OnFailed;
         _gapless.SetCurrent(source);
-        _spectrum = new SpectrumAnalyzer(_gapless);
+        var gapless = _gapless;
+        _equalizer = new EqualizerSampleProvider(gapless, () => gapless.Current?.TrackId ?? 0) { Plan = _equalizerPlan };
+        _spectrum = new SpectrumAnalyzer(_equalizer);
         _fader = new TransportFader(_spectrum);
         _volumeStage = new VolumeSampleProvider(_fader) { Volume = _volume * _volume };
     }
@@ -291,6 +295,13 @@ public sealed class NAudioPlayer : IAudioPlayer
     {
         if (_spectrum is null || State != PlayerState.Playing) Array.Clear(bands);
         else _spectrum.GetBands(bands);
+    }
+
+    public void SetEqualizer(EqualizerPlan plan)
+    {
+        _equalizerPlan = plan ?? EqualizerPlan.Off;
+        var stage = _equalizer;
+        if (stage is not null) stage.Plan = _equalizerPlan;
     }
 
     private IWavePlayer CreateOutput(ISampleProvider source)
@@ -419,6 +430,7 @@ public sealed class NAudioPlayer : IAudioPlayer
         _output = null;
         _gapless = null;
         _spectrum = null;
+        _equalizer = null;
         _fader = null;
         _volumeStage = null;
         if (gapless is not null)
@@ -444,6 +456,7 @@ public sealed class NAudioPlayer : IAudioPlayer
         _output = null;
         _gapless = null;
         _spectrum = null;
+        _equalizer = null;
         _fader = null;
         _volumeStage = null;
         if (output is not null) output.PlaybackStopped -= OnOutputStopped;

@@ -157,6 +157,11 @@ internal sealed class FakePlayer : IAudioPlayer
     public void Stop() => State = PlayerState.Stopped;
     public void Seek(TimeSpan position) => Position = position;
     public void GetSpectrum(float[] bands) => Array.Clear(bands);
+
+    /// <summary>The last plan the view model sent.</summary>
+    public EqualizerPlan Equalizer { get; private set; } = EqualizerPlan.Off;
+
+    public void SetEqualizer(EqualizerPlan plan) => Equalizer = plan;
     public void Dispose() { }
 }
 

@@ -1,4 +1,5 @@
 using NAudio.Wave;
+using Wheelhouse.Core.Playback;
 using Wheelhouse.Playback;
 
 namespace Wheelhouse.SelfTest;
@@ -124,6 +125,37 @@ internal static class PlaybackTests
         t.True("fade in: first 10 ms is very quiet", head.Max(Math.Abs) < 0.15, head.Max(Math.Abs).ToString());
 
         LevellingGain(t, a, open);
+        EqualizerInChain(t, a, open);
+    }
+
+    /// <summary>The equalizer over a real gapless provider: Off = the same samples; On = different samples.</summary>
+    private static void EqualizerInChain(Check t, string a, Func<string, WaveStream> open)
+    {
+        GaplessSampleProvider MakeGapless()
+        {
+            var g = new GaplessSampleProvider(44100);
+            g.SetCurrent(TrackSource.Open(a, 1, 44100, open));
+            return g;
+        }
+
+        // a.wav is 1 s long; the gapless provider gives silence after the end, so read a fixed 1 s in 10 ms buffers.
+        static float[] ReadSecond(ISampleProvider p)
+        {
+            var all = new float[44100 * 2];
+            for (var pos = 0; pos < all.Length; pos += 882) p.Read(all, pos, 882);
+            return all;
+        }
+
+        var plain = ReadSecond(MakeGapless());
+        var g1 = MakeGapless();
+        var off = ReadSecond(new EqualizerSampleProvider(g1, () => g1.Current?.TrackId ?? 0) { Plan = EqualizerPlan.Off });
+        var g2 = MakeGapless();
+        var on = ReadSecond(new EqualizerSampleProvider(g2, () => g2.Current?.TrackId ?? 0)
+            { Plan = new EqualizerPlan(EqualizerPresets.Find("Bass Booster", null)!.ToSettings()) });
+        t.True("equalizer Off in the real chain: same samples", off.SequenceEqual(plain));
+        t.True("equalizer On in the real chain: the sound changes", !on.SequenceEqual(plain));
+        t.True("equalizer On in the real chain: every sample is finite", on.All(float.IsFinite));
+        t.True("equalizer On in the real chain: peaks stay under full scale", on.Max(Math.Abs) < 1f, $"{on.Max(Math.Abs):0.000}");
     }
 
     /// <summary>Volume levelling: each song's fixed gain is applied in the chain, gapless joins stay seamless and the

@@ -129,4 +129,8 @@ public interface IAudioPlayer : IDisposable
 
     /// <summary>Fills <paramref name="bands"/> with levels from 0 to 1 for the visualizer.</summary>
     void GetSpectrum(float[] bands);
+
+    /// <summary>The equalizer: the main setting (null = Off) and the playing/next songs' own settings. Takes effect
+    /// within about 50 ms, also while playing; kept for the next songs and new chains.</summary>
+    void SetEqualizer(EqualizerPlan plan);
 }

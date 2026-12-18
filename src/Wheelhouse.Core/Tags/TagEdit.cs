@@ -33,7 +33,13 @@ public sealed class TagEdit
         DiscCount is not null || Compilation is not null || SortTitle is not null || SortArtist is not null ||
         SortAlbumArtist is not null || SortAlbum is not null;
 
-    public bool IsEmpty => !ChangesTags && Stars is null;
+    /// <summary>The equalizer preset to set: a name, "" = none, null = leave as it is. Library only.</summary>
+    public string? EqPreset { get; set; }
+
+    /// <summary>Whether music files need writing (tags or rating); a preset alone writes none.</summary>
+    public bool WritesFiles => ChangesTags || Stars is not null;
+
+    public bool IsEmpty => !ChangesTags && Stars is null && EqPreset is null;
 
     public void ApplyTo(Track t)
     {
@@ -54,6 +60,7 @@ public sealed class TagEdit
         if (SortAlbumArtist is not null) t.SortAlbumArtist = SortAlbumArtist.Trim();
         if (SortAlbum is not null) t.SortAlbum = SortAlbum.Trim();
         if (Stars is not null) t.Rating = Math.Clamp(Stars.Value, 0, 5) * 20;
+        if (EqPreset is not null) t.EqPreset = EqPreset.Trim().Length == 0 ? null : EqPreset.Trim();
         t.InvalidateCaches();
     }
 }
@@ -130,7 +137,8 @@ public sealed class TagEditor
         try
         {
             return ApplyCore(trackIds, edit.ApplyTo, edit.ChangesTags,
-                !edit.ChangesTags ? "Rating" : trackIds.Count == 1 ? "Edit Song Info" : $"Edit Info for {trackIds.Count} Songs", ct, recordUndo);
+                !edit.WritesFiles ? "Equalizer Preset" : !edit.ChangesTags ? "Rating" : trackIds.Count == 1 ? "Edit Song Info" : $"Edit Info for {trackIds.Count} Songs",
+                ct, recordUndo, writesFiles: edit.WritesFiles, changesPreset: edit.EqPreset is not null);
         }
         finally
         {
@@ -148,15 +156,19 @@ public sealed class TagEditor
         finally { _gate.Release(); }
     });
 
-    private TagEditResult ApplyCore(IReadOnlyList<long> trackIds, Action<Track> apply, bool changesTags, string description, CancellationToken ct, bool recordUndo = true)
+    private TagEditResult ApplyCore(IReadOnlyList<long> trackIds, Action<Track> apply, bool changesTags, string description, CancellationToken ct,
+        bool recordUndo = true, bool writesFiles = true, bool changesPreset = false)
     {
         RetryPendingCore();
         var before = trackIds.Select(_library.Get).OfType<Track>().Select(t => t.Clone()).ToList();
         _library.Update(trackIds, apply);
 
-        var result = WriteFiles(trackIds, changesTags ? _writeFile : _writeRating, ct, ratingOnly: !changesTags);
+        // A preset alone is library only: no file is touched.
+        var result = writesFiles
+            ? WriteFiles(trackIds, changesTags ? _writeFile : _writeRating, ct, ratingOnly: !changesTags)
+            : new TagEditResult { Succeeded = trackIds.Count(id => _library.Get(id) is not null) };
 
-        if (recordUndo) PushUndo(new UndoStep(before, changesTags, description));
+        if (recordUndo) PushUndo(new UndoStep(before, changesTags, description, WritesFiles: writesFiles, ChangedPreset: changesPreset));
         return result;
     }
 
@@ -288,10 +300,15 @@ public sealed class TagEditor
         _library.Update(byId.Keys, t =>
         {
             var old = byId[t.Id];
-            t.CopyTagsFrom(old);
-            t.Rating = old.Rating;
+            // A preset-only step writes no files, so it must not put back tags or ratings changed since
+            // (an iPod sync's ratings, a rescan): library and files would no longer match.
+            if (step.WritesFiles) { t.CopyTagsFrom(old); t.Rating = old.Rating; }
+            // Only a step that set a preset puts the old one back (a preset changed or cleared since must not come back with a tag undo).
+            if (step.ChangedPreset) t.EqPreset = old.EqPreset;
         });
-        var result = WriteFiles(byId.Keys.ToList(), step.ChangedTags ? _writeFile : _writeRating, CancellationToken.None, ratingOnly: !step.ChangedTags);
+        var result = step.WritesFiles
+            ? WriteFiles(byId.Keys.ToList(), step.ChangedTags ? _writeFile : _writeRating, CancellationToken.None, ratingOnly: !step.ChangedTags)
+            : new TagEditResult { Succeeded = byId.Count };
         UndoStateChanged?.Invoke(this, EventArgs.Empty);
         return result;
     }
@@ -436,5 +453,8 @@ public sealed class TagEditor
     }
 
     /// <param name="Pictures">A change of covers: the pictures each changed file had.</param>
-    private sealed record UndoStep(List<Track> Before, bool ChangedTags, string Description, Dictionary<long, IReadOnlyList<SongPicture>>? Pictures = null);
+    /// <param name="WritesFiles">False for a library-only step (an equalizer preset alone): its undo writes no files.</param>
+    /// <param name="ChangedPreset">The step set songs' equalizer preset, so its undo puts the old ones back.</param>
+    private sealed record UndoStep(List<Track> Before, bool ChangedTags, string Description, Dictionary<long, IReadOnlyList<SongPicture>>? Pictures = null,
+        bool WritesFiles = true, bool ChangedPreset = false);
 }
