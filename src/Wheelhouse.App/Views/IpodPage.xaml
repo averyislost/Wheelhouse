@@ -58,6 +58,42 @@
             </Style.Triggers>
         </Style>
 
+        <!-- The last sync's (or import's, or removal's) result and its problems. On the Sync tab it sits beside Sync music,
+             on On This iPod above the lists. -->
+        <DataTemplate x:Key="ResultBlock">
+            <StackPanel>
+                    <TextBlock Text="{Binding ResultText}" TextWrapping="Wrap" FontWeight="SemiBold">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ResultIsProblem}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource ErrorText}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <StackPanel Margin="0,10,0,0" Visibility="{Binding Problems.Count, Converter={StaticResource NotEmptyToVis}}">
+                        <TextBlock Text="Needs attention:" Foreground="{DynamicResource ErrorText}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                        <ItemsControl ItemsSource="{Binding Problems}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="16" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="•" Foreground="{DynamicResource TextMuted}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
         <!-- The page's two tabs: the one in front is underlined. -->
         <Style x:Key="PageTab" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
@@ -251,14 +287,6 @@
                         </StackPanel>
                     </DockPanel>
                 </Border>
-                <!-- What the next sync does, in one line; Sync… opens the whole Sync Overview. One line always, so a new preview never
-                     moves the page. While the iPod is read (and matched with the library) it says that instead. -->
-                <Grid Margin="0,4,0,0" Visibility="{Binding ShowsSync, Converter={StaticResource BoolToVis}}">
-                    <TextBlock Text="{Binding PreviewSummary}" FontWeight="SemiBold" TextWrapping="Wrap" MinHeight="18"
-                               Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
-                    <TextBlock Text="{Binding LoadingText}" Style="{StaticResource Muted}" MinHeight="18"
-                               Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}" />
-                </Grid>
 
                 <!-- ================= While syncing (near the top, so it's visible without scrolling) ================= -->
                 <Border Style="{StaticResource Card}" Margin="0,12,0,0" Visibility="{Binding IsSyncing, Converter={StaticResource BoolToVis}}">
@@ -271,38 +299,24 @@
                     </StackPanel>
                 </Border>
 
-                <!-- ================= After a sync, import or removal (ShowsResult: on which tab) ================= -->
-                <StackPanel Margin="0,12,0,0" Visibility="{Binding ShowsResult, Converter={StaticResource BoolToVis}}">
-                    <TextBlock Text="{Binding ResultText}" TextWrapping="Wrap" FontWeight="SemiBold">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ResultIsProblem}" Value="True">
-                                        <Setter Property="Foreground" Value="{DynamicResource ErrorText}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                    <StackPanel Margin="0,10,0,0" Visibility="{Binding Problems.Count, Converter={StaticResource NotEmptyToVis}}">
-                        <TextBlock Text="Needs attention:" Foreground="{DynamicResource ErrorText}" FontWeight="SemiBold" Margin="0,0,0,4" />
-                        <ItemsControl ItemsSource="{Binding Problems}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid Margin="0,2">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="16" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="•" Foreground="{DynamicResource TextMuted}" />
-                                        <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </StackPanel>
+
+                <!-- ================= After an import or removal, or a sync (On This iPod; the Sync tab shows it beside Sync music) ================= -->
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ResultBlock}" Margin="0,12,0,0" Focusable="False">
+                    <ContentControl.Style>
+                        <Style TargetType="ContentControl">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding ShowsResult}" Value="True" />
+                                        <Condition Binding="{Binding ShowsContents}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ContentControl.Style>
+                </ContentControl>
 
                 <!-- ================= On This iPod ================= -->
                 <v:IpodContentsView DataContext="{Binding Contents}" Margin="0,12,0,0"
@@ -339,39 +353,83 @@
                     </StackPanel>
                 </Border>
 
-                <!-- ================= Sync music ================= -->
-                <TextBlock Text="Sync music" Style="{StaticResource PageTitle}" Margin="0,22,0,10" />
+                <!-- ================= Sync music (left) | next and last sync (right) ================= -->
+                <Grid Margin="0,14,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                <StackPanel>
+                <TextBlock Text="Sync music" Style="{StaticResource PageTitle}" Margin="0,0,0,10" />
                 <StackPanel Margin="0,0,0,4" Style="{StaticResource OffWhileSyncing}">
                     <RadioButton Content="Entire library" IsChecked="{Binding IsEntireLibrary}" Margin="0,0,0,8" />
                     <RadioButton Content="Selected playlists, artists, albums and genres" IsChecked="{Binding IsSelectedMode}" Margin="0,0,0,8" />
                     <CheckBox Content="Eject when done" IsChecked="{Binding EjectWhenDone}" Margin="0,4,0,0" HorizontalAlignment="Left" />
 
-                    <!-- The format setting: IpodPageViewModel.Format holds the sizes, the advice and the overrides. -->
-                    <WrapPanel Margin="0,16,0,0">
-                        <TextBlock Text="Target format" VerticalAlignment="Center" Margin="0,0,10,6" />
-                        <!-- Selected by value (the choice), so it shows the choice before the sizes arrive and keeps it when they do. -->
-                        <ComboBox ItemsSource="{Binding FormatOptions}" SelectedValuePath="Choice" SelectedValue="{Binding FormatChoice}" DisplayMemberPath="DisplayText"
-                                  MinWidth="320" Margin="0,0,0,6" AutomationProperties.Name="Target format" />
-                    </WrapPanel>
-                    <TextBlock Text="{Binding TargetLineText}" Style="{StaticResource Muted}" Margin="0,0,0,6" />
+                    <!-- The format setting: IpodPageViewModel.Format holds the sizes, the advice and the overrides. Off (the usual
+                         case), Wheelhouse converts what needs converting to the best format (ALAC); on shows the choices. -->
+                    <CheckBox Content="Choose target format" IsChecked="{Binding ChoosesOwnFormat}"
+                              Margin="0,8,0,0" HorizontalAlignment="Left" />
+                    <TextBlock Text="{x:Static sync:IpodPageText.AutoFormatLine}" Style="{StaticResource Muted}" Margin="0,6,0,6"
+                               Visibility="{Binding ChoosesOwnFormat, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                    <StackPanel Margin="0,10,0,0" Visibility="{Binding ChoosesOwnFormat, Converter={StaticResource BoolToVis}}">
+                        <WrapPanel>
+                            <TextBlock Text="Target format" VerticalAlignment="Center" Margin="0,0,10,6" />
+                            <!-- Selected by value (the choice), so it shows the choice before the sizes arrive and keeps it when they do. -->
+                            <ComboBox ItemsSource="{Binding FormatOptions}" SelectedValuePath="Choice" SelectedValue="{Binding FormatChoice}" DisplayMemberPath="DisplayText"
+                                      MinWidth="320" Margin="0,0,0,6" AutomationProperties.Name="Target format" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding TargetLineText}" Style="{StaticResource Muted}" Margin="0,0,0,6" />
+                        <TextBlock Text="{Binding SameSizeText}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                   Visibility="{Binding SameSizeText, Converter={StaticResource NotEmptyToVis}}" />
+                        <!-- Playlists and albums with their own format: one line, and a link to the Formats window (right-click
+                             a playlist or album in the picker to choose one there). -->
+                        <WrapPanel Margin="0,0,0,4">
+                            <TextBlock Text="{Binding FormatExceptionsText}" Style="{StaticResource Muted}" TextWrapping="NoWrap"
+                                       VerticalAlignment="Center" Margin="0,0,2,0" />
+                            <Button Style="{StaticResource LinkButton}" Command="{Binding ShowFormatsCommand}" Padding="6,3"
+                                    AutomationProperties.Name="{x:Static sync:IpodPageText.FormatsWindowTitle}"
+                                    ToolTip="See and change which albums and playlists use their own format">
+                                <TextBlock Text="{Binding FormatExceptionsLinkText}" TextDecorations="Underline" />
+                            </Button>
+                        </WrapPanel>
+                    </StackPanel>
+                    <!-- Shown whether or not the choices are: they need doing something about. -->
                     <TextBlock Text="{Binding WontFitText}" Foreground="{DynamicResource ErrorText}" TextWrapping="Wrap" Margin="0,0,0,6"
                                Visibility="{Binding WontFitText, Converter={StaticResource NotEmptyToVis}}" />
-                    <TextBlock Text="{Binding SameSizeText}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"
-                               Visibility="{Binding SameSizeText, Converter={StaticResource NotEmptyToVis}}" />
                     <TextBlock Text="{Binding ConverterMissingText}" Style="{StaticResource Muted}" Margin="0,0,0,6"
                                Visibility="{Binding ConverterMissingText, Converter={StaticResource NotEmptyToVis}}" />
-                    <!-- Playlists and albums with their own format: one line, and a link to the Formats window (right-click
-                         a playlist or album in the picker to choose one there). -->
-                    <WrapPanel Margin="0,0,0,4">
-                        <TextBlock Text="{Binding FormatExceptionsText}" Style="{StaticResource Muted}" TextWrapping="NoWrap"
-                                   VerticalAlignment="Center" Margin="0,0,2,0" />
-                        <Button Style="{StaticResource LinkButton}" Command="{Binding ShowFormatsCommand}" Padding="6,3"
-                                AutomationProperties.Name="{x:Static sync:IpodPageText.FormatsWindowTitle}"
-                                ToolTip="See and change which albums and playlists use their own format">
-                            <TextBlock Text="{Binding FormatExceptionsLinkText}" TextDecorations="Underline" />
-                        </Button>
-                    </WrapPanel>
                 </StackPanel>
+                </StackPanel>
+
+                    <!-- What the next sync does ("Next sync: …" / "Everything is up to date.") and what the last one did ("Last sync: …"). -->
+                    <StackPanel Grid.Column="1" Width="360" Margin="24,2,0,0">
+                        <!-- What the next sync does, in one line; Sync… opens the whole Sync Overview. One line always, so a new preview never
+                             moves the page. While the iPod is read (and matched with the library) it says that instead. -->
+                        <Grid>
+                            <TextBlock Text="{Binding PreviewSummary}" FontWeight="SemiBold" TextWrapping="Wrap" MinHeight="18"
+                                       Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                            <TextBlock Text="{Binding LoadingText}" Style="{StaticResource Muted}" MinHeight="18"
+                                       Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}" />
+                        </Grid>
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ResultBlock}" Margin="0,8,0,0" Focusable="False">
+                            <ContentControl.Style>
+                                <Style TargetType="ContentControl">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding ShowsResult}" Value="True" />
+                                                <Condition Binding="{Binding ShowsSync}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ContentControl.Style>
+                        </ContentControl>
+                    </StackPanel>
+                </Grid>
 
                 <!-- ================= Picker ================= -->
                 <StackPanel Margin="0,14,0,0" Style="{StaticResource OffWhileSyncing}" Visibility="{Binding IsSelectedMode, Converter={StaticResource BoolToVis}}">

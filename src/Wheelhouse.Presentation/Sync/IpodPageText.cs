@@ -42,12 +42,12 @@ public static class IpodPageText
     }
 
     /// <summary>
-    /// A synced result: "Added 12, updated 3, removed 0. Synced 4:12 PM."; otherwise (or when it stopped part way:
+    /// A synced result: "Last sync: Added 12, updated 3, removed 0. Synced 4:12 PM."; otherwise (or when it stopped part way:
     /// "Stopped: 120 of 3,069 songs added. Sync again to add the rest.") the result's message.
     /// </summary>
     public static string ResultLine(IpodSyncResult result, DateTime localNow, CultureInfo culture) =>
         result.Synced && !result.Incomplete
-            ? $"Added {result.Added.ToString("N0", culture)}, updated {result.Updated.ToString("N0", culture)}, removed {result.Removed.ToString("N0", culture)}. Synced {localNow.ToString("t", culture)}."
+            ? $"Last sync: Added {result.Added.ToString("N0", culture)}, updated {result.Updated.ToString("N0", culture)}, removed {result.Removed.ToString("N0", culture)}. Synced {localNow.ToString("t", culture)}."
             : result.Message;
 
     /// <summary>Like <see cref="Unplugged"/> but without "Nothing was changed.", for when the runner had already changed the iPod.</summary>
@@ -295,6 +295,12 @@ public static class IpodPageText
         var one = staying == 1;
         return $"{line} {TimeFormat.Count(staying, "song", "songs")} {(one ? "is" : "are")} already {(lossy ? "at or below it" : "in a smaller format")} and {(one ? "stays as it is" : "stay as they are")}.";
     }
+
+    /// <summary>Under "Choose target format" while it is off: what Wheelhouse does by itself.</summary>
+    public const string AutoFormatLine = "Incompatible songs are automatically converted to the highest available iPod-compatible format.";
+
+    /// <summary>Added to the won't-fit warning while "Choose target format" is off.</summary>
+    public const string ChooseFormatToFit = "Turn on \"Choose target format\" to pick a smaller one.";
 
     /// <summary>Shown under the format setting when ffmpeg wasn't found.</summary>
     public const string ConverterMissing = "The converter (ffmpeg) isn't included in this copy of Wheelhouse, so songs that need converting are skipped.";

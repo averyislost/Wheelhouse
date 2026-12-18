@@ -141,7 +141,7 @@ public static class IpodPageSyncTests
         await page.SyncAsync();
         await page.WhenIdleAsync();
         t.True("sync: an \"updated, but…\" message is shown, not hidden by the result line", page.Problems.SequenceEqual([but, "Another problem."])
-            && page.ResultText is { } text && text.StartsWith("Added 1, updated 0, removed 0. Synced "), string.Join(" | ", page.Problems));
+            && page.ResultText is { } text && text.StartsWith("Last sync: Added 1, updated 0, removed 0. Synced "), string.Join(" | ", page.Problems));
         runner.Next.Enqueue((_, _, _) => Ok());
         await page.SyncAsync();
         await page.WhenIdleAsync();
@@ -375,7 +375,7 @@ public static class IpodPageSyncTests
         await page.SyncAsync();
         await page.WhenIdleAsync();
         t.True("sync: the real runner syncs and the result line says what happened", page.ResultText is { } text
-            && text.StartsWith("Added 3, updated ") && text.Contains(", removed 0. Synced "), page.ResultText);
+            && text.StartsWith("Last sync: Added 3, updated ") && text.Contains(", removed 0. Synced "), page.ResultText);
         var record = r.Records.Load(IpodSyncRunnerTests.Identity);
         t.True("sync: the record was written with links", record is { Songs.Count: > 0 } && record.LastSyncedUtc is not null);
         t.True("sync: the header shows the sync", page.SyncedTag.StartsWith("Synced ") && page.IsSyncedBefore, page.SyncedTag);
@@ -488,7 +488,7 @@ public static class IpodPageSyncTests
         await page.SyncAsync();
         await page.WhenIdleAsync();
         t.True("sync: problems are shown even when the sync worked", page.Problems.SequenceEqual(["First problem.", "Second problem."])
-            && page.ResultText is { } text && text.StartsWith("Added 1, updated 2, removed 0. Synced "), page.ResultText);
+            && page.ResultText is { } text && text.StartsWith("Last sync: Added 1, updated 2, removed 0. Synced "), page.ResultText);
     }
 
     private static async Task Stop(Check t, string dir)

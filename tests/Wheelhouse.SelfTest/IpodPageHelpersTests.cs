@@ -254,7 +254,7 @@ public static class IpodPageHelpersTests
             IpodPageText.SyncedTag(new DateTime(2026, 12, 9, 21, 12, 0, DateTimeKind.Utc), newYork, us));
 
         var ok = new IpodSyncResult(true, "Synced: 12 added, 3 updated, 0 removed.", 12, 3, 0, [], null, null);
-        t.Equal("text: result line", "Added 12, updated 3, removed 0. Synced 4:12 PM.", IpodPageText.ResultLine(ok, new DateTime(2026, 12, 9, 16, 12, 0), us));
+        t.Equal("text: result line", "Last sync: Added 12, updated 3, removed 0. Synced 4:12 PM.", IpodPageText.ResultLine(ok, new DateTime(2026, 12, 9, 16, 12, 0), us));
         var refused = new IpodSyncResult(false, "Something went wrong. Nothing was changed.", 0, 0, 0, [], null, null);
         t.Equal("text: a failed result shows its own message", refused.Message, IpodPageText.ResultLine(refused, DateTime.Now, us));
         t.Equal("text: iPod gone after a failed sync", IpodPageText.Unplugged, IpodPageText.FailureMessage(refused, ipodStillThere: false));

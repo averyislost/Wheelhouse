@@ -16,12 +16,32 @@ public sealed partial class IpodPageViewModel
     // The person's format choices (UI thread only; the override list is replaced, never changed in place).
     private IpodFormatChoice _convertTo = IpodFormatChoice.Alac;
     private IReadOnlyList<IpodFormatOverride> _overrides = [];
+    /// <summary>"Choose target format" is on; off, the target format is always ALAC (the best one).</summary>
+    private bool _choosesOwnFormat;
     /// <summary>The Formats window's list while that window is open, else null.</summary>
     private IpodFormatsListViewModel? _formatsList;
 
     /// <summary>The format settings as they are on screen (copies).</summary>
     private IpodFormatSettings CurrentFormat() =>
-        new(IpodFormatChoices.Key(_convertTo), _overrides.Select(o => o.Clone()).ToList());
+        new(IpodFormatChoices.Key(_convertTo), _overrides.Select(o => o.Clone()).ToList(), _choosesOwnFormat);
+
+    /// <summary>
+    /// "Choose target format": on shows the Target format setting. Turning it off goes back to ALAC, the best format
+    /// (what Wheelhouse uses by itself); albums and playlists keep their own formats. Saved with the other choices.
+    /// </summary>
+    public bool ChoosesOwnFormat
+    {
+        get => _choosesOwnFormat;
+        set
+        {
+            if (_disposed || IsSyncing || value == _choosesOwnFormat) return;
+            _choosesOwnFormat = value;
+            OnPropertyChanged();
+            RefreshWontFit();
+            if (!value && _convertTo != IpodFormatChoice.Alac) ChooseFormat(IpodFormatChoice.Alac);   // saves and plans
+            else FormatChanged();
+        }
+    }
 
     private IReadOnlyList<IpodFormatOption> _formatOptions = IpodFormatAdvisor.Unsized();
     /// <summary>The drop-down's lines: each format with the size of this iPod's music in it, one marked recommended.</summary>
@@ -67,6 +87,12 @@ public sealed partial class IpodPageViewModel
     {
         if (choice == _convertTo) return;
         _convertTo = choice;
+        // A format other than the one Wheelhouse uses by itself is the person's own choice.
+        if (choice != IpodFormatChoice.Alac && !_choosesOwnFormat)
+        {
+            _choosesOwnFormat = true;
+            OnPropertyChanged(nameof(ChoosesOwnFormat));
+        }
         OnPropertyChanged(nameof(SelectedFormat));
         OnPropertyChanged(nameof(FormatChoice));
         OnPropertyChanged(nameof(ConvertTo));
@@ -97,7 +123,12 @@ public sealed partial class IpodPageViewModel
     /// <summary>"Leaves too little room: about 12 GB over the 10% your iPod should keep free. AAC 256 kbps would fit.", or null.</summary>
     public string? WontFitText { get => _wontFitText; private set => Set(ref _wontFitText, value); }
 
-    private void RefreshWontFit() => WontFitText = IpodFormatAdvisor.WontFitText(_formatOptions, _convertTo);
+    /// <summary>The warning, with how to pick a smaller format while "Choose target format" is off.</summary>
+    private void RefreshWontFit()
+    {
+        var text = IpodFormatAdvisor.WontFitText(_formatOptions, _convertTo);
+        WontFitText = text is not null && !_choosesOwnFormat ? $"{text} {IpodPageText.ChooseFormatToFit}" : text;
+    }
 
     /// <summary>Why every format shows the same size (nothing this sync sends depends on it), or null.</summary>
     public string? SameSizeText => IpodFormatAdvisor.SameSizeText(_formatOptions);
@@ -117,6 +148,10 @@ public sealed partial class IpodPageViewModel
     private void SetFormatChoices(IpodFormatSettings settings)
     {
         _convertTo = IpodFormatChoices.Parse(settings.ConvertTo);
+        // Off, the target is ALAC whatever an older record says.
+        _choosesOwnFormat = settings.ChooseFormat;
+        if (!_choosesOwnFormat) _convertTo = IpodFormatChoice.Alac;
+        OnPropertyChanged(nameof(ChoosesOwnFormat));
         OnPropertyChanged(nameof(SelectedFormat));
         OnPropertyChanged(nameof(FormatChoice));
         OnPropertyChanged(nameof(ConvertTo));

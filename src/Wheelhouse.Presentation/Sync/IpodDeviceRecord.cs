@@ -28,6 +28,11 @@ public sealed class IpodDeviceRecord
     public List<ulong> KeptUnmatched { get; set; } = [];
     /// <summary>The target format (<see cref="Wheelhouse.Core.Formats.IpodFormatChoices.Key"/>); default "alac".</summary>
     public string ConvertTo { get; set; } = "alac";
+    /// <summary>
+    /// The person chose the format themselves ("Choose target format"). Off: Wheelhouse uses ALAC, the best one.
+    /// Null in older records: on when their <see cref="ConvertTo"/> isn't ALAC.
+    /// </summary>
+    public bool? ChooseFormat { get; set; }
     /// <summary>From older versions (a tick box that is gone; the rule is always on now). Read and ignored.</summary>
     public bool ShrinkLossy { get; set; }
     /// <summary>Playlists and albums with their own format (spec "Per-playlist/album overrides").</summary>
@@ -124,18 +129,20 @@ public sealed class IpodFormatOverride
 }
 
 /// <summary>An iPod's format settings as one value (the page saves them, the runner keeps them in the record).</summary>
-public sealed record IpodFormatSettings(string ConvertTo, IReadOnlyList<IpodFormatOverride> Overrides)
+public sealed record IpodFormatSettings(string ConvertTo, IReadOnlyList<IpodFormatOverride> Overrides, bool ChooseFormat = false)
 {
     public static IpodFormatSettings Default { get; } = new("alac", []);
 
     /// <summary>The record's settings (copies; the record is not shared).</summary>
     public static IpodFormatSettings From(IpodDeviceRecord? record) => record is null ? Default
-        : new(record.ConvertTo ?? "alac", (record.Overrides ?? []).OfType<IpodFormatOverride>().Select(o => o.Clone()).ToList());
+        : new(record.ConvertTo ?? "alac", (record.Overrides ?? []).OfType<IpodFormatOverride>().Select(o => o.Clone()).ToList(),
+            record.ChooseFormat ?? !string.Equals(record.ConvertTo ?? "alac", "alac", StringComparison.Ordinal));
 
     /// <summary>Writes these settings into <paramref name="record"/> (copies of the overrides).</summary>
     public void ApplyTo(IpodDeviceRecord record)
     {
         record.ConvertTo = ConvertTo;
+        record.ChooseFormat = ChooseFormat;
         record.Overrides = Overrides.Select(o => o.Clone()).ToList();
     }
 }

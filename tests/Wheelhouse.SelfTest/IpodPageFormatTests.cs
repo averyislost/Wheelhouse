@@ -63,6 +63,11 @@ public static class IpodPageFormatTests
             Option(page, IpodFormatChoice.Alac).Text);
 
         t.True("format: starts with ALAC", page.FormatChoice == IpodFormatChoice.Alac);
+        t.True("choose format: starts off (Wheelhouse uses ALAC by itself)", !page.ChoosesOwnFormat);
+        t.True("choose format: an old record with another format starts on, a new one off",
+            IpodFormatSettings.From(new IpodDeviceRecord { ConvertTo = "aac256" }).ChooseFormat
+            && !IpodFormatSettings.From(new IpodDeviceRecord()).ChooseFormat
+            && !IpodFormatSettings.From(new IpodDeviceRecord { ConvertTo = "aac256", ChooseFormat = false }).ChooseFormat);
         page.FormatChoice = null;   // what the drop-down sends while its lines are replaced
         t.True("format: a null choice from the drop-down is ignored", page.ConvertTo == IpodFormatChoice.Alac);
         page.FormatChoice = IpodFormatChoice.Aac256;
@@ -73,6 +78,20 @@ public static class IpodPageFormatTests
             r.Records.Load(IpodSyncRunnerTests.Identity)?.ConvertTo);
         t.True("format: the plan uses AAC 256 for the lossless song", spy.LastInput.FormatSettings?.ConvertTo == "aac256"
             && page.Plan!.Formats[flac.Id].Label == "AAC 256" && AddLine(page, flac.Id)?.Detail == "→ AAC 256", AddLine(page, flac.Id)?.Detail);
+        t.True("choose format: choosing a format turns it on, and that is saved",
+            page.ChoosesOwnFormat && r.Records.Load(IpodSyncRunnerTests.Identity)?.ChooseFormat == true);
+
+        page.ChoosesOwnFormat = false;
+        await page.WhenIdleAsync();
+        t.True("choose format: turning it off goes back to ALAC, saved and planned", page.ConvertTo == IpodFormatChoice.Alac
+            && r.Records.Load(IpodSyncRunnerTests.Identity) is { ConvertTo: "alac", ChooseFormat: false }
+            && spy.LastInput.FormatSettings is { ConvertTo: "alac", ChooseFormat: false } && page.Plan!.Formats[flac.Id].Action == IpodAction.ToAlac,
+            page.Plan?.Formats[flac.Id].Label);
+        page.ChoosesOwnFormat = true;
+        page.FormatChoice = IpodFormatChoice.Aac256;
+        await page.WhenIdleAsync();
+        t.True("choose format: on again, AAC 256 can be chosen again", page.ChoosesOwnFormat && page.ConvertTo == IpodFormatChoice.Aac256
+            && r.Records.Load(IpodSyncRunnerTests.Identity) is { ConvertTo: "aac256", ChooseFormat: true });
 
         // The Formats window: the song's album is listed; its Format menu gives it its own format.
         var list = page.OpenFormatsList();
@@ -383,8 +402,13 @@ public static class IpodPageFormatTests
             string.Join(" | ", page.FormatOptions.Select(o => o.DisplayText)));
         var better = page.FormatOptions.Single(o => o.Recommended);
         t.True("format: the warning says how far over the 10% it is and what would fit", page.WontFitText is { } w
-            && w.StartsWith("Leaves too little room: about ") && w.EndsWith($" over the 10% your iPod should keep free. {better.Label} would fit."),
+            && w.StartsWith("Leaves too little room: about ")
+            && w.EndsWith($" over the 10% your iPod should keep free. {better.Label} would fit. {IpodPageText.ChooseFormatToFit}"),
             page.WontFitText);
+        page.ChoosesOwnFormat = true;
+        await page.WhenIdleAsync();
+        t.True("choose format: with it on, the warning doesn't say to turn it on", page.WontFitText is { } on
+            && on.EndsWith($" {better.Label} would fit."), page.WontFitText);
         t.True("format: the recommended line says so", better.DisplayText.EndsWith(" (Recommended)") && better.Text.EndsWith(" · fits"));
 
         await page.SyncAsync();
