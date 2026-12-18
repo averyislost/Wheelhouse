@@ -110,6 +110,19 @@ public static class IpodContentsTests
         using var full = Page(all);
         var f = await Open(full);
         t.True("tab: nothing to copy is said in words", !f.HasSongs && f.SongsSummary is not null && f.ImportOffReason == "Tick the playlists or songs to import.", f.SongsHeader);
+
+        // The iPod's own Podcasts list can be neither imported nor removed, so it isn't listed.
+        using var pods = IpodImportTests.RealRig(dir, Enumerable.Range(2, 9).ToList());
+        var db = Path.Combine(pods.Root, "iPod_Control", "iTunes", "iTunesDB");
+        var doc = ITunesDbDocument.Load(File.ReadAllBytes(db));
+        doc.Datasets(3).Single().Children[0].Children.First(row => row.Marker == "mhyp" && row.U64(0x1C) == 0xCCCC).SetU16(0x2A, 1);
+        File.WriteAllBytes(db, doc.Write(Hash58.ParseGuid(GuidHex)));
+        using var podsPage = Page(pods);
+        var p = await Open(podsPage);
+        t.True("tab: the iPod's Podcasts list isn't listed", p.Playlists.Count == 1 && p.Playlists[0].Playlist.Kind != IpodPlaylistKind.Podcasts && p.PlaylistsHeader == "Playlists not in Wheelhouse (1)", p.PlaylistsHeader);
+        pods.Library.CreatePlaylist(p.Playlists[0].Name);
+        await podsPage.WhenIdleAsync();
+        t.True("tab: … nor counted: with only it left, every playlist is in Wheelhouse", p.Playlists.Count == 0 && p.PlaylistsSummary == "Every playlist on this iPod is in Wheelhouse already.", p.PlaylistsSummary);
     }
 
     private static async Task Songs(Check t, string dir)

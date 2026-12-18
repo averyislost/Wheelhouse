@@ -90,7 +90,8 @@ public sealed class IpodContentsViewModel : IpodLinesViewModel
     {
         (_snapshot, _contents) = (snapshot, contents);
         // Only the playlists Wheelhouse doesn't have: one linked to a library playlist, or with the same name, is in both.
-        var notInLibrary = contents.Playlists.Where(p => p.LibraryPlaylist is null).ToList();
+        // The iPod's own Podcasts list is left out: it can be neither imported nor removed.
+        var notInLibrary = contents.Playlists.Where(p => p.LibraryPlaylist is null && p.Kind != IpodPlaylistKind.Podcasts).ToList();
         _tickedPlaylists.IntersectWith(notInLibrary.Select(p => p.Id));
         Playlists = notInLibrary.Select(p => new IpodContentsPlaylistViewModel(this, p, _tickedPlaylists.Contains(p.Id))).ToList();
         KeptOff = contents.KeptOff.Select(p => new IpodKeptOffViewModel(p.Name, new RelayCommand(() => _ = _page.AllowPlaylistAsync(p), () => _page.WhyNotRead() is null))).ToList();
@@ -107,7 +108,7 @@ public sealed class IpodContentsViewModel : IpodLinesViewModel
     public string PlaylistsHeader => $"Playlists not in Wheelhouse ({Playlists.Count:N0})";
     /// <summary>Said instead of the list when there are none.</summary>
     public string? PlaylistsSummary => !IsReady || Playlists.Count > 0 ? null
-        : _contents.Playlists.Count == 0 ? "There are no playlists on this iPod." : "Every playlist on this iPod is in Wheelhouse already.";
+        : _contents.Playlists.All(p => p.Kind == IpodPlaylistKind.Podcasts) ? "There are no playlists on this iPod." : "Every playlist on this iPod is in Wheelhouse already.";
     public IReadOnlyList<IpodKeptOffViewModel> KeptOff { get; private set; } = [];
 
     private List<IpodListedPlaylist> Ticked => Playlists.Where(p => p.IsTicked).Select(p => p.Playlist).ToList();
