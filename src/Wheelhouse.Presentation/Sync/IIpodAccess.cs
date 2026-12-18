@@ -35,9 +35,10 @@ public interface IIpodAccess
     event EventHandler<IReadOnlyList<string>>? AlbumsAdded;
     IpodSyncResult Sync(string root, IpodSyncPlan plan, IpodSyncInput input,
         IProgress<IpodSyncProgress>? progress, CancellationToken ct, bool startFresh);
-    /// <summary>Takes playlists off the iPod right away (<see cref="IpodPlaylistRemover"/>). Songs and library stay.</summary>
+    /// <summary>Takes playlists and songs (with their files) off the iPod right away, in one save (<see cref="IpodPlaylistRemover"/>).
+    /// The songs of a removed playlist stay unless they are in <paramref name="songs"/>; the library isn't touched.</summary>
     /// <param name="identity">The iPod the page shows; another one at this drive letter is refused.</param>
-    IpodWorkResult RemovePlaylists(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists,
+    IpodWorkResult RemoveFromIpod(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists, IReadOnlyList<IpodSongToRemove> songs,
         IProgress<IpodSyncProgress>? progress, CancellationToken ct);
     /// <summary>Lets a library playlist go on the iPod again (<see cref="IpodDeviceRecord.KeptOffPlaylists"/>). False if
     /// the notes can't be changed (none, or from a backup).</summary>

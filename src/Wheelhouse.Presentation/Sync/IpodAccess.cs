@@ -164,10 +164,10 @@ public sealed class IpodAccess : IIpodAccess
         // Same lock as SaveChoices: a choices save during a sync waits, then reloads the record the sync wrote.
         WithChoicesLock(() => _runner.Run(root, plan, input, progress, ct, startFresh));
 
-    public IpodWorkResult RemovePlaylists(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists,
+    public IpodWorkResult RemoveFromIpod(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists, IReadOnlyList<IpodSongToRemove> songs,
         IProgress<IpodSyncProgress>? progress, CancellationToken ct) => _remover is null
-            ? IpodWorkResult.Refused("Playlists can't be removed here. " + NothingChanged)
-            : WithChoicesLock(() => _remover.Remove(root, identity, playlists, progress, ct));
+            ? IpodWorkResult.Refused("Nothing can be removed from the iPod here. " + NothingChanged)
+            : WithChoicesLock(() => _remover.Remove(root, identity, playlists, progress, ct, songs));
 
     public bool AllowPlaylist(string identity, long libraryPlaylistId) => WithChoicesLock(() =>
     {

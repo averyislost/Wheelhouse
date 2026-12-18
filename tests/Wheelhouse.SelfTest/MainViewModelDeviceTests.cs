@@ -247,7 +247,8 @@ public static class MainViewModelDeviceTests
         await page.WhenIdleAsync();
         using var gate = new ManualResetEventSlim(false);
         a.Library.Changed += (_, _) => gate.Wait(TimeSpan.FromSeconds(10));   // holds the import where it adds its songs
-        var import = page.Contents.ImportSongsAsync();
+        page.Contents.AllSongsTicked = true;
+        var import = page.Contents.ImportAsync();
         s.Ui.ConfirmAnswer = false;
         t.True("close: an import is asked about in its own words", page.IsSyncing && !await s.Vm.StopSyncsForCloseAsync() && s.Ui.Confirms.Single().Title == "Stop the import?");
         gate.Set();

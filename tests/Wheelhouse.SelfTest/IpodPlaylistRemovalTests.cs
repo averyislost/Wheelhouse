@@ -35,7 +35,7 @@ public static class IpodPlaylistRemovalTests
 
         var access = TestAccess.For(r, r.Runner, []);
         var steps = new List<string>();
-        var result = access.RemovePlaylists(r.Root, Identity, [new(link.IpodPlaylistId, "Gym", gym.Id), new(Mix, MixName, null)],
+        var result = access.RemoveFromIpod(r.Root, Identity, [new(link.IpodPlaylistId, "Gym", gym.Id), new(Mix, MixName, null)], [],
             new Inline(p => steps.Add(p.Step)), default);
         t.True("remove: two playlists go", result is { Done: true, Problems.Count: 0 } && result.Message == "Removed 2 playlists from your iPod. Their songs are still there.", result.Message);
         t.True("remove: with a backup of the song list first", result.BackupFolder is { } b && Directory.Exists(b) && steps.Count == 3 && steps[1].StartsWith("Backing up"));
@@ -56,7 +56,7 @@ public static class IpodPlaylistRemovalTests
         t.True("remove: changing a setting keeps it too", r.Records.Load(Identity)!.KeptOffPlaylists.Contains(gym.Id));
         t.True("remove: allowed again, it is created by the next sync", access.AllowPlaylist(Identity, gym.Id)
             && IpodSyncPlanner.Plan(Input(r)).Playlists.Any(p => p.Library?.Id == gym.Id && p.Action == IpodPlaylistAction.Create));
-        t.True("remove: one playlist is named", access.RemovePlaylists(r.Root, Identity, [new(Empty, NameOf(r, Empty), null)], null, default).Message
+        t.True("remove: one playlist is named", access.RemoveFromIpod(r.Root, Identity, [new(Empty, NameOf(r, Empty), null)], [], null, default).Message
             == $"Removed \"{NameOf2}\" from your iPod. Its songs are still there.");
     }
 
@@ -68,10 +68,10 @@ public static class IpodPlaylistRemovalTests
     {
         using var r = MakeRig(dir, [1, 2], 0);
         var access = TestAccess.For(r, r.Runner, []);
-        t.True("no notes: a playlist only the iPod has goes", access.RemovePlaylists(r.Root, Identity, [new(Empty, NameOf(r, Empty), null)], null, default).Done
+        t.True("no notes: a playlist only the iPod has goes", access.RemoveFromIpod(r.Root, Identity, [new(Empty, NameOf(r, Empty), null)], [], null, default).Done
             && !Lists(r).Contains(Empty) && r.Records.Load(Identity) is null);
         var mix = r.Library.CreatePlaylist(MixName);
-        t.True("no notes: one with the same name in the library is kept off", access.RemovePlaylists(r.Root, Identity, [new(Mix, MixName, mix.Id)], null, default).Done
+        t.True("no notes: one with the same name in the library is kept off", access.RemoveFromIpod(r.Root, Identity, [new(Mix, MixName, mix.Id)], [], null, default).Done
             && r.Records.Load(Identity) is { } record && record.KeptOffPlaylists.SequenceEqual([mix.Id]) && IpodFirstMatch.Applies(record));
         t.True("no notes: plays waiting on the iPod aren't lost", IpodSnapshot.Read(r.Root).Database.Tracks.Sum(x => x.PlayCount) > 0);
     }
@@ -88,12 +88,13 @@ public static class IpodPlaylistRemovalTests
         Refused("another iPod at this letter", TestAccess.Remover(r, new IpodGuid("fedcba9876543210", "test", GuidCheck.Unchecked)).Remove(r.Root, Identity, mix));
         Refused("a playlist that isn't there any more", TestAccess.Remover(r).Remove(r.Root, Identity, [.. mix, new(0x1234, "Gone", null)]));
         Refused("one that got another name", TestAccess.Remover(r).Remove(r.Root, Identity, [new(Mix, "Other", null)]));
+        Refused("a song that isn't there any more", TestAccess.Remover(r).Remove(r.Root, Identity, mix, songs: [new(0x9999_9999, "Gone")]));
         using (var stop = new CancellationTokenSource())
         {
             stop.Cancel();
             Refused("stopped", TestAccess.Remover(r).Remove(r.Root, Identity, mix, null, stop.Token));
         }
-        Refused("no remover", new IpodAccess(r.Records, r.Runner, _ => null, _ => TestModels.Classic, _ => null).RemovePlaylists(r.Root, Identity, mix, null, default));
+        Refused("no remover", new IpodAccess(r.Records, r.Runner, _ => null, _ => TestModels.Classic, _ => null).RemoveFromIpod(r.Root, Identity, mix, [], null, default));
         r.Records.FailSave = true;
         var saved = TestAccess.Remover(r).Remove(r.Root, Identity, [new(Mix, MixName, 77)]);
         t.True("notes that can't be saved are a problem to show, not a failure", saved is { Done: true, Problems.Count: 1 } && !Lists(r).Contains(Mix));

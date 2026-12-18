@@ -131,22 +131,16 @@
                 </Style>
             </StackPanel.Style>
             <!-- As tall as the songs' heading with its search box, so that both lists start on one line. -->
-            <CheckBox Style="{StaticResource HeadingCheck}" IsChecked="{Binding AllPlaylistsTicked}" AutomationProperties.Name="Select all playlists on this iPod" Height="34" Margin="11,0,0,8">
+            <CheckBox Style="{StaticResource HeadingCheck}" IsChecked="{Binding AllPlaylistsTicked}" AutomationProperties.Name="Select all playlists not in Wheelhouse" Height="34" Margin="11,0,0,8">
                 <TextBlock Text="{Binding PlaylistsHeader}" Style="{StaticResource Heading}" />
             </CheckBox>
             <TextBlock Text="{Binding PlaylistsSummary}" Style="{StaticResource Muted}" Margin="2,0,0,8" Visibility="{Binding PlaylistsSummary, Converter={StaticResource NotEmptyToVis}}" />
             <ListBox x:Name="PlaylistLines" Style="{StaticResource PlainList}" MaxHeight="420" ItemsSource="{Binding Playlists}" ItemTemplate="{StaticResource PlaylistRow}"
-                     ItemContainerStyle="{StaticResource PlaylistItem}" AutomationProperties.Name="Playlists on this iPod"
+                     ItemContainerStyle="{StaticResource PlaylistItem}" AutomationProperties.Name="Playlists not in Wheelhouse"
                      Visibility="{Binding Playlists.Count, Converter={StaticResource NotEmptyToVis}}"
                      MouseLeftButtonUp="OnPlaylistClick" PreviewKeyDown="OnPlaylistKeyDown" />
             <CheckBox Content="Also copy songs that aren't in your library" IsChecked="{Binding CopyMissing}" HorizontalAlignment="Left" Margin="11,12,0,0" />
             <TextBlock Text="{Binding PlaylistsNote}" Style="{StaticResource Muted}" Margin="39,4,0,0" Visibility="{Binding PlaylistsNote, Converter={StaticResource NotEmptyToVis}}" />
-            <WrapPanel Margin="0,12,0,0">
-                <Button Style="{StaticResource AccentButton}" Content="Import to Wheelhouse" Command="{Binding ImportPlaylistsCommand}" Margin="0,0,10,6"
-                        ToolTip="{Binding ImportPlaylistsOffReason}" ToolTipService.ShowOnDisabled="True" />
-                <Button Style="{StaticResource RaisedButton}" Content="Remove from iPod…" Command="{Binding RemovePlaylistsCommand}" Margin="0,0,0,6"
-                        ToolTip="{Binding RemovePlaylistsOffReason}" ToolTipService.ShowOnDisabled="True" />
-            </WrapPanel>
 
             <!-- Library playlists that syncs leave off this iPod. -->
             <StackPanel Margin="2,10,0,0" Visibility="{Binding KeptOff.Count, Converter={StaticResource NotEmptyToVis}}">
@@ -225,10 +219,10 @@
                         </DockPanel>
                     </StackPanel>
                 </StackPanel>
-                <Button Style="{StaticResource AccentButton}" Content="{Binding ImportSongsText}" Command="{Binding ImportSongsCommand}" HorizontalAlignment="Left" Margin="0,16,0,0"
-                        ToolTip="{Binding ImportSongsOffReason}" ToolTipService.ShowOnDisabled="True" />
             </StackPanel>
             </StackPanel>
         </Grid>
+
+        <!-- One Import and one Remove for what is ticked in both lists. -->
     </StackPanel>
 </UserControl>

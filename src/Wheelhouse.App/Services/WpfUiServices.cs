@@ -88,6 +88,9 @@ public sealed class WpfUiServices : IUiServices
     public void ShowIpodOverview(IpodOverviewViewModel viewModel) =>
         new IpodOverviewWindow { DataContext = viewModel, Owner = Owner }.ShowDialog();
 
+    public void ShowIpodContentsAction(IpodContentsActionViewModel viewModel) =>
+        new IpodContentsActionWindow { DataContext = viewModel, Owner = Owner }.ShowDialog();
+
     public bool ShowIpodReview(IpodReviewViewModel viewModel)
     {
         var window = new IpodReviewWindow { DataContext = viewModel, Owner = Owner };

@@ -231,8 +231,8 @@ public sealed class PracticeIpodAccess : IIpodAccess
 
     private static IpodSyncResult Result(string message) => new(false, message, 0, 0, 0, [], null, null);
 
-    public IpodWorkResult RemovePlaylists(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists,
-        IProgress<IpodSyncProgress>? progress, CancellationToken ct) => _inner.RemovePlaylists(root, identity, playlists, progress, ct);
+    public IpodWorkResult RemoveFromIpod(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists, IReadOnlyList<IpodSongToRemove> songs,
+        IProgress<IpodSyncProgress>? progress, CancellationToken ct) => _inner.RemoveFromIpod(root, identity, playlists, songs, progress, ct);
     public bool AllowPlaylist(string identity, long libraryPlaylistId) => _inner.AllowPlaylist(identity, libraryPlaylistId);
     public bool SaveImported(string identity, IpodImportNotes notes) => _inner.SaveImported(identity, notes);
 

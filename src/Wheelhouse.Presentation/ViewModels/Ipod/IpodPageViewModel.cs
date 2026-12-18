@@ -416,6 +416,8 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         {
             if (!Set(ref _isSyncing, value)) return;
             OnPropertyChanged(nameof(CanSync));
+            OnPropertyChanged(nameof(ShowsSyncButton));
+            OnPropertyChanged(nameof(ShowsContentsButtons));
             RaiseListTickCommands();
             if (!value) CatchUp();
         }
@@ -704,6 +706,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         // An open Formats or Sync Overview window closes with its page (e.g. the iPod was unplugged).
         _formatsList?.Close();
         _overview?.Close();
+        _contentsAction?.Close();
         _cts.Cancel();
         // A sync still running stops at its next safe point (closing during a sync asks first; see MainViewModel).
         _syncCts?.Cancel();

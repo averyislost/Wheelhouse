@@ -209,9 +209,17 @@
                     </StackPanel.Style>
                     <Button Style="{StaticResource RaisedButton}" Content="Eject" Command="{Binding EjectCommand}" MinWidth="80" Margin="0,0,10,0"
                             ToolTip="Safely eject the iPod so you can unplug it" />
+                    <!-- Sync… on the Sync tab; on On This iPod, Remove from iPod… and Import… for what is ticked there. Each opens a window
+                         that shows what will happen first. -->
                     <Button Style="{StaticResource AccentButton}" Content="Sync…" Command="{Binding SyncCommand}" MinWidth="96"
                             ToolTip="{Binding OverviewOffReason}" ToolTipService.ShowOnDisabled="True"
-                            Visibility="{Binding IsSyncing, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                            Visibility="{Binding ShowsSyncButton, Converter={StaticResource BoolToVis}}" />
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding ShowsContentsButtons, Converter={StaticResource BoolToVis}}">
+                        <Button Style="{StaticResource RaisedButton}" Content="Remove from iPod…" Command="{Binding Contents.RemoveCommand}" MinWidth="96" Margin="0,0,10,0"
+                                ToolTip="{Binding Contents.RemoveOffReason}" ToolTipService.ShowOnDisabled="True" AutomationProperties.HelpText="{Binding Contents.TickedText}" />
+                        <Button Style="{StaticResource AccentButton}" Content="Import…" Command="{Binding Contents.ImportCommand}" MinWidth="96"
+                                ToolTip="{Binding Contents.ImportOffReason}" ToolTipService.ShowOnDisabled="True" AutomationProperties.HelpText="{Binding Contents.TickedText}" />
+                    </StackPanel>
                     <Button Style="{StaticResource RaisedButton}" Content="Stop" Command="{Binding StopCommand}" MinWidth="96"
                             ToolTip="Stop at the next safe point"
                             Visibility="{Binding IsSyncing, Converter={StaticResource BoolToVis}}" />
@@ -233,10 +241,15 @@
 
                 <c:IpodCapacityBar />
                 <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="0,10,0,10">
-                    <StackPanel Orientation="Horizontal">
-                        <RadioButton Style="{StaticResource PageTab}" Content="Sync" IsChecked="{Binding ShowsSync}" />
-                        <RadioButton Style="{StaticResource PageTab}" Content="On This iPod" IsChecked="{Binding ShowsContents}" />
-                    </StackPanel>
+                    <DockPanel>
+                        <!-- What Import… and Remove from iPod… would take, on the On This iPod tab. -->
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Contents.TickedText}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="12,0,2,0"
+                                   TextTrimming="CharacterEllipsis" Visibility="{Binding ShowsContents, Converter={StaticResource BoolToVis}}" />
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton Style="{StaticResource PageTab}" Content="Sync" IsChecked="{Binding ShowsSync}" />
+                            <RadioButton Style="{StaticResource PageTab}" Content="On This iPod" IsChecked="{Binding ShowsContents}" />
+                        </StackPanel>
+                    </DockPanel>
                 </Border>
                 <!-- What the next sync does, in one line; Sync… opens the whole Sync Overview. One line always, so a new preview never
                      moves the page. While the iPod is read (and matched with the library) it says that instead. -->

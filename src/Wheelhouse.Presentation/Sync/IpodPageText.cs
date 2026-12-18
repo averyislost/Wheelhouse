@@ -120,7 +120,7 @@ public static class IpodPageText
         $"Kept off this iPod: {string.Join(", ", names.Take(3))}{(names.Count > 3 ? $" and {names.Count - 3:N0} more" : "")}. Change this under On This iPod.";
     public static string Allowed(string name) => $"\"{name}\" can go on this iPod again with the next sync.";
 
-    /// <summary>"42 songs · Only on this iPod · 4 songs not in your library".</summary>
+    /// <summary>"42 songs · Smart playlist · 4 songs not in your library". Only playlists Wheelhouse lacks are listed, so it doesn't say so.</summary>
     public static string PlaylistLine(IpodListedPlaylist p)
     {
         if (p.Kind == IpodPlaylistKind.Folder) return "Folder";
@@ -128,7 +128,6 @@ public static class IpodPageText
         if (p.Kind == IpodPlaylistKind.Podcasts) return parts[0];
         if (p.Kind == IpodPlaylistKind.Smart) parts.Add("Smart playlist");
         if (p.Kind == IpodPlaylistKind.Genius) parts.Add("Genius playlist");
-        parts.Add(p.LibraryPlaylist is null ? "Only on this iPod" : "Also in Wheelhouse");
         if (p.Missing > 0) parts.Add($"{TimeFormat.Count(p.Missing, "song", "songs")} not in your library");
         return string.Join(" · ", parts);
     }
@@ -139,15 +138,59 @@ public static class IpodPageText
     public static string WillLack(int songs, bool onIpodToo) => $"{TimeFormat.Count(songs, "song", "songs")} will be left out."
         + (onIpodToo ? " The next sync then makes the playlist on your iPod the same." : "");
 
-    public static string RemovePlaylistsTitle(IReadOnlyList<IpodListedPlaylist> p) => p.Count == 1 ? "Remove this playlist from your iPod?" : $"Remove {p.Count:N0} playlists from your iPod?";
-    public static string RemovePlaylistsQuestion(IReadOnlyList<IpodListedPlaylist> p)
+    /// <summary>"Song — Artist", for lists and messages.</summary>
+    public static string SongName(IpodTrack s) =>
+        (string.IsNullOrWhiteSpace(s.Title) ? "Untitled song" : s.Title!) + (string.IsNullOrWhiteSpace(s.Artist) ? "" : " — " + s.Artist);
+
+    public static string RemoveTitle(IReadOnlyList<IpodListedPlaylist> p, IReadOnlyList<IpodOnlySong> s) => (p.Count, s.Count) switch
     {
-        var names = string.Join("\n", p.Take(12).Select(x => "•  " + (string.IsNullOrWhiteSpace(x.Name) ? "Untitled playlist" : x.Name)))
-            + (p.Count > 12 ? $"\n…and {p.Count - 12:N0} more" : "");
-        return names + "\n\nThis happens right away. The songs stay on the iPod."
-            + (p.All(x => x.LibraryPlaylist is null) ? "" : p.Count == 1 ? " The playlist stays in Wheelhouse, and syncs leave it off this iPod from now on."
-                : " Playlists that are also in Wheelhouse stay there, and syncs leave them off this iPod from now on.");
+        (1, 0) => "Remove this playlist from your iPod?",
+        (_, 0) => $"Remove {p.Count:N0} playlists from your iPod?",
+        (0, 1) => "Remove this song from your iPod?",
+        (0, _) => $"Remove {s.Count:N0} songs from your iPod?",
+        _ => $"Remove {TimeFormat.Count(p.Count, "playlist", "playlists")} and {TimeFormat.Count(s.Count, "song", "songs")} from your iPod?",
+    };
+
+    /// <summary>"1 playlist and 3 songs (12 MB)": what is ticked, for the Import and Remove windows.</summary>
+    public static string WhatTicked(int playlists, IReadOnlyList<IpodOnlySong> songs)
+    {
+        var parts = new List<string>();
+        if (playlists > 0) parts.Add(TimeFormat.Count(playlists, "playlist", "playlists"));
+        if (songs.Count > 0) parts.Add($"{TimeFormat.Count(songs.Count, "song", "songs")} ({TimeFormat.Size(songs.Sum(x => (long)x.Song.Size))})");
+        return string.Join(" and ", parts);
     }
+
+    /// <summary>The Import window's question; <paramref name="songs"/> includes the songs the playlists need.</summary>
+    public static string ImportQuestion(int playlists, IReadOnlyList<IpodOnlySong> songs) => $"Import {WhatTicked(playlists, songs)} to Wheelhouse?";
+
+    /// <summary>What the Import window says under its lines.</summary>
+    public static IReadOnlyList<string> ImportNotes(int songs, string? folder, string? lacking)
+    {
+        var notes = new List<string>();
+        if (songs > 0 && folder is not null) notes.Add((songs == 1 ? "The song is copied to " : "The songs are copied to ") + folder + ".");
+        if (lacking is not null) notes.Add(lacking);
+        notes.Add("Nothing on your iPod changes.");
+        return notes;
+    }
+
+    /// <summary>What the Remove window says under its lines (the warning about songs is <see cref="RemoveWarning"/>).</summary>
+    public static IReadOnlyList<string> RemoveNotes(IReadOnlyList<IpodListedPlaylist> p, IReadOnlyList<IpodOnlySong> s)
+    {
+        var notes = new List<string> { "This happens right away." };
+        if (p.Count > 0)
+            notes.Add((s.Count > 0 ? "Other songs of the playlists stay on the iPod." : "The songs stay on the iPod.")
+                + (p.All(x => x.LibraryPlaylist is null) ? "" : p.Count == 1 ? " The playlist stays in Wheelhouse, and syncs leave it off this iPod from now on."
+                    : " Playlists that are also in Wheelhouse stay there, and syncs leave them off this iPod from now on."));
+        return notes;
+    }
+
+    /// <summary>Songs not in the library are deleted for good; null without songs.</summary>
+    public static string? RemoveWarning(int songs) => songs switch
+    {
+        0 => null,
+        1 => "The song is deleted from the iPod. It isn't in your Wheelhouse library, so it will be gone for good unless you import it first.",
+        _ => "The songs are deleted from the iPod. They aren't in your Wheelhouse library, so they will be gone for good unless you import them first.",
+    };
 
     public const string Starting = "Starting the sync…";
 

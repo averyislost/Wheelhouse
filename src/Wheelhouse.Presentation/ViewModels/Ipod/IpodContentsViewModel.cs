@@ -47,7 +47,8 @@ public sealed class IpodContentsViewModel : IpodLinesViewModel
     private IpodSnapshot? _snapshot;
     private IpodContents _contents = IpodContents.Empty;
     private IReadOnlyList<IpodOverviewNode> _lines = [];
-    /// <summary>What the person ticked or unticked; every other song has its <see cref="IpodOnlySong.StartsTicked"/>.</summary>
+    /// <summary>What the person ticked or unticked; every other song starts unticked, as playlists do, because the same ticks
+    /// also say what Remove from iPod deletes.</summary>
     private readonly Dictionary<ulong, bool> _choices = [];
     private readonly HashSet<ulong> _tickedPlaylists = [];
     /// <summary>The lines that were open before the search.</summary>
@@ -56,9 +57,8 @@ public sealed class IpodContentsViewModel : IpodLinesViewModel
     internal IpodContentsViewModel(IpodPageViewModel page)
     {
         _page = page;
-        ImportPlaylistsCommand = new RelayCommand(() => _ = ImportPlaylistsAsync(), () => ImportPlaylistsOffReason is null);
-        RemovePlaylistsCommand = new RelayCommand(() => _ = RemovePlaylistsAsync(), () => RemovePlaylistsOffReason is null);
-        ImportSongsCommand = new RelayCommand(() => _ = ImportSongsAsync(), () => ImportSongsOffReason is null);
+        ImportCommand = new RelayCommand(() => _ = ImportAsync(), () => ImportOffReason is null);
+        RemoveCommand = new RelayCommand(() => _ = RemoveAsync(), () => RemoveOffReason is null);
         ChangeFolderCommand = new RelayCommand(ChangeFolder);
         page.PropertyChanged += OnPageChanged;
     }
@@ -89,8 +89,10 @@ public sealed class IpodContentsViewModel : IpodLinesViewModel
     internal void Show(IpodSnapshot snapshot, IpodContents contents)
     {
         (_snapshot, _contents) = (snapshot, contents);
-        _tickedPlaylists.IntersectWith(contents.Playlists.Select(p => p.Id));
-        Playlists = contents.Playlists.Select(p => new IpodContentsPlaylistViewModel(this, p, _tickedPlaylists.Contains(p.Id))).ToList();
+        // Only the playlists Wheelhouse doesn't have: one linked to a library playlist, or with the same name, is in both.
+        var notInLibrary = contents.Playlists.Where(p => p.LibraryPlaylist is null).ToList();
+        _tickedPlaylists.IntersectWith(notInLibrary.Select(p => p.Id));
+        Playlists = notInLibrary.Select(p => new IpodContentsPlaylistViewModel(this, p, _tickedPlaylists.Contains(p.Id))).ToList();
         KeptOff = contents.KeptOff.Select(p => new IpodKeptOffViewModel(p.Name, new RelayCommand(() => _ = _page.AllowPlaylistAsync(p), () => _page.WhyNotRead() is null))).ToList();
         IsReady = true;
         ShowSongs();
@@ -101,9 +103,11 @@ public sealed class IpodContentsViewModel : IpodLinesViewModel
     // ---------- Playlists ----------
 
     public IReadOnlyList<IpodContentsPlaylistViewModel> Playlists { get; private set; } = [];
-    public string PlaylistsHeader => $"Playlists on this iPod ({Playlists.Count:N0})";
+    /// <summary>Only the iPod's playlists that aren't in Wheelhouse (see <see cref="Show"/>).</summary>
+    public string PlaylistsHeader => $"Playlists not in Wheelhouse ({Playlists.Count:N0})";
     /// <summary>Said instead of the list when there are none.</summary>
-    public string? PlaylistsSummary => IsReady && Playlists.Count == 0 ? "There are no playlists on this iPod." : null;
+    public string? PlaylistsSummary => !IsReady || Playlists.Count > 0 ? null
+        : _contents.Playlists.Count == 0 ? "There are no playlists on this iPod." : "Every playlist on this iPod is in Wheelhouse already.";
     public IReadOnlyList<IpodKeptOffViewModel> KeptOff { get; private set; } = [];
 
     private List<IpodListedPlaylist> Ticked => Playlists.Where(p => p.IsTicked).Select(p => p.Playlist).ToList();
@@ -143,37 +147,66 @@ public sealed class IpodContentsViewModel : IpodLinesViewModel
         }
     }
 
-    /// <summary>What importing the ticked playlists copies ("12 songs (85 MB) will be copied…"), or what they will lack; else null.</summary>
+    /// <summary>What importing the ticked playlists copies besides the ticked songs ("12 songs (85 MB) will be copied…"), or what
+    /// they will lack; else null.</summary>
     public string? PlaylistsNote
     {
         get
         {
             var lists = Ticked.Where(p => p.WhyNotImport is null).ToList();
-            var needed = _contents.NeededFor(lists);
+            var ticked = TickedSongs.Select(x => x.Id).ToHashSet();
+            var needed = _contents.NeededFor(lists).Where(id => !ticked.Contains(id)).ToList();
             if (needed.Count == 0) return null;
             return CopyMissing ? IpodPageText.WillCopy(needed.Count, Bytes(needed), FolderText) : IpodPageText.WillLack(needed.Count, _contents.NeededFor(lists.Where(p => p.CanLink)).Count > 0);
         }
     }
 
-    public RelayCommand ImportPlaylistsCommand { get; }
-    public string? ImportPlaylistsOffReason => WhyNotRead() ?? (Ticked is not { Count: > 0 } ticked ? "Tick the playlists to import."
-        : ticked.Find(p => p.WhyNotImport is null) is null ? ticked[0].WhyNotImport : null);
+    // ---------- The two buttons: both lists' ticks ----------
 
-    internal Task ImportPlaylistsAsync()
+    /// <summary>"2 playlists and 57 songs (420 MB) ticked", or null with nothing ticked.</summary>
+    public string? TickedText
     {
-        if (ImportPlaylistsOffReason is not null || _snapshot is not { } snapshot) return Task.CompletedTask;
-        var lists = Ticked.Where(p => p.WhyNotImport is null).ToList();
-        var needed = CopyMissing ? _contents.NeededFor(lists) : [];
-        if (needed.Count > 0 && !HaveFolder()) return Task.CompletedTask;
-        return _page.ImportAsync(_page.ImportRequest(snapshot, _contents, needed, lists, CopyMissing));
+        get
+        {
+            var (lists, songs) = (Ticked.Count, TickedSongs);
+            if (lists == 0 && songs.Count == 0) return null;
+            var parts = new List<string>();
+            if (lists > 0) parts.Add(TimeFormat.Count(lists, "playlist", "playlists"));
+            if (songs.Count > 0) parts.Add($"{TimeFormat.Count(songs.Count, "song", "songs")} ({TimeFormat.Size(songs.Sum(x => (long)x.Song.Size))})");
+            return string.Join(" and ", parts) + " ticked";
+        }
     }
 
-    public RelayCommand RemovePlaylistsCommand { get; }
-    public string? RemovePlaylistsOffReason => _page.WhyNotChange() ?? WhyNotRead() ?? (Ticked is not { Count: > 0 } ticked ? "Tick the playlists to remove."
-        : ticked.Find(p => p.WhyNotRemove is null) is null ? ticked[0].WhyNotRemove : null);
+    /// <summary>Imports the ticked playlists and songs in one go.</summary>
+    public RelayCommand ImportCommand { get; }
+    public string? ImportOffReason => WhyNotRead() ?? (Ticked is var lists && TickedSongs.Count == 0
+        ? lists.Count == 0 ? "Tick the playlists or songs to import." : lists.Find(p => p.WhyNotImport is null) is null ? lists[0].WhyNotImport : null
+        : null);
 
-    internal Task RemovePlaylistsAsync() => RemovePlaylistsOffReason is not null ? Task.CompletedTask
-        : _page.RemovePlaylistsAsync(Ticked.Where(p => p.WhyNotRemove is null).ToList());
+    /// <summary>Shows what will be imported, then imports it.</summary>
+    internal Task ImportAsync()
+    {
+        if (ImportOffReason is not null || _snapshot is not { } snapshot) return Task.CompletedTask;
+        var lists = Ticked.Where(p => p.WhyNotImport is null).ToList();
+        var wanted = TickedSongs.Select(s => s.Id).ToHashSet();
+        var ticked = wanted.Count;
+        if (CopyMissing) wanted.UnionWith(_contents.NeededFor(lists));
+        var songs = _contents.OnlyOnIpod.Where(s => wanted.Contains(s.Id)).ToList();   // the iPod's order
+        if (songs.Count > 0 && !HaveFolder()) return Task.CompletedTask;
+        var lacking = CopyMissing ? null : PlaylistsNote;
+        if (!_page.AskWithWindow(IpodContentsActionViewModel.ForImport(_page.Name, lists, songs, songs.Count - ticked, songs.Count > 0 ? _page.ImportFolder : null, lacking))
+            || ImportOffReason is not null || !_page.IsLatest(snapshot)) return Task.CompletedTask;
+        return _page.ImportAsync(_page.ImportRequest(snapshot, _contents, songs.Select(s => s.Id).ToList(), lists, complete: lists.Count == 0 || CopyMissing));
+    }
+
+    /// <summary>Takes the ticked playlists and songs off the iPod in one save, after showing what will go.</summary>
+    public RelayCommand RemoveCommand { get; }
+    public string? RemoveOffReason => _page.WhyNotChange() ?? WhyNotRead() ?? (Ticked is var lists && TickedSongs.Count == 0
+        ? lists.Count == 0 ? "Tick the playlists or songs to remove." : lists.Find(p => p.WhyNotRemove is null) is null ? lists[0].WhyNotRemove : null
+        : null);
+
+    internal Task RemoveAsync() => RemoveOffReason is not null ? Task.CompletedTask
+        : _page.RemoveAsync(Ticked.Where(p => p.WhyNotRemove is null).ToList(), TickedSongs);
 
     // ---------- Songs ----------
 
@@ -202,7 +235,7 @@ public sealed class IpodContentsViewModel : IpodLinesViewModel
         }
     }
 
-    private bool IsTicked(IpodOnlySong s) => s.CanCopy && (_choices.TryGetValue(s.Id, out var on) ? on : s.StartsTicked);
+    private bool IsTicked(IpodOnlySong s) => s.CanCopy && _choices.TryGetValue(s.Id, out var on) && on;
 
     private void ShowSongs()
     {
@@ -244,16 +277,6 @@ public sealed class IpodContentsViewModel : IpodLinesViewModel
 
     private List<IpodOnlySong> TickedSongs => _contents.OnlyOnIpod.Where(IsTicked).ToList();
 
-    public RelayCommand ImportSongsCommand { get; }
-    /// <summary>"Import 57 songs (420 MB)". Counts every ticked song, also those a search hides.</summary>
-    public string ImportSongsText => TickedSongs is { Count: > 0 } s ? $"Import {TimeFormat.Count(s.Count, "song", "songs")} ({TimeFormat.Size(s.Sum(x => (long)x.Song.Size))})" : "Import songs";
-    public string? ImportSongsOffReason => WhyNotRead() ?? (_contents.OnlyOnIpod.Any(IsTicked) ? null : "Tick the songs to import.");
-
-    internal Task ImportSongsAsync()
-    {
-        if (ImportSongsOffReason is not null || _snapshot is not { } snapshot || !HaveFolder()) return Task.CompletedTask;
-        return _page.ImportAsync(_page.ImportRequest(snapshot, _contents, TickedSongs.Select(s => s.Id).ToList(), [], complete: true));
-    }
 
     private long Bytes(IReadOnlyList<ulong> ids)
     {
@@ -319,16 +342,15 @@ public sealed class IpodContentsViewModel : IpodLinesViewModel
 
     private void Changed()
     {
-        foreach (var name in new[] { nameof(AllPlaylistsTicked), nameof(AllSongsTicked), nameof(PlaylistsNote), nameof(ImportSongsText), nameof(ExamplePath) }) OnPropertyChanged(name);
+        foreach (var name in new[] { nameof(AllPlaylistsTicked), nameof(AllSongsTicked), nameof(PlaylistsNote), nameof(TickedText), nameof(ExamplePath) }) OnPropertyChanged(name);
         RefreshButtons();
     }
 
     private void RefreshButtons()
     {
-        foreach (var name in new[] { nameof(ImportPlaylistsOffReason), nameof(RemovePlaylistsOffReason), nameof(ImportSongsOffReason) }) OnPropertyChanged(name);
-        ImportPlaylistsCommand.RaiseCanExecuteChanged();
-        RemovePlaylistsCommand.RaiseCanExecuteChanged();
-        ImportSongsCommand.RaiseCanExecuteChanged();
+        foreach (var name in new[] { nameof(ImportOffReason), nameof(RemoveOffReason) }) OnPropertyChanged(name);
+        ImportCommand.RaiseCanExecuteChanged();
+        RemoveCommand.RaiseCanExecuteChanged();
         foreach (var row in KeptOff) row.AllowCommand.RaiseCanExecuteChanged();
     }
 }

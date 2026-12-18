@@ -234,6 +234,14 @@ internal sealed class FakeUi : IUiServices
         else if (viewModel.SyncNowCommand.CanExecute(null)) viewModel.SyncNowCommand.Execute(null);
     }
 
+    /// <summary>Every Import or Remove window shown; <see cref="ConfirmAnswer"/> says whether Import now / Remove now is pressed.</summary>
+    public List<IpodContentsActionViewModel> ContentsActions { get; } = new();
+    public void ShowIpodContentsAction(IpodContentsActionViewModel viewModel)
+    {
+        lock (ContentsActions) ContentsActions.Add(viewModel);
+        if (ConfirmAnswer && viewModel.ConfirmCommand.CanExecute(null)) viewModel.ConfirmCommand.Execute(null);
+    }
+
     public bool ShowIpodReview(IpodReviewViewModel viewModel) => OnIpodReview?.Invoke(viewModel) ?? false;
     /// <summary>The Formats window last "shown" (it closes again at once).</summary>
     public IpodFormatsListViewModel? LastIpodFormats { get; private set; }

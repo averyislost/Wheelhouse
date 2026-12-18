@@ -59,6 +59,12 @@ public interface IUiServices
     /// </summary>
     void ShowIpodOverview(IpodOverviewViewModel viewModel);
 
+    /// <summary>
+    /// Shows what an import or removal from the On This iPod tab will do (modal), until Import now / Remove now, Cancel, or the
+    /// iPod went away. <see cref="IpodContentsActionViewModel.Accepted"/> says whether to go ahead.
+    /// </summary>
+    void ShowIpodContentsAction(IpodContentsActionViewModel viewModel);
+
     /// <summary>Shows the iPod Review dialog (modal). True if the person clicked Done.</summary>
     bool ShowIpodReview(IpodReviewViewModel viewModel);
 

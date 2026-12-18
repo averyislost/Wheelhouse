@@ -5,7 +5,8 @@ using Wheelhouse.Presentation.Sync;
 namespace Wheelhouse.Presentation.ViewModels;
 
 /// <summary>What keeps an iPod's page busy.</summary>
-public enum IpodWork { Sync, Import, RemovePlaylists }
+/// <remarks><see cref="Remove"/>: playlists and/or songs taken off the iPod.</remarks>
+public enum IpodWork { Sync, Import, Remove }
 
 /// <summary>
 /// The On This iPod tab: when its lists are made again, and running what it starts (importing songs and playlists, removing
@@ -30,12 +31,19 @@ public sealed partial class IpodPageViewModel
             if (!Set(ref _showsContents, value)) return;
             OnPropertyChanged(nameof(ShowsSync));
             OnPropertyChanged(nameof(ShowsResult));
+            OnPropertyChanged(nameof(ShowsSyncButton));
+            OnPropertyChanged(nameof(ShowsContentsButtons));
             if (value && _contentsStale) ScheduleContents();
         }
     }
 
     /// <summary>The Sync tab is in front.</summary>
     public bool ShowsSync { get => !_showsContents; set => ShowsContents = !value; }
+
+    /// <summary>The header shows Sync… (only on the Sync tab; Stop takes its place while anything runs).</summary>
+    public bool ShowsSyncButton => !_showsContents && !IsSyncing;
+    /// <summary>The header shows Remove from iPod… and Import… (only on the On This iPod tab, and not while anything runs).</summary>
+    public bool ShowsContentsButtons => _showsContents && !IsSyncing;
 
     /// <summary>Compares the iPod with the library again, in the background; later, if the tab can't be seen now.</summary>
     private void ScheduleContents()
@@ -124,15 +132,33 @@ public sealed partial class IpodPageViewModel
         _selectionVersion++;
     }
 
-    /// <summary>Asks, then takes playlists off the iPod right away.</summary>
-    internal Task RemovePlaylistsAsync(IReadOnlyList<IpodListedPlaylist> playlists)
+    /// <summary>The Import or Remove window while it is open, else null.</summary>
+    private IpodContentsActionViewModel? _contentsAction;
+
+    /// <summary>Shows what an import or removal will do; true if the person pressed Import now or Remove now.</summary>
+    internal bool AskWithWindow(IpodContentsActionViewModel action)
     {
-        if (playlists.Count == 0 || WhyNotChange() is not null || _identity is not { } identity) return Task.CompletedTask;
-        if (!_ui.Confirm(IpodPageText.RemovePlaylistsTitle(playlists), IpodPageText.RemovePlaylistsQuestion(playlists))) return Task.CompletedTask;
-        // The question is modal, but an unplug can still close this page while it is open.
+        if (_disposed) return false;
+        _contentsAction = action;
+        try { _ui.ShowIpodContentsAction(action); }
+        finally
+        {
+            _contentsAction = null;
+            action.Close();
+        }
+        return action.Accepted && !_disposed;
+    }
+
+    /// <summary>Shows what will go, then takes playlists and songs (with their files) off the iPod right away, in one save.</summary>
+    internal Task RemoveAsync(IReadOnlyList<IpodListedPlaylist> playlists, IReadOnlyList<IpodOnlySong> songs)
+    {
+        if (playlists.Count + songs.Count == 0 || WhyNotChange() is not null || _identity is not { } identity) return Task.CompletedTask;
+        if (!AskWithWindow(IpodContentsActionViewModel.ForRemove(Name, playlists, songs))) return Task.CompletedTask;
+        // The window is modal, but an unplug can still close this page while it is open.
         if (WhyNotChange() is not null) return Task.CompletedTask;
-        var remove = playlists.Select(p => new IpodPlaylistToRemove(p.Id, p.Name, p.LibraryPlaylist?.Id)).ToList();
-        return RunWorkAsync(IpodWork.RemovePlaylists, "Removing from your iPod…", (progress, ct) => _access.RemovePlaylists(Root, identity, remove, progress, ct));
+        var lists = playlists.Select(p => new IpodPlaylistToRemove(p.Id, p.Name, p.LibraryPlaylist?.Id)).ToList();
+        var gone = songs.Select(s => new IpodSongToRemove(s.Id, IpodPageText.SongName(s.Song))).ToList();
+        return RunWorkAsync(IpodWork.Remove, "Removing from your iPod…", (progress, ct) => _access.RemoveFromIpod(Root, identity, lists, gone, progress, ct));
     }
 
     /// <summary>A playlist that was kept off the iPod may be synced again.</summary>

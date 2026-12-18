@@ -103,8 +103,8 @@ internal sealed class WrappedAccess(IIpodAccess inner) : IIpodAccess
         IProgress<IpodSyncProgress>? progress, CancellationToken ct, bool startFresh) => inner.Sync(root, plan, input, progress, ct, startFresh);
     public int AddAlbums(IReadOnlyList<string> albumKeys) => inner.AddAlbums(albumKeys);
     public event EventHandler<IReadOnlyList<string>>? AlbumsAdded { add => inner.AlbumsAdded += value; remove => inner.AlbumsAdded -= value; }
-    public IpodWorkResult RemovePlaylists(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists,
-        IProgress<IpodSyncProgress>? progress, CancellationToken ct) => inner.RemovePlaylists(root, identity, playlists, progress, ct);
+    public IpodWorkResult RemoveFromIpod(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists, IReadOnlyList<IpodSongToRemove> songs,
+        IProgress<IpodSyncProgress>? progress, CancellationToken ct) => inner.RemoveFromIpod(root, identity, playlists, songs, progress, ct);
     public bool AllowPlaylist(string identity, long libraryPlaylistId) => inner.AllowPlaylist(identity, libraryPlaylistId);
     /// <summary>Runs at the end of an import, on its background thread.</summary>
     public Action? BeforeSaveImported { get; set; }
