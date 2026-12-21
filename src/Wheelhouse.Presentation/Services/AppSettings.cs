@@ -74,6 +74,28 @@ public sealed class AppSettings
     /// from the next song.</summary>
     public Wheelhouse.Core.Playback.VolumeLevellingMode VolumeLevelling { get; set; } = Wheelhouse.Core.Playback.VolumeLevellingMode.Off;
 
+    // Equalizer (see EqualizerViewModel; cleaned on load by EqualizerChooser.Normalize)
+    public bool EqualizerOn { get; set; }
+    public double EqualizerPreamp { get; set; }
+    /// <summary>The 10 bands in dB; null = flat.</summary>
+    public double[]? EqualizerBands { get; set; }
+    /// <summary>The preset name shown; null = Custom.</summary>
+    public string? EqualizerPreset { get; set; } = Wheelhouse.Core.Playback.EqualizerPresets.FlatName;
+    /// <summary>The person's own presets.</summary>
+    public List<Wheelhouse.Core.Playback.EqualizerPreset>? EqualizerUserPresets { get; set; }
+    public double? EqualizerLeft { get; set; }
+    public double? EqualizerTop { get; set; }
+
+    /// <summary>The main equalizer setting from the fields above.</summary>
+    [JsonIgnore]
+    public Wheelhouse.Core.Playback.EqualizerSettings EqualizerMain => new(EqualizerPreamp, EqualizerBands ?? []);
+
+    // Mini player
+    public bool MiniPlayerOpen { get; set; }
+    public bool MiniPlayerOnTop { get; set; } = true;
+    public double? MiniPlayerLeft { get; set; }
+    public double? MiniPlayerTop { get; set; }
+
     // CD import (see Cd/RipSettings for the defaults). All optional: older settings files don't have them. A choice this
     // version doesn't know is read as null (LenientEnumConverter).
     /// <summary>The import format; null = FLAC.</summary>
@@ -140,6 +162,7 @@ public sealed class SettingsStore
                 if (!Enum.IsDefined(settings.SortColumn)) settings.SortColumn = TrackSortColumn.None;
                 if (settings.SongListColumns is not null) settings.SongListColumns = SongColumns.Normalize(settings.SongListColumns);
                 Cd.RipSettings.Normalize(settings);
+                EqualizerChooser.Normalize(settings);
                 return settings;
             }
         }

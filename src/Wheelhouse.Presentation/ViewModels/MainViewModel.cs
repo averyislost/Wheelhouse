@@ -80,6 +80,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _player.Error += (_, e) => _ui.Post(() => OnPlaybackError(e));
         _queue.Changed += (_, _) => { RebuildUpNext(); PreloadNext(); };
 
+        ApplyEqualizer();
         Refresh();
     }
 
@@ -498,6 +499,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     foreach (var id in e.TrackIds)
                         if (_rows.TryGetValue(id, out var r)) r.Refresh();
                     if (NowPlayingTrack is not null && e.TrackIds.Contains(NowPlayingTrack.Id)) UpdateNowPlaying();
+                    ApplyEqualizer();   // the playing or next song's own preset may have changed (an edit, its undo, a deleted preset)
                     ScheduleRefresh(TimeSpan.FromMilliseconds(600));
                     break;
                 case LibraryChangeKind.TracksAdded:
@@ -576,7 +578,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         DisposeDevices();
-        SaveSettings();
+        FlushEqualizerSave();   // all settings, equalizer changes made a moment ago included
         _searchTimer.Dispose();
         _libraryRefreshTimer.Dispose();
     }

@@ -218,6 +218,7 @@ public sealed partial class MainViewModel
         });
         CreateLibraryCommands();
         CreateAccentCommands();
+        CreateEqualizerCommands();
         TrackMenuState();
     }
 
@@ -250,7 +251,7 @@ public sealed partial class MainViewModel
     private async Task GetInfoAsync(IReadOnlyList<Track> tracks)
     {
         if (tracks.Count == 0) return;
-        var vm = new GetInfoViewModel(tracks);
+        var vm = new GetInfoViewModel(tracks, Equalizer.PresetNames);
         if (!_ui.ShowGetInfo(vm)) return;
         var edit = vm.BuildEdit();
         if (edit.IsEmpty) return;

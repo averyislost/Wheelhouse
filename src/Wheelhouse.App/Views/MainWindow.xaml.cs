@@ -55,7 +55,7 @@ public partial class MainWindow : Window
         // ipod, ipod-review, ipod-sync, ipod-selected, ipod-contents and ipod-unsupported open the practice iPod's page (see App.AttachPracticeIpod);
         // cd, cd-play, cd-import and cd-cover open the practice CD's pages (see App.AttachPracticeCd);
         // music runs the same practice mode but stays on the Music view; about does too, and opens About Wheelhouse (the
-        // pictures are then of that window).
+        // pictures are then of that window); get-info opens Get Info on three songs (pictured as the dialog over this window).
         if (App.PracticeOpen is { } mode)   // matched once, in App (Practice.FakeIpod.ModeFor)
         {
             ContentRendered += async (_, _) =>
@@ -108,11 +108,16 @@ public partial class MainWindow : Window
     /// "cd-import" imports it.</summary>
     private async Task OpenPracticeIpodAsync(string mode)
     {
-        if (mode is "music" or "about")
+        if (mode is "music" or "about" or "get-info")
         {
             // Same safe practice run, but the main Music view stays in front (screenshots of the menu bar, dividers…).
             _vm.SelectedSource = _vm.MusicSource;
             if (mode == "about") ShowAbout();
+            if (mode == "get-info")
+            {
+                _vm.SelectedRows = ((App)Application.Current).PracticeGetInfoSongs().Select(t => new TrackRowViewModel(t)).ToList();
+                _vm.GetInfoCommand.Execute(null);   // does nothing with an empty library
+            }
             return;
         }
         SourceKind? view = mode switch

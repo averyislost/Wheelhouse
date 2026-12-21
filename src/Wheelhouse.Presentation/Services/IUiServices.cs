@@ -31,6 +31,9 @@ public interface IUiServices
     /// <summary>Shows the Playback settings window (modal). Changes apply live.</summary>
     void ShowPlaybackSettings(PlaybackSettingsViewModel viewModel);
 
+    /// <summary>Opens the Equalizer window (not modal; one at a time: brings an open one to the front).</summary>
+    void ShowEqualizer(EqualizerViewModel viewModel);
+
     /// <summary>Shows the smart playlist editor (modal). True if the person saved.</summary>
     bool ShowSmartPlaylistEditor(SmartPlaylistEditorViewModel viewModel);
 

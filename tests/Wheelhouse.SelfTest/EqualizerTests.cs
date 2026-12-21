@@ -4,6 +4,8 @@ using Wheelhouse.Core.Models;
 using Wheelhouse.Core.Playback;
 using Wheelhouse.Core.Tags;
 using Wheelhouse.Playback;
+using Wheelhouse.Presentation.Services;
+using Wheelhouse.Presentation.ViewModels;
 
 namespace Wheelhouse.SelfTest;
 
@@ -20,6 +22,311 @@ public static class EqualizerTests
         Presets(t);
         Stage(t);
         SongPreset(t);
+        SettingsAndChooser(t);
+        InTemp(folder => InViewModel(t, folder));
+        InTemp(folder => PlanFollowsQueue(t, folder));
+        GetInfo(t);
+        InTemp(folder => GetInfoInViewModel(t, folder));
+    }
+
+    private static void GetInfo(Check t)
+    {
+        var names = new[] { "Flat", "Rock", "Live Hall" };
+        var one = new GetInfoViewModel([new Track { Id = 1, EqPreset = "Rock" }], names);
+        t.Equal("choices: None, then every preset", "None,Flat,Rock,Live Hall", string.Join(",", one.EqPresetChoices));
+        t.Equal("one song: its preset is shown", "Rock", one.EqPreset);
+        t.True("unchanged: not in the edit", one.BuildEdit().EqPreset is null);
+        one.EqPreset = "None";
+        t.True("None clears it, and shows as edited", one.BuildEdit().EqPreset == "" && one.EqPresetIsEdited);
+        one.EqPreset = null;   // a drop-down losing its selection
+        t.True("nothing chosen is never an edit", one.BuildEdit().IsEmpty && !one.EqPresetIsEdited);
+        var mixed = new GetInfoViewModel([new Track { Id = 1, EqPreset = "Rock" }, new Track { Id = 2 }], names);
+        t.True("songs that differ: Mixed (nothing chosen)", mixed.EqPreset is null && mixed.EqPresetIsMixed);
+        t.True("Mixed and untouched: not in the edit", mixed.BuildEdit().EqPreset is null);
+        mixed.EqPreset = "Live Hall";
+        t.True("choosing one sets it on all", mixed.BuildEdit().EqPreset == "Live Hall" && !mixed.EqPresetIsMixed && mixed.EqPresetIsEdited);
+        var none = new GetInfoViewModel([new Track { Id = 1 }, new Track { Id = 2 }], names);
+        t.Equal("songs with none: None", "None", none.EqPreset);
+        var deleted = new GetInfoViewModel([new Track { Id = 1, EqPreset = "Gone" }], names);
+        t.Equal("a deleted preset shows as None", "None", deleted.EqPreset);
+        var otherCase = new GetInfoViewModel([new Track { Id = 1, EqPreset = "live hall" }, new Track { Id = 2, EqPreset = "Live Hall" }], names);
+        t.Equal("a name differing only in case: the list's spelling, not Mixed", "Live Hall", otherCase.EqPreset);
+        t.True("and untouched, it isn't an edit", otherCase.BuildEdit().IsEmpty);
+    }
+
+    /// <summary>Get Info from the main view model to the library, with the person's own presets in the list.</summary>
+    private static void GetInfoInViewModel(Check t, string folder)
+    {
+        var library = PlaybackPolishTests.MakeLibrary(folder);
+        var songs = library.Snapshot().Take(3).ToList();
+        library.Update([songs[0].Id], x => x.EqPreset = "Rock");
+        var writes = 0;
+        var editor = new TagEditor(library, _ => writes++, _ => writes++, (_, _) => { writes++; return []; });
+        var store = new SettingsStore(Path.Combine(folder, "eq-info-settings"));
+        var settings = store.Load();
+        settings.EqualizerUserPresets = [new() { Name = "Live Hall", Bands = new double[10] }];
+        var ui = new FakeUi();
+        using var vm = new MainViewModel(library, new LibraryScanner(library), editor, new FakePlayer(), ui, settings, store);
+        var offered = false;
+        var wasMixed = false;
+        ui.OnGetInfo = info =>
+        {
+            offered = info.EqPresetChoices.SequenceEqual(["None", .. vm.Equalizer.PresetNames]) && info.EqPresetChoices.Contains("Live Hall");
+            wasMixed = info.EqPresetIsMixed;
+            info.EqPreset = "Live Hall";
+            return true;
+        };
+        vm.SelectedRows = songs.Select(s => (object)new TrackRowViewModel(s)).ToList();
+        vm.GetInfoCommand.Execute(null);
+        SpinWait.SpinUntil(() => vm.UndoCommand.CanExecute(null), TimeSpan.FromSeconds(5));
+        t.True("Get Info lists None, the built-in presets and the person's own", offered);
+        t.True("Get Info on songs that differ starts as Mixed", wasMixed);
+        t.True("the chosen preset is set on every selected song, and no other",
+            library.Snapshot().All(x => x.EqPreset == (songs.Any(s => s.Id == x.Id) ? "Live Hall" : null)));
+        t.Equal("Get Info writes no music file for a preset", 0, writes);
+        t.Equal("and shows no error", 0, ui.Errors.Count);
+    }
+
+    private static void SettingsAndChooser(Check t)
+    {
+        var s = new AppSettings
+        {
+            EqualizerPreamp = 99, EqualizerBands = [1, 2, 3],
+            EqualizerUserPresets = [new() { Name = "Mine", Bands = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
+                                    new() { Name = "mine", Bands = new double[10] },
+                                    new() { Name = "Rock", Bands = new double[10] },
+                                    new() { Name = "  ", Bands = new double[10] },
+                                    new() { Name = "Custom", Bands = new double[10] },
+                                    new() { Name = "Short", Bands = [4] }],
+        };
+        EqualizerChooser.Normalize(s);
+        t.True("wrong band count → Flat", s.EqualizerBands!.Length == 10 && s.EqualizerBands.All(b => b == 0));
+        t.Equal("preamp clamped", 12.0, s.EqualizerPreamp);
+        t.Equal("own presets: duplicates, names Wheelhouse uses, blank names dropped",
+            "Mine,Short", string.Join(",", s.EqualizerUserPresets!.Select(p => p.Name)));
+        t.True("an own preset with bad bands is made flat", s.EqualizerUserPresets![1].Bands.Length == 10);
+        t.True("a preset name that isn't what the sliders say becomes Custom", s.EqualizerPreset is null);
+
+        var rock = EqualizerPresets.Find("Rock", null)!.ToSettings();
+        var classical = EqualizerPresets.Find("Classical", null)!.ToSettings();
+        var songs = new[]
+        {
+            new Track { Id = 1, EqPreset = "Classical" },
+            new Track { Id = 2 },
+            new Track { Id = 3, EqPreset = "Gone" },
+            new Track { Id = -4, EqPreset = "Classical" },
+        };
+        var on = EqualizerChooser.Plan(true, rock, songs, null);
+        t.True("On: a song's own preset is in the plan", on.For(1)!.SameAs(classical));
+        t.True("On: a song without one gets the main setting", on.For(2)!.SameAs(rock));
+        t.True("On: a deleted preset counts as none", on.For(3)!.SameAs(rock) && !on.Songs.ContainsKey(3));
+        t.True("On: CD songs have no preset", !on.Songs.ContainsKey(-4));
+        t.True("Off: no equalizer at all", EqualizerChooser.Plan(false, rock, songs, null).For(1) is null);
+        t.True("null songs are skipped", EqualizerChooser.Plan(true, rock, [null, songs[0]], null).Songs.Count == 1);
+    }
+
+    private static void InTemp(Action<string> checks)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "wheelhouse-eq-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+        try
+        {
+            checks(folder);
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private static void InViewModel(Check t, string folder)
+    {
+        var library = PlaybackPolishTests.MakeLibrary(folder);
+        using var s = PlaybackPolishTests.Make(folder, library, "eq-settings");
+        var songs = s.Songs;
+        s.Vm.PlayFrom(songs, 0, "A");
+        t.True("Off by default: the player gets Off", s.Player.Equalizer.Main is null);
+
+        s.Vm.EqualizerCommand.Execute(null);
+        var eq = s.Vm.Equalizer;
+        t.True("the command shows the one Equalizer view model", ReferenceEquals(eq, s.Ui.ShownEqualizer));
+        eq.IsOn = true;
+        t.True("turning it on sends the main setting (Flat)", s.Player.Equalizer.Main!.IsFlat);
+        eq.SelectedPreset = "Rock";
+        t.True("choosing a preset sends it", s.Player.Equalizer.Main!.SameAs(EqualizerPresets.Find("Rock", null)!.ToSettings()));
+        t.Equal("the sliders follow the preset", 5.0, eq.Bands[0].Db);
+        t.Equal("the preamp follows the preset", -2.5, eq.Preamp);
+        eq.Bands[0].Db = 6;
+        t.True("moving a slider makes it Custom", eq.SelectedPreset == EqualizerViewModel.CustomName && s.Vm.Settings.EqualizerPreset is null);
+        t.Equal("and is sent", 6.0, s.Player.Equalizer.Main!.Bands[0]);
+        eq.Bands[0].Db = 5;
+        t.Equal("back to the preset's values: its name again", "Rock", eq.SelectedPreset);
+        eq.Bands[3].Reset();
+        t.Equal("double-click (Reset) = 0 dB", 0.0, eq.Bands[3].Db);
+
+        // Own presets: save, replace (asks), names Wheelhouse uses refused, delete (asks; songs go back to None).
+        s.Ui.PromptAnswer = "Live Hall";
+        eq.SaveAsCommand.Execute(null);
+        t.True("Save as Preset adds it and selects it", eq.PresetNames.Contains("Live Hall") && eq.SelectedPreset == "Live Hall");
+        foreach (var taken in new[] { "Pop", "custom", "None" })
+        {
+            var errors = s.Ui.Errors.Count;
+            s.Ui.PromptAnswer = taken;
+            eq.SaveAsCommand.Execute(null);
+            t.True($"the name {taken} is refused", s.Vm.Settings.EqualizerUserPresets!.Count == 1 && s.Ui.Errors.Count == errors + 1);
+        }
+        library.Update([songs[0].Id], x => x.EqPreset = "Live Hall");
+        s.Ui.ConfirmAnswer = false;
+        s.Ui.PromptAnswer = "live hall";
+        eq.Bands[9].Db = 3;
+        eq.SaveAsCommand.Execute(null);
+        t.True("replacing asks; No keeps the old one", s.Vm.Settings.EqualizerUserPresets!.Single().Bands[9] != 3);
+        s.Ui.ConfirmAnswer = true;
+        eq.SaveAsCommand.Execute(null);
+        t.True("Yes replaces it", s.Vm.Settings.EqualizerUserPresets!.Single() is { Name: "Live Hall" } replaced && replaced.Bands[9] == 3);
+        t.Equal("and the playing song that uses it gets the new values", 3.0, s.Player.Equalizer.For(songs[0].Id)!.Bands[9]);
+        t.True("Delete Preset is offered for own presets only", eq.DeleteCommand.CanExecute(null));
+        s.Ui.ConfirmAnswer = false;
+        eq.DeleteAsync().GetAwaiter().GetResult();
+        t.True("deleting asks first, saying how many songs use it; No keeps it",
+            s.Ui.Confirms[^1].Message.StartsWith("1 song uses “Live Hall”") && eq.PresetNames.Contains("Live Hall") && library.Get(songs[0].Id)!.EqPreset is not null);
+        s.Ui.ConfirmAnswer = true;
+        eq.DeleteAsync().GetAwaiter().GetResult();
+        t.True("the songs using it go back to None", library.Get(songs[0].Id)!.EqPreset is null);
+        t.True("it is gone from the list", !eq.PresetNames.Contains("Live Hall") && eq.SelectedPreset == EqualizerViewModel.CustomName);
+        t.True("and from the player's plan, with the note", s.Player.Equalizer.Songs.Count == 0 && eq.NowPlayingNote is null);
+        eq.SelectedPreset = "Pop";
+        t.True("Delete Preset is not offered for built-ins", !eq.DeleteCommand.CanExecute(null));
+
+        // Something goes wrong while the songs are gone through.
+        var own = EqualizerPreset.From("Mine", EqualizerPresets.Find("Rock", null)!.ToSettings().WithPreamp(5));
+        var failing = new AppSettings
+        {
+            EqualizerPreset = "Mine", EqualizerPreamp = own.Preamp, EqualizerBands = own.Bands, EqualizerUserPresets = [own],
+        };
+        var failUi = new FakeUi();
+        var broken = new EqualizerViewModel(failing, failUi, () => { }, _ => Task.FromException<int>(new IOException("test")), _ => Task.CompletedTask);
+        broken.DeleteAsync().GetAwaiter().GetResult();
+        t.True("a delete that fails says so, keeps the preset and can be tried again",
+            failUi.Errors.Count == 1 && failing.EqualizerUserPresets.Count == 1 && broken.DeleteCommand.CanExecute(null));
+
+        // Saved: a fresh view model over the same settings file shows the same.
+        s.Vm.FlushEqualizerSave();
+        var again = new SettingsStore(Path.Combine(folder, "eq-settings")).Load();
+        t.True("saved: on, preset and bands", again.EqualizerOn && again.EqualizerPreset == "Pop"
+            && again.EqualizerMain.SameAs(EqualizerPresets.Find("Pop", null)!.ToSettings()));
+        using var next = PlaybackPolishTests.Make(folder, library, "eq-settings");
+        t.True("the next run sends the saved setting at once", next.Player.Equalizer.Main?.SameAs(again.EqualizerMain) == true);
+    }
+
+    /// <summary>The audio stage switches at a join only if the next song's setting is in the plan already, so every
+    /// change of the next song must reach the player while the song before still plays.</summary>
+    private static void PlanFollowsQueue(Check t, string folder)
+    {
+        var library = PlaybackPolishTests.MakeLibrary(folder);
+        using var s = PlaybackPolishTests.Make(folder, library, "eq-queue-settings");
+        var songs = s.Songs;
+        // Every song its own preset, so the setting says which song it belongs to.
+        string[] names = ["Classical", "Jazz", "Pop", "Dance", "Acoustic", "Loudness"];
+        for (var i = 0; i < songs.Count; i++)
+        {
+            var name = names[i];
+            library.Update([songs[i].Id], x => x.EqPreset = name);
+        }
+        var vm = s.Vm;
+        bool Has(long id) => library.Get(id)!.EqPreset is { } p && s.Player.Equalizer.For(id)!.SameAs(EqualizerPresets.Find(p, null)!.ToSettings());
+        // The song the player holds as next, whichever it is, has its own setting in the plan it was sent.
+        bool NextIs(int song) => s.Player.NextId == songs[song].Id && Has(songs[song].Id);
+
+        vm.PlayFrom(songs, 0, "All");
+        vm.Equalizer.IsOn = true;
+        s.Player.EqualizerAtHandOver.Clear();
+        t.True("the playing and the next song's settings are in the plan", Has(songs[0].Id) && NextIs(1));
+        t.Equal("the note says the playing song uses its own", "Now playing uses “Classical” (set on this song)", vm.Equalizer.NowPlayingNote);
+
+        vm.QueueTracks([songs[3]], next: true);
+        t.True("Play Next: the new next song's setting", NextIs(3) && Has(songs[0].Id));
+        vm.MoveUpNext(1, 0);
+        t.True("moving a song up in Up Next", NextIs(1));
+        vm.RemoveFromUpNextCommand.Execute(vm.UpNext[0]);
+        t.True("removing one from Up Next", NextIs(3));
+        vm.ClearUpNextCommand.Execute(null);
+        t.True("clearing Up Next: only the playing song", s.Player.NextId == 0 && s.Player.Equalizer.Songs.Count == 1 && Has(songs[0].Id));
+        vm.QueueTracks([songs[4]], next: false);
+        t.True("Add to Up Next, with nothing waiting", NextIs(4));
+        vm.ClearUpNextCommand.Execute(null);   // queued songs would stay queued when another list is started
+
+        vm.PlayFrom(songs, 5, "All");
+        t.True("a new song: the plan follows it", Has(songs[5].Id) && !s.Player.Equalizer.Songs.ContainsKey(songs[0].Id) && s.Player.NextId == 0);
+        vm.Repeat = RepeatMode.All;
+        t.True("Repeat All on the last song: the first one is next", NextIs(0));
+        vm.Repeat = RepeatMode.Off;
+        t.True("Repeat off: nothing is next", s.Player.NextId == 0 && s.Player.Equalizer.Songs.Count == 1);
+
+        vm.PlayFrom(songs, 0, "All");
+        var seen = new HashSet<long>();
+        var kept = true;
+        // Until the next song has changed (each shuffle has 1 chance in 5 of keeping it).
+        for (var i = 0; i < 200 && seen.Count < 2; i++)
+        {
+            vm.Shuffle = !vm.Shuffle;
+            seen.Add(s.Player.NextId);
+            kept &= Has(s.Player.NextId);
+        }
+        t.True("Shuffle on and off: whichever song is next has its setting", kept && seen.Count > 1);
+        vm.Shuffle = false;
+        t.True("a song's setting is there before the song is started or queued",
+            s.Player.EqualizerAtHandOver.Count > 0 && s.Player.EqualizerAtHandOver.All(x => x.Planned));
+
+        // The presets themselves change.
+        library.Update([songs[1].Id], x => x.EqPreset = "Rock");
+        t.True("a changed preset on the next song is sent by itself", NextIs(1));
+        library.Update([songs[0].Id], x => x.EqPreset = null);
+        t.True("a cleared one on the playing song too", !s.Player.Equalizer.Songs.ContainsKey(songs[0].Id) && vm.Equalizer.NowPlayingNote is null);
+
+        // The player goes on by itself (gapless).
+        s.Player.Finish();
+        t.True("after a join: the song playing now and the one after it", vm.NowPlayingId == songs[1].Id && Has(songs[1].Id) && NextIs(2));
+        library.Remove([songs[2].Id]);
+        t.True("the next song leaves the library: the one after it", NextIs(3));
+        library.Remove([songs[1].Id]);
+        t.True("the playing song leaves the library: it keeps its sound to the end",
+            s.Player.Equalizer.For(songs[1].Id)!.SameAs(EqualizerPresets.Find("Rock", null)!.ToSettings()) && NextIs(3));
+
+        vm.StopAfterSongCommand.Execute(null);
+        s.Player.Finish();
+        t.True("Stop After This Song: the song loaded paused and its next one", vm.NowPlayingId == songs[3].Id && Has(songs[3].Id) && NextIs(4));
+
+        // The queue put back at start-up.
+        var saved = new PlaybackStateStore(folder);
+        saved.Save(vm.CapturePlaybackState());
+        vm.SaveSettings();
+        using (var back = PlaybackPolishTests.Make(folder, library, "eq-queue-settings"))
+        {
+            back.Vm.RestorePlaybackAsync(saved).GetAwaiter().GetResult();
+            var plan = back.Player.Equalizer;
+            t.True("a restored queue: the loaded song and the next one", back.Player.CurrentTrackId == songs[3].Id && back.Player.NextId == songs[4].Id
+                && plan.Songs.ContainsKey(songs[3].Id) && plan.Songs.ContainsKey(songs[4].Id));
+            t.True("a window opened now says so", back.Vm.Equalizer.NowPlayingNote?.Contains("Dance") == true);
+        }
+
+        vm.StopPlayback();
+        t.True("stopped: no note", vm.Equalizer.NowPlayingNote is null);
+
+        // An edit of the next song's preset, and its undo.
+        var editor = TagEditor.LibraryOnly(library);
+        var player = new FakePlayer();
+        var store = new SettingsStore(Path.Combine(folder, "eq-undo-settings"));
+        using var editing = new MainViewModel(library, new LibraryScanner(library), editor, player, new FakeUi(), store.Load(), store);
+        editing.Equalizer.IsOn = true;
+        editing.PlayFrom([library.Get(songs[3].Id)!, library.Get(songs[4].Id)!], 0, "B");
+        editor.Apply([songs[4].Id], new TagEdit { EqPreset = "Electronic" });
+        t.True("an edit of the next song's preset reaches the player",
+            player.Equalizer.For(songs[4].Id)!.SameAs(EqualizerPresets.Find("Electronic", null)!.ToSettings()));
+        editing.UndoCommand.Execute(null);
+        var acoustic = EqualizerPresets.Find("Acoustic", null)!.ToSettings();
+        SpinWait.SpinUntil(() => player.Equalizer.For(songs[4].Id)!.SameAs(acoustic), TimeSpan.FromSeconds(5));
+        t.True("and so does its undo", player.Equalizer.For(songs[4].Id)!.SameAs(acoustic));
     }
 
     private static void SongPreset(Check t)
@@ -58,6 +365,14 @@ public static class EqualizerTests
         library.Update([ids[1]], x => x.EqPreset = "Rock");
         editor.Undo();
         t.True("undoing a tag edit leaves the preset alone", library.Get(ids[1])!.Title == "b" && library.Get(ids[1])!.EqPreset == "Rock");
+
+        // A title and a preset saved together.
+        writes = 0;
+        editor.Apply([ids[1]], new TagEdit { Title = "b3", EqPreset = "Jazz" });
+        t.True("tags and a preset together: one write, both set",
+            writes == 1 && library.Get(ids[1])!.Title == "b3" && library.Get(ids[1])!.EqPreset == "Jazz");
+        editor.Undo();
+        t.True("and one undo puts both back", writes == 2 && library.Get(ids[1])!.Title == "b" && library.Get(ids[1])!.EqPreset == "Rock");
 
         editor.Apply([ids[1]], new TagEdit { EqPreset = "Classical" });
         var copy = library.Get(ids[1])!.Clone();

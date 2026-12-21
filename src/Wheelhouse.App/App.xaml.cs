@@ -209,7 +209,7 @@ public partial class App : Application
     }
 
     /// <summary>Debug builds: the WHEELHOUSE_DEBUG_OPEN practice mode ("ipod", "ipod-review", "ipod-sync",
-    /// "ipod-selected", "ipod-contents", "ipod-unsupported", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover"), else null. Always null in Release.</summary>
+    /// "ipod-selected", "ipod-contents", "ipod-unsupported", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover", "about", "get-info"), else null. Always null in Release.</summary>
     public static string? PracticeOpen { get; private set; }
 
     /// <summary>Debug builds with WHEELHOUSE_DEBUG_OPEN=ipod…: the page shows a practice iPod made in %TEMP%.</summary>
@@ -237,6 +237,17 @@ public partial class App : Application
             DateAddedUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(i),
         };
     }).ToList();
+
+    /// <summary>"get-info": the first three songs of the practice library copy, the first two given different equalizer
+    /// presets. Empty outside the practice mode: the real library is never changed.</summary>
+    internal IReadOnlyList<Track> PracticeGetInfoSongs()
+    {
+        if (!IsPracticeMode || _library is not { } library) return [];
+        var songs = library.Snapshot().Take(3).ToList();
+        string[] presets = ["Rock", "Jazz"];
+        foreach (var (song, preset) in songs.Zip(presets)) library.Update([song.Id], t => t.EqPreset = preset);
+        return songs;
+    }
 #endif
 #endif
 

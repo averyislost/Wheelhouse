@@ -426,6 +426,7 @@ public sealed partial class MainViewModel
 
     private void PreloadNext()
     {
+        ApplyEqualizer();   // first: a song about to start or to be got ready then has its setting there already
         if (_nowPlaying is null) return;
         var nextId = _queue.PeekNext();
         var next = nextId == 0 ? null : FindTrack(nextId);
@@ -467,6 +468,7 @@ public sealed partial class MainViewModel
             IsPlaying = false;
             PositionSeconds = 0;
             DurationSeconds = 0;
+            ApplyEqualizer();   // no PreloadNext follows when nothing plays
         }
         else
         {

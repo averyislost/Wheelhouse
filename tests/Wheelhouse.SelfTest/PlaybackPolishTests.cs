@@ -298,14 +298,14 @@ public static class PlaybackPolishTests
 
     // ---------- In the main view model ----------
 
-    private sealed record Setup(MusicLibrary Library, FakePlayer Player, FakeUi Ui, SettingsStore Store, MainViewModel Vm, List<Track> Songs) : IDisposable
+    internal sealed record Setup(MusicLibrary Library, FakePlayer Player, FakeUi Ui, SettingsStore Store, MainViewModel Vm, List<Track> Songs) : IDisposable
     {
         public void Dispose() => Vm.Dispose();
     }
 
     /// <summary>A library of six songs (albums A: 1-3, B: 1-2, and one more), each with a tiny file the fake player
     /// never reads.</summary>
-    private static MusicLibrary MakeLibrary(string folder)
+    internal static MusicLibrary MakeLibrary(string folder)
     {
         var library = new MusicLibrary(null);
         var songs = new List<Track>();
@@ -324,7 +324,7 @@ public static class PlaybackPolishTests
         return library;
     }
 
-    private static Setup Make(string folder, MusicLibrary library, string settingsName)
+    internal static Setup Make(string folder, MusicLibrary library, string settingsName)
     {
         var player = new FakePlayer();
         var ui = new FakeUi();

@@ -39,6 +39,7 @@ internal sealed class FakePlayer : IAudioPlayer
     public void Play(string path, long trackId, float gain = 1f)
     {
         PlayCalls++;
+        EqualizerAtHandOver.Add((trackId, Equalizer.Songs.ContainsKey(trackId)));
         if (DeviceFails)
         {
             // As NAudioPlayer: nothing plays, the player stops and reports a device error.
@@ -92,7 +93,9 @@ internal sealed class FakePlayer : IAudioPlayer
     {
         NextId = path is null ? 0 : trackId;
         NextContinuous = continuous;
-        if (path is not null) Gains[trackId] = gain;
+        if (path is null) return;
+        Gains[trackId] = gain;
+        EqualizerAtHandOver.Add((trackId, Equalizer.Songs.ContainsKey(trackId)));
     }
 
     /// <summary>Simulates the current song reaching its end.</summary>
@@ -160,6 +163,9 @@ internal sealed class FakePlayer : IAudioPlayer
 
     /// <summary>The last plan the view model sent.</summary>
     public EqualizerPlan Equalizer { get; private set; } = EqualizerPlan.Off;
+
+    /// <summary>Each song started or queued, and whether its own setting was in the plan at that moment.</summary>
+    public List<(long Id, bool Planned)> EqualizerAtHandOver { get; } = new();
 
     public void SetEqualizer(EqualizerPlan plan) => Equalizer = plan;
     public void Dispose() { }
@@ -255,6 +261,9 @@ internal sealed class FakeUi : IUiServices
     public bool ShowGetInfo(GetInfoViewModel viewModel) => OnGetInfo?.Invoke(viewModel) ?? false;
     public PlaybackSettingsViewModel? LastPlaybackSettings { get; private set; }
     public void ShowPlaybackSettings(PlaybackSettingsViewModel viewModel) => LastPlaybackSettings = viewModel;
+    /// <summary>The Equalizer window last "shown".</summary>
+    public EqualizerViewModel? ShownEqualizer { get; private set; }
+    public void ShowEqualizer(EqualizerViewModel viewModel) => ShownEqualizer = viewModel;
     public Func<SmartPlaylistEditorViewModel, bool>? OnSmartEditor { get; set; }
     public bool ShowSmartPlaylistEditor(SmartPlaylistEditorViewModel viewModel) => OnSmartEditor?.Invoke(viewModel) ?? false;
     public List<(string Title, string Message, string Initial)> Prompts { get; } = new();

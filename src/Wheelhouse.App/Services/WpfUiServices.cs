@@ -46,6 +46,11 @@ public sealed class WpfUiServices : IUiServices
         window.ShowDialog();
     }
 
+    /// <summary>Does nothing yet: the Equalizer window isn't made, and nothing in the app calls this.</summary>
+    public void ShowEqualizer(EqualizerViewModel viewModel)
+    {
+    }
+
     public bool ShowSmartPlaylistEditor(SmartPlaylistEditorViewModel viewModel)
     {
         var window = new SmartPlaylistWindow { DataContext = viewModel, Owner = Owner };

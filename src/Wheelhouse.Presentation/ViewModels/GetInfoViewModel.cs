@@ -4,6 +4,7 @@ using Wheelhouse.Core.Models;
 using Wheelhouse.Core.Tags;
 using Wheelhouse.Core.Util;
 using Wheelhouse.Presentation.Mvvm;
+using Wheelhouse.Presentation.Services;
 
 namespace Wheelhouse.Presentation.ViewModels;
 
@@ -66,9 +67,13 @@ public sealed class GetInfoViewModel : ObservableObject
     private int? _stars;
     private readonly bool? _originalCompilation;
     private bool? _compilation;
+    private readonly string? _originalEqPreset;
+    private string? _eqPreset;
     private int _selectedTab;
 
-    public GetInfoViewModel(IReadOnlyList<Track> tracks)
+    /// <param name="tracks">The songs to edit.</param>
+    /// <param name="eqPresets">The names of the equalizer presets a song can be given.</param>
+    public GetInfoViewModel(IReadOnlyList<Track> tracks, IReadOnlyList<string>? eqPresets = null)
     {
         if (tracks.Count == 0) throw new ArgumentException("Select at least one song.", nameof(tracks));
         Tracks = tracks;
@@ -112,6 +117,14 @@ public sealed class GetInfoViewModel : ObservableObject
         var comp = tracks.Select(t => t.Compilation).Distinct().Take(2).ToList();
         _originalCompilation = comp.Count == 1 ? comp[0] : null;
         _compilation = _originalCompilation;
+
+        // In the list's spelling; a preset that no longer exists does nothing, so it shows as None.
+        var names = eqPresets ?? [];
+        EqPresetChoices = [EqualizerChooser.NoneName, .. names];
+        var presets = tracks.Select(t => names.FirstOrDefault(n => n.Equals(t.EqPreset, StringComparison.OrdinalIgnoreCase)) ?? EqualizerChooser.NoneName)
+            .Distinct().Take(2).ToList();
+        _originalEqPreset = presets.Count == 1 ? presets[0] : null;
+        _eqPreset = _originalEqPreset;
 
         Header = single ? first.DisplayTitle : $"{tracks.Count:N0} songs selected";
         var artists = tracks.Select(t => t.EffectiveAlbumArtist).Distinct().Take(2).ToList();
@@ -191,6 +204,24 @@ public sealed class GetInfoViewModel : ObservableObject
         set => Set(ref _compilation, value);
     }
 
+    /// <summary>None, then every preset name.</summary>
+    public IReadOnlyList<string> EqPresetChoices { get; }
+
+    /// <summary>One of <see cref="EqPresetChoices"/>, or null when the songs differ and the person hasn't chosen one.</summary>
+    public string? EqPreset
+    {
+        get => _eqPreset;
+        set
+        {
+            if (!Set(ref _eqPreset, value)) return;
+            OnPropertyChanged(nameof(EqPresetIsMixed));
+            OnPropertyChanged(nameof(EqPresetIsEdited));
+        }
+    }
+
+    public bool EqPresetIsMixed => _eqPreset is null;
+    public bool EqPresetIsEdited => _eqPreset is not null && _eqPreset != _originalEqPreset;
+
     public string SaveLabel => IsMultiple ? $"Save Changes to {Tracks.Count:N0} Songs" : "Save";
 
     public TagEdit BuildEdit() => new()
@@ -212,5 +243,6 @@ public sealed class GetInfoViewModel : ObservableObject
         SortAlbum = SortAlbum.TextEdit,
         Compilation = _compilation != _originalCompilation ? _compilation : null,
         Stars = RatingIsEdited ? _stars : null,
+        EqPreset = !EqPresetIsEdited ? null : _eqPreset == EqualizerChooser.NoneName ? "" : _eqPreset,
     };
 }
