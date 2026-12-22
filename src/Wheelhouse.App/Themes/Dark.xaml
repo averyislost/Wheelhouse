@@ -157,6 +157,14 @@
     <SolidColorBrush x:Key="AboutVersion" Color="#B3BBC5" />
     <SolidColorBrush x:Key="AboutText" Color="#D3DAE3" />
     <SolidColorBrush x:Key="AboutSmallPrint" Color="#A3ADB9" />
+    <!-- Equalizer window: the 0 dB mark across each slider's track -->
+    <SolidColorBrush x:Key="EqualizerZeroLine" Color="#5A5F66" />
+    <!-- Mini player: a brushed-metal strip (a little deeper than the top bar), and the window's outline -->
+    <LinearGradientBrush x:Key="MiniBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#363A41" />
+        <GradientStop Offset="1" Color="#22252A" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="MiniBorder" Color="#15171A" />
     <Color x:Key="ShadowColor">#000000</Color>
     <Color x:Key="InnerHighlightColor">#5A606A</Color>
     <Color x:Key="ButtonBorderColor">#545B65</Color>

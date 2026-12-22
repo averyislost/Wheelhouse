@@ -16,6 +16,8 @@ public partial class MainWindow
 {
     private ThumbButtonInfo _thumbPrevious = null!, _thumbPlayPause = null!, _thumbNext = null!;
     private ImageSource _iconPlay = null!, _iconPause = null!;
+    /// <summary>The thumbnail buttons and progress: on this window's taskbar button, or the mini player's while it shows.</summary>
+    private TaskbarItemInfo? _taskbar;
 
     private void SetUpTaskbar()
     {
@@ -26,10 +28,11 @@ public partial class MainWindow
         _thumbPlayPause.Click += (_, _) => _vm.PlayPause();
         _thumbNext.Click += (_, _) => _vm.Next();
         DrawThumbIcons();
-        TaskbarItemInfo = new TaskbarItemInfo
+        _taskbar = new TaskbarItemInfo
         {
             ThumbButtonInfos = new ThumbButtonInfoCollection { _thumbPrevious, _thumbPlayPause, _thumbNext },
         };
+        TaskbarItemInfo = _taskbar;   // moves to the mini player while that is shown (MainWindow.ApplyMiniPlayer)
         UpdateThumbButtons();
         UpdateTaskbarProgress();
         // Windows' light/dark setting can change while Wheelhouse runs: redraw the icons in the new colour.
@@ -54,7 +57,7 @@ public partial class MainWindow
         if (e.Category != UserPreferenceCategory.General) return;
         Dispatcher.BeginInvoke(() =>
         {
-            if (TaskbarItemInfo is null) return;
+            if (_taskbar is null) return;
             DrawThumbIcons();
         });
     }
@@ -62,7 +65,7 @@ public partial class MainWindow
     /// <summary>Play or Pause by the state; greyed when they can't act (the same rules as the Controls menu).</summary>
     private void UpdateThumbButtons()
     {
-        if (TaskbarItemInfo is null) return;
+        if (_taskbar is null) return;
         _thumbPlayPause.ImageSource = _vm.IsPlaying ? _iconPause : _iconPlay;
         _thumbPlayPause.Description = _vm.PlayPauseLabel;
         _thumbPlayPause.IsEnabled = _vm.CanPlayPause;
@@ -71,7 +74,7 @@ public partial class MainWindow
 
     private void UpdateTaskbarProgress()
     {
-        if (TaskbarItemInfo is not { } info) return;
+        if (_taskbar is not { } info) return;
         var state = _vm.Taskbar;
         info.ProgressState = state.Kind switch
         {

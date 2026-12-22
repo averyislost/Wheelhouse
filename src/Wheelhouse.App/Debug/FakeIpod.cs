@@ -32,8 +32,11 @@ public static class FakeIpod
     /// "cd" adds a practice CD (<c>PracticeCd</c> in Presentation) and shows the page that plays it; "cd-play" also plays
     /// it, muted; "cd-import" imports it, into the temp folder; "cd-cover" opens its Look Up Cover window (made-up covers).
     /// "about" is "music" with About Wheelhouse open; "get-info" is "music" with Get Info open on the first three songs of
-    /// the library copy, two of them given different equalizer presets (so that field shows "Mixed").</summary>
-    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-overview", "ipod-overview-open", "ipod-unsupported", "ipod-contents", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover", "about", "get-info"];
+    /// the library copy, two of them given different equalizer presets (so that field shows "Mixed"); "equalizer" is
+    /// "music" with the Equalizer window open (its changes go to the run's temp settings only); "mini" is "music" with a
+    /// song of the library copy playing muted (only read, never written) and the mini player shown instead of the window.
+    /// Every practice mode starts in the full window, whatever the real settings say (the switch is saved to the temp ones only).</summary>
+    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-overview", "ipod-overview-open", "ipod-unsupported", "ipod-contents", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover", "about", "get-info", "equalizer", "mini"];
 
     /// <summary>The practice CD's converter: the usual one, else the copy in the project's tools\ffmpeg (build.cmd puts
     /// it beside the app, a Debug build doesn't). Null when neither is there: Import is then off with its reason.</summary>

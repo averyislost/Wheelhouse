@@ -27,6 +27,101 @@ public static class EqualizerTests
         InTemp(folder => PlanFollowsQueue(t, folder));
         GetInfo(t);
         InTemp(folder => GetInfoInViewModel(t, folder));
+        Placement(t);
+        PresetChoices(t);
+        InTemp(folder => WindowMemory(t, folder));
+    }
+
+    /// <summary>Where a window with a remembered spot opens (the Equalizer window; no window needed).</summary>
+    private static void Placement(Check t)
+    {
+        var main = new ScreenArea(0, 0, 1920, 1040);
+        var second = new ScreenArea(1920, 0, 1280, 984);
+        ScreenArea[] both = [main, second];
+        t.Equal("saved spot on a screen: used", (100.0, 200.0), WindowPlacement.Place(100, 200, 500, 300, both));
+        t.Equal("saved spot on the second screen: used", (2000.0, 50.0), WindowPlacement.Place(2000, 50, 500, 300, both));
+        t.True("saved spot on an unplugged screen: not used", WindowPlacement.Place(2000, 50, 500, 300, [main]) is null);
+        t.True("nothing saved: not used", WindowPlacement.Place(null, 200, 500, 300, both) is null);
+        t.True("a nonsense spot: not used", WindowPlacement.Place(double.NaN, 5, 500, 300, both) is null
+            && WindowPlacement.Place(5, double.PositiveInfinity, 500, 300, both) is null);
+        t.True("no screens known: not used", WindowPlacement.Place(100, 200, 500, 300, []) is null);
+        t.Equal("its middle on a screen but past the edge: moved back inside that screen", (1420.0, 740.0),
+            WindowPlacement.Place(1600, 850, 500, 300, [main]));
+        t.Equal("above or left of the screen: moved back inside", (0.0, 0.0), WindowPlacement.Place(-200, -100, 500, 300, [main]));
+        t.Equal("bigger than the screen: its top-left corner stays on it", (0.0, 0.0),
+            WindowPlacement.Place(-10, -10, 3000, 2000, [new ScreenArea(0, 0, 2000, 1500)]));
+        t.Equal("moved inside the screen its middle is on, not another", (1920.0 + 1280 - 500, 10.0),
+            WindowPlacement.Place(2900, 10, 500, 300, both));
+    }
+
+    /// <summary>The Equalizer window's preset drop-down: built-in presets, a line, own ones, and "Custom" only while it is shown.</summary>
+    private static void PresetChoices(Check t)
+    {
+        static string Show(EqualizerViewModel vm) =>
+            string.Join(",", vm.PresetChoices.Select(c => c.IsSeparator ? "—" : c.IsEnabled ? c.Name : $"({c.Name})"));
+        var builtIn = string.Join(",", EqualizerPresets.BuiltIn.Select(p => p.Name));
+        var flat = new AppSettings { EqualizerPreset = "Flat" };
+        var vm = new EqualizerViewModel(flat, new FakeUi(), () => { }, _ => Task.FromResult(0), _ => Task.CompletedTask);
+        t.Equal("no own presets: the built-in ones only, no line", builtIn, Show(vm));
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.Bands[2].Db = 4;
+        t.Equal("moved away from a preset: a greyed Custom first, then a line", $"(Custom),—,{builtIn}", Show(vm));
+        t.True("the drop-down hears of the new list before the new name",
+            changes.IndexOf(nameof(EqualizerViewModel.PresetChoices)) is >= 0 and var i && i < changes.LastIndexOf(nameof(EqualizerViewModel.SelectedPreset)));
+        t.True("starts off", !vm.IsOn);
+        var onHeard = false;
+        vm.PropertyChanged += (_, e) => onHeard |= e.PropertyName == nameof(EqualizerViewModel.IsOn);
+        vm.SelectedPreset = "Rock";
+        t.True("choosing a preset turns the equalizer on (and the switch hears of it)", vm.IsOn && flat.EqualizerOn && onHeard);
+        vm.IsOn = false;
+        vm.Bands[0].Db = 1;
+        t.True("moving a slider doesn't turn it on", !vm.IsOn);
+        vm.SelectedPreset = "Rock";
+        t.Equal("a preset chosen: Custom is gone", builtIn, Show(vm));
+
+        var own = new AppSettings
+        {
+            EqualizerPreset = "Flat",
+            EqualizerUserPresets = [new() { Name = "zed", Bands = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }, new() { Name = "Alpha", Bands = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0] }],
+        };
+        var mine = new EqualizerViewModel(own, new FakeUi(), () => { }, _ => Task.FromResult(0), _ => Task.CompletedTask);
+        t.Equal("own presets after a line, in name order", $"{builtIn},—,Alpha,zed", Show(mine));
+        t.Equal("each slider's name for screen readers", "Preamp,32 Hz,64 Hz,125 Hz,250 Hz,500 Hz,1 kHz,2 kHz,4 kHz,8 kHz,16 kHz",
+            string.Join(",", new[] { mine.PreampBand }.Concat(mine.Bands).Select(b => b.SpokenName)));
+        t.Equal("screen readers read a line's name", "Alpha", mine.PresetChoices[^2].ToString());
+        var last = EqualizerPresets.BuiltIn.Count - 1;
+        t.Equal("Down from the last built-in preset passes the line to the first own preset", "Alpha", mine.ChoiceMovingTo(last, last + 1));
+        t.Equal("Up from the first own preset passes it back", EqualizerPresets.BuiltIn[^1].Name, mine.ChoiceMovingTo(last + 2, last + 1));
+        t.True("past the end: nothing", mine.ChoiceMovingTo(mine.PresetChoices.Count - 1, mine.PresetChoices.Count) is null);
+        vm.Bands[2].Db = 5;   // Custom again: (Custom), line, Flat…
+        t.Equal("the preset in use is found (Custom is line 0)", 0, vm.SelectedLine());
+        t.Equal("Down from Custom passes the line to Flat", "Flat", vm.ChoiceMovingTo(0, 1));
+        t.True("Up from Flat stops (Custom can't be chosen)", vm.ChoiceMovingTo(2, 1) is null);
+        t.True("separators and Custom are marked not choosable", mine.PresetChoices.Where(c => c.IsEnabled).All(c => !c.IsSeparator && c.Name.Length > 0)
+            && mine.PresetChoices.Where(c => c.IsSeparator).All(c => !c.IsEnabled));
+    }
+
+    /// <summary>The Equalizer window's spot is remembered when it closes, and the settings are saved then (not 400 ms later).</summary>
+    private static void WindowMemory(Check t, string folder)
+    {
+        var library = PlaybackPolishTests.MakeLibrary(folder);
+        var screens = new[] { new ScreenArea(0, 0, 1920, 1040) };
+        using (var s = PlaybackPolishTests.Make(folder, library, "eq-window-settings"))
+        {
+            var eq = s.Vm.Equalizer;
+            t.True("first time: no spot (it opens over the main window)", eq.StartPosition(screens, 500, 300) is null);
+            eq.Bands[0].Db = 2;   // a change whose delayed save hasn't happened yet
+            eq.WindowClosed(300, 400);
+            var saved = new SettingsStore(Path.Combine(folder, "eq-window-settings")).Load();
+            t.True("closing saves its spot at once", saved.EqualizerLeft == 300 && saved.EqualizerTop == 400);
+            t.Equal("and the change waiting to be saved", 2.0, saved.EqualizerMain.Bands[0]);
+            t.Equal("next time it opens there", (300.0, 400.0), eq.StartPosition(screens, 500, 300));
+            eq.WindowClosed(double.NaN, 10);
+            t.True("a nonsense spot isn't kept", s.Vm.Settings.EqualizerLeft == 300 && s.Vm.Settings.EqualizerTop == 400);
+        }
+        using (var s = PlaybackPolishTests.Make(folder, library, "eq-window-settings"))
+            t.Equal("remembered in the next run", (300.0, 400.0), s.Vm.Equalizer.StartPosition(screens, 500, 300));
     }
 
     private static void GetInfo(Check t)

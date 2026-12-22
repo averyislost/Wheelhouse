@@ -219,6 +219,7 @@ public sealed partial class MainViewModel
         CreateLibraryCommands();
         CreateAccentCommands();
         CreateEqualizerCommands();
+        CreateMiniPlayerCommands();
         TrackMenuState();
     }
 

@@ -18,7 +18,8 @@ public sealed partial class MainViewModel
         {
             if (_equalizer is null)
             {
-                _equalizer = new EqualizerViewModel(_settings, _ui, OnEqualizerChanged, CountSongsUsingPresetAsync, ClearPresetFromSongsAsync);
+                _equalizer = new EqualizerViewModel(_settings, _ui, OnEqualizerChanged, CountSongsUsingPresetAsync, ClearPresetFromSongsAsync,
+                    saveNow: FlushEqualizerSave);
                 UpdateEqualizerNote();
             }
             return _equalizer;

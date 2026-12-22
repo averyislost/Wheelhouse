@@ -1,0 +1,132 @@
+<Window x:Class="Wheelhouse.App.Views.EqualizerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:conv="clr-namespace:Wheelhouse.App.Converters"
+        Title="Equalizer" SizeToContent="WidthAndHeight" ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource ContentBackground}"
+        Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True"
+        FontFamily="{StaticResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
+    <!-- Not modal: it stays open while music plays. Every change is heard and saved at once (the view model's work);
+         the code-behind only fills the preset drop-down and remembers where the window was. -->
+    <Window.Resources>
+        <conv:NotEmptyToVisibilityConverter x:Key="NotEmptyToVis" />
+
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource PanelBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="14,12,14,8" />
+        </Style>
+
+        <Style x:Key="Small" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        </Style>
+
+        <!-- One slider: its value above, the band's name below. Up/Down = 0.5 dB, Page Up/Down = 3 dB, double-click = 0 dB. -->
+        <DataTemplate x:Key="BandTemplate">
+            <Grid Width="44">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="20" />
+                    <RowDefinition Height="170" />
+                    <RowDefinition Height="24" />
+                </Grid.RowDefinitions>
+                <TextBlock Style="{StaticResource Small}" Text="{Binding DbText}" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                <Slider Grid.Row="1" Style="{StaticResource VerticalSlider}" HorizontalAlignment="Center"
+                        Minimum="-12" Maximum="12" SmallChange="0.5" LargeChange="3" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                        Value="{Binding Db}"
+                        AutomationProperties.Name="{Binding SpokenName}" AutomationProperties.HelpText="Double-click for 0 dB"
+                        MouseDoubleClick="OnSliderDoubleClick">
+                    <Slider.ToolTip>
+                        <TextBlock>
+                            <Run Text="{Binding SpokenName, Mode=OneWay}" /><Run Text=": " /><Run Text="{Binding DbText, Mode=OneWay}" />
+                            <LineBreak /><Run Text="Double-click for 0 dB" />
+                        </TextBlock>
+                    </Slider.ToolTip>
+                </Slider>
+                <TextBlock Grid.Row="2" Text="{Binding Label}" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Bottom" />
+            </Grid>
+        </DataTemplate>
+
+        <!-- The preset drop-down's lines (filled by the code-behind from PresetChoices): a dividing line draws as a line,
+             and the greyed "Custom" can be shown but not chosen. -->
+        <Style x:Key="PresetItem" TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+            <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
+            <!-- Screen readers read the name, not the item's type -->
+            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
+                </Trigger>
+                <DataTrigger Binding="{Binding IsSeparator}" Value="True">
+                    <Setter Property="Focusable" Value="False" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ComboBoxItem">
+                                <Border Height="1" Margin="12,4" Background="{DynamicResource BorderBrush}" />
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <StackPanel Margin="22,18,22,18">
+        <!-- On, and the preset -->
+        <DockPanel Margin="0,0,0,12">
+            <CheckBox Style="{StaticResource SwitchBox}" IsChecked="{Binding IsOn}" DockPanel.Dock="Left" VerticalAlignment="Center"
+                      Content="On" AutomationProperties.Name="Equalizer on" Margin="0,0,24,0" />
+            <TextBlock Text="Preset" VerticalAlignment="Center" Foreground="{DynamicResource TextMuted}" Margin="0,0,10,0" DockPanel.Dock="Left" />
+            <ComboBox x:Name="PresetBox" Width="200" HorizontalAlignment="Left" MaxDropDownHeight="420"
+                      DisplayMemberPath="Name" SelectedValuePath="Name" ItemContainerStyle="{StaticResource PresetItem}"
+                      AutomationProperties.Name="Preset" SelectionChanged="OnPresetChosen" />
+        </DockPanel>
+
+        <!-- "Now playing uses “Classical” (set on this song)" -->
+        <TextBlock Text="{Binding NowPlayingNote}" Foreground="{DynamicResource TextMuted}" FontSize="12" Margin="2,0,0,10"
+                   Visibility="{Binding NowPlayingNote, Converter={StaticResource NotEmptyToVis}}" />
+
+        <!-- Preamp and the 10 bands: still movable while Off, but faded (nothing is heard then). -->
+        <Border>
+            <Border.Style>
+                <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsOn}" Value="False">
+                            <Setter Property="Opacity" Value="0.55" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel Orientation="Horizontal">
+                <!-- dB scale, lined up with the slider rows (20 above, 170 tall; the bead's middle is 7 from each end) -->
+                <Grid Width="40" Margin="0,20,4,24" Height="170">
+                    <TextBlock Style="{StaticResource Small}" Text="+12 dB" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,0,0" />
+                    <TextBlock Style="{StaticResource Small}" Text="0 dB" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    <TextBlock Style="{StaticResource Small}" Text="−12 dB" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+                </Grid>
+                <ContentControl Content="{Binding PreampBand}" ContentTemplate="{StaticResource BandTemplate}" Focusable="False" />
+                <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="8,20,8,24" />
+                <ItemsControl ItemsSource="{Binding Bands}" ItemTemplate="{StaticResource BandTemplate}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- Own presets, and Done -->
+        <Grid Margin="0,14,0,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <Button Style="{StaticResource RaisedButton}" Content="Save as Preset…" Command="{Binding SaveAsCommand}" Margin="0,0,8,0" />
+                <Button Style="{StaticResource RaisedButton}" Content="Delete Preset" Command="{Binding DeleteCommand}" />
+            </StackPanel>
+            <Button Style="{StaticResource AccentButton}" Content="Done" IsCancel="True" MinWidth="96" HorizontalAlignment="Right" Click="OnDone" />
+        </Grid>
+    </StackPanel>
+</Window>

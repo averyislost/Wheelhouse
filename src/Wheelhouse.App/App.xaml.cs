@@ -94,6 +94,7 @@ public partial class App : Application
                 foreach (var f in Directory.GetFiles(DataFolder, "library*.json"))
                     File.Copy(f, Path.Combine(libraryFolder, Path.GetFileName(f)));
             artworkFolder = Path.Combine(_debugFolder!, "ArtworkCache");
+            settings.MiniPlayerOpen = false;   // the pictures start in the full window; "mini" switches by itself
         }
 #endif
         CurrentAccent = AccentPalette.Normalize(settings.Accent);
@@ -190,7 +191,7 @@ public partial class App : Application
 
         var window = new MainWindow(_viewModel);
         MainWindow = window;
-        window.Show();
+        window.ShowAtStart();   // or the mini player, when the last run ended in it
         if (_recycler is not null) _recycler.Owner = new System.Windows.Interop.WindowInteropHelper(window).Handle;
 
         // Carry on where the last session left off: the song is loaded paused at the same place.
@@ -209,7 +210,7 @@ public partial class App : Application
     }
 
     /// <summary>Debug builds: the WHEELHOUSE_DEBUG_OPEN practice mode ("ipod", "ipod-review", "ipod-sync",
-    /// "ipod-selected", "ipod-contents", "ipod-unsupported", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover", "about", "get-info"), else null. Always null in Release.</summary>
+    /// "ipod-selected", "ipod-contents", "ipod-unsupported", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover", "about", "get-info", "equalizer", "mini"), else null. Always null in Release.</summary>
     public static string? PracticeOpen { get; private set; }
 
     /// <summary>Debug builds with WHEELHOUSE_DEBUG_OPEN=ipod…: the page shows a practice iPod made in %TEMP%.</summary>
@@ -377,8 +378,14 @@ public partial class App : Application
     {
         Log.Error("Unhandled (UI)", e.Exception);
         e.Handled = true;
-        MessageBox.Show("Something went wrong, but Wheelhouse will keep running.\n\n" + e.Exception.Message +
-                        "\n\nDetails were saved to:\n" + Path.Combine(DataFolder, "wheelhouse.log"),
-                        "Wheelhouse", MessageBoxButton.OK, MessageBoxImage.Warning);
+        var text = "Something went wrong, but Wheelhouse will keep running.\n\n" + e.Exception.Message +
+                   "\n\nDetails were saved to:\n" + Path.Combine(DataFolder, "wheelhouse.log");
+        // Over a window that is on screen, so it can't open behind the always-on-top mini player. (Not by switching back
+        // to the full window: the error may have come from that switch.)
+        var owner = Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w.IsVisible)
+                    ?? (MainWindow is { IsVisible: true } main ? main : null)
+                    ?? Windows.OfType<Views.MiniPlayerWindow>().FirstOrDefault(w => w.IsVisible);
+        if (owner is not null) MessageBox.Show(owner, text, "Wheelhouse", MessageBoxButton.OK, MessageBoxImage.Warning);
+        else MessageBox.Show(text, "Wheelhouse", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 }

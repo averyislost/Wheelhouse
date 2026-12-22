@@ -31,6 +31,8 @@ public static class ShotHook
             if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return;
             // With a dialog open (the Sync Overview, a message…), the picture is of that.
             var target = window;
+            // The main window hidden behind the mini player: the picture is of the mini player.
+            if (!window.IsVisible && Application.Current?.Windows.OfType<Views.MiniPlayerWindow>().FirstOrDefault(w => w.IsVisible) is { } mini) target = mini;
             while (target.OwnedWindows.OfType<Window>().LastOrDefault(w => w.IsVisible) is { } dialog) target = dialog;
             var dpi = VisualTreeHelper.GetDpi(target);
             var width = (int)(target.ActualWidth * dpi.DpiScaleX);

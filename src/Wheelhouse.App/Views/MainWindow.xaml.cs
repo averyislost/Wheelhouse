@@ -31,10 +31,7 @@ public partial class MainWindow : Window
         _panes = new PaneLayout(vm.Settings);
         InitializeComponent();
         ApplyPaneSizes();   // the remembered sizes (fitted to the window again once it has its size)
-        // The slider handles clicks on its track itself (jump-to-point) and marks them handled, so listen to
-        // handled events too; otherwise IsSeeking never turns on and the next position tick snaps it back.
-        SeekSlider.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(OnSeekStart), handledEventsToo: true);
-        SeekSlider.AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(OnSeekEnd), handledEventsToo: true);
+        SeekBar.Attach(SeekSlider, vm);   // dragging the seek bar isn't undone by the position ticks
         // Click-to-rate: a star click rates that row's song and leaves the selection as it was (see OnSongGridPress).
         SongGrid.AddHandler(StarRating.StarClickedEvent, new EventHandler<StarClickedEventArgs>(OnStarClicked));
         SongGrid.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(OnSongGridPress), handledEventsToo: true);
@@ -55,7 +52,9 @@ public partial class MainWindow : Window
         // ipod, ipod-review, ipod-sync, ipod-selected, ipod-contents and ipod-unsupported open the practice iPod's page (see App.AttachPracticeIpod);
         // cd, cd-play, cd-import and cd-cover open the practice CD's pages (see App.AttachPracticeCd);
         // music runs the same practice mode but stays on the Music view; about does too, and opens About Wheelhouse (the
-        // pictures are then of that window); get-info opens Get Info on three songs (pictured as the dialog over this window).
+        // pictures are then of that window); get-info opens Get Info on three songs (pictured as the dialog over this window);
+        // equalizer opens the Equalizer window (owned by this one, so ShotHook pictures it); mini plays a song muted and
+        // switches to the mini player (ShotHook pictures that while this window is hidden).
         if (App.PracticeOpen is { } mode)   // matched once, in App (Practice.FakeIpod.ModeFor)
         {
             ContentRendered += async (_, _) =>
@@ -100,6 +99,11 @@ public partial class MainWindow : Window
         };
         Loaded += (_, _) => UpdateSortArrows();
         Closing += OnClosing;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _mini?.CloseForExit();   // the mini player goes too (it never closes by itself)
+        };
     }
 
 #if DEBUG
@@ -108,11 +112,28 @@ public partial class MainWindow : Window
     /// "cd-import" imports it.</summary>
     private async Task OpenPracticeIpodAsync(string mode)
     {
-        if (mode is "music" or "about" or "get-info")
+        if (mode == "mini")
+        {
+            // "music", then a song of the library copy playing muted (this run's settings aren't kept), in the mini player.
+            _vm.SelectedSource = _vm.MusicSource;
+            for (var i = 0; i < 100 && _vm.Tracks.Count == 0; i++) await Task.Delay(100);
+            var songs = _vm.Tracks.Select(r => r.Track).ToList();
+            // Made-up songs (WHEELHOUSE_DEBUG_LIBRARY) have no file: only the first 200 are looked at.
+            var playable = songs.FindIndex(0, Math.Min(200, songs.Count), t => System.IO.File.Exists(t.Path));
+            if (playable >= 0)
+            {
+                _vm.Volume = 0;
+                _vm.PlayFrom(songs, playable, "Music");
+            }
+            _vm.SetMiniPlayer(true);
+            return;
+        }
+        if (mode is "music" or "about" or "get-info" or "equalizer")
         {
             // Same safe practice run, but the main Music view stays in front (screenshots of the menu bar, dividers…).
             _vm.SelectedSource = _vm.MusicSource;
             if (mode == "about") ShowAbout();
+            if (mode == "equalizer") _vm.EqualizerCommand.Execute(null);   // not modal: the pictures are then of that window
             if (mode == "get-info")
             {
                 _vm.SelectedRows = ((App)Application.Current).PracticeGetInfoSongs().Select(t => new TrackRowViewModel(t)).ToList();
@@ -340,6 +361,7 @@ public partial class MainWindow : Window
             // Out of the Closing event first: WPF refuses Close() inside it, and the sync or import may end by itself
             // while the question is showing (then there is nothing to wait for).
             await Dispatcher.Yield();
+            _vm.SetMiniPlayer(false);   // "Stop the sync?" needs the full window (shown only now: never during Closing)
             mayClose = await _vm.StopSyncsForCloseAsync();
         }
         finally { _closePending = false; }
@@ -351,35 +373,45 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        // While this runs the window can't be shown: a switch back from the mini player waits (ApplyMiniPlayer).
+        IsClosing = true;
         // First, whatever happens next: when Windows logs off or shuts down, the window closes even if this is cancelled.
         SaveWindowLayout();
         if (_closePending)
         {
             e.Cancel = true;
+            IsClosing = false;
             return;
         }
         if (_vm.IsBusyWithDevices)
         {
             e.Cancel = true;
-            StopSyncsThenClose();
+            IsClosing = false;
+            StopSyncsThenClose();   // switches back to the full window, then asks "Stop the sync?", after this event
             return;
         }
         _tick.Stop();
         _mediaKeys?.Dispose();
         _mediaControls?.Dispose();
+        // Windows itself can still refuse the close: then the window is usable again (Closed comes before this runs otherwise).
+        Dispatcher.BeginInvoke(() => { if (!_closed) IsClosing = false; });
     }
 
     /// <summary>Saves the window's place and size and the song list's columns (with the other settings).</summary>
     private void SaveWindowLayout()
     {
         var s = _vm.Settings;
-        var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
-        s.WindowLeft = bounds.Left;
-        s.WindowTop = bounds.Top;
-        s.WindowWidth = bounds.Width;
-        s.WindowHeight = bounds.Height;
-        s.WindowMaximized = WindowState == WindowState.Maximized;
-        SaveColumnLayout();   // order, widths and shown columns
+        // Never shown (this run stayed in the mini player): its place is still the saved one, or not worked out yet.
+        if (IsLoaded)
+        {
+            var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+            s.WindowLeft = bounds.Left;
+            s.WindowTop = bounds.Top;
+            s.WindowWidth = bounds.Width;
+            s.WindowHeight = bounds.Height;
+            s.WindowMaximized = WindowState == WindowState.Maximized;
+            SaveColumnLayout();   // order, widths and shown columns (unchanged when never shown)
+        }
         _vm.SaveSettings();   // a Debug practice/theme run saves to its temp folder instead (see App.OnStartup)
     }
 
@@ -391,6 +423,7 @@ public partial class MainWindow : Window
         if (e.PropertyName is nameof(MainViewModel.IsPlaying) or nameof(MainViewModel.CanPlayPause) or nameof(MainViewModel.HasNowPlaying))
             UpdateThumbButtons();
         if (e.PropertyName == nameof(MainViewModel.Taskbar)) UpdateTaskbarProgress();
+        if (e.PropertyName == nameof(MainViewModel.IsMiniPlayer)) ApplyMiniPlayer();
     }
 
     // ---------- Keyboard shortcuts ----------
@@ -427,6 +460,9 @@ public partial class MainWindow : Window
                 case Key.Down: _vm.Volume -= VolumeStep; e.Handled = true; return;
                 case Key.L: _vm.FocusNowPlayingCommand.Execute(null); e.Handled = true; return;
                 case Key.OemComma: _vm.PlaybackSettingsCommand.Execute(null); e.Handled = true; return;
+                // Ctrl+Alt is AltGr on many keyboards (AltGr+E = €), so never while typing.
+                case Key.E when !typing && Keyboard.Modifiers.HasFlag(ModifierKeys.Alt): _vm.EqualizerCommand.Execute(null); e.Handled = true; return;
+                case Key.M when !typing && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift): _vm.ToggleMiniPlayerCommand.Execute(null); e.Handled = true; return;
                 case Key.N when Keyboard.Modifiers.HasFlag(ModifierKeys.Alt): _vm.NewSmartPlaylistCommand.Execute(null); e.Handled = true; return;
                 case Key.N when shift: _vm.NewPlaylistFromSelectionCommand.Execute(null); e.Handled = true; return;
                 case Key.N: _vm.NewPlaylistCommand.Execute(null); e.Handled = true; return;
@@ -880,10 +916,6 @@ public partial class MainWindow : Window
     }
 
     // ---------- Now Playing ----------
-
-    private void OnSeekStart(object sender, MouseButtonEventArgs e) => _vm.IsSeeking = true;
-
-    private void OnSeekEnd(object sender, MouseButtonEventArgs e) => _vm.IsSeeking = false;
 
     /// <summary>Hovering the seek bar: a small label above the mouse with the time a click would jump to.</summary>
     private void OnSeekHover(object sender, MouseEventArgs e)

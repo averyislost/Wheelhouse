@@ -69,6 +69,74 @@ internal static class NativeMethods
         return new Thickness(x, y, x, y);
     }
 
+    // ---------- Screens (where a remembered window may open) ----------
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr data);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+    /// <summary>
+    /// Every screen's work area (without the taskbar) in WPF units, worked out with this DPI scale (the main window's;
+    /// with screens of different scales the areas are only near enough). Only the main screen's if Windows won't say.
+    /// </summary>
+    public static IReadOnlyList<ScreenArea> WorkAreas(double scaleX, double scaleY)
+    {
+        var areas = new List<ScreenArea>();
+        try
+        {
+            EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, _, _, _) =>
+            {
+                var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                if (GetMonitorInfo(monitor, ref info))
+                {
+                    var w = info.rcWork;
+                    areas.Add(new ScreenArea(w.Left / scaleX, w.Top / scaleY, (w.Right - w.Left) / scaleX, (w.Bottom - w.Top) / scaleY));
+                }
+                return true;
+            }, IntPtr.Zero);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { areas.Clear(); }
+        if (areas.Count == 0)
+        {
+            var work = SystemParameters.WorkArea;
+            areas.Add(new ScreenArea(work.Left, work.Top, work.Width, work.Height));
+        }
+        return areas;
+    }
+
+    /// <summary>Asks Windows 11 to round the window's corners (and keep its shadow); older Windows keeps square ones.</summary>
+    public static void SetRoundCorners(Window window)
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            const int DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2;
+            var value = DWMWCP_ROUND;
+            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref value, sizeof(int));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            // Older Windows: square corners.
+        }
+    }
+
     /// <summary>Makes the Windows title bar dark or light to match the app (Windows 10 20H1+ / 11).</summary>
     public static void SetDarkTitleBar(Window window, bool dark)
     {

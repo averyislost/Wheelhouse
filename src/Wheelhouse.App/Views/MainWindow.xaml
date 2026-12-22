@@ -101,6 +101,9 @@
                         </DataTemplate>
                     </MenuItem.ItemTemplate>
                 </MenuItem>
+                <Separator />
+                <MenuItem Header="_Equalizer…" Command="{Binding EqualizerCommand}" InputGestureText="Ctrl+Alt+E" />
+                <MenuItem Header="_Mini Player" Command="{Binding ShowMiniPlayerCommand}" InputGestureText="Ctrl+Shift+M" />
             </MenuItem>
             <MenuItem Header="_Controls">
                 <MenuItem Header="{Binding PlayPauseLabel}" Command="{Binding PlayPauseCommand}" InputGestureText="Space" IsEnabled="{Binding CanPlayPause}" />
@@ -163,6 +166,24 @@
 
         <!-- Window buttons (MainWindow.TitleBar) -->
         <StackPanel Grid.RowSpan="2" Panel.ZIndex="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+            <!-- Mini player: an ordinary button (WPF gets its mouse), so not among the buttons MainWindow.TitleBar answers
+                 for as Windows' own; its hover and press come from the mouse here instead of IsOver/IsDown. -->
+            <c:CaptionButton x:Name="MiniPlayerButton" Content="&#xE73F;" Command="{Binding ShowMiniPlayerCommand}"
+                             WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Mini Player (Ctrl+Shift+M)" AutomationProperties.Name="Mini player">
+                <c:CaptionButton.Style>
+                    <Style TargetType="c:CaptionButton" BasedOn="{StaticResource CaptionButton}">
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource MenuBarHover}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource MenuBarPressed}" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </c:CaptionButton.Style>
+            </c:CaptionButton>
             <c:CaptionButton x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="OnMinimizeClick" AutomationProperties.Name="Minimize" />
             <c:CaptionButton x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" Content="&#xE922;" Click="OnMaximizeClick" AutomationProperties.Name="Maximize" />
             <c:CaptionButton x:Name="CloseButton" Style="{StaticResource CaptionCloseButton}" Content="&#xE8BB;" Click="OnCloseClick" AutomationProperties.Name="Close" />

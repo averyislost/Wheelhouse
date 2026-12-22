@@ -21,6 +21,9 @@ public sealed class EqualizerBandViewModel : ObservableObject
     public int Index { get; }
     public string Label { get; }
 
+    /// <summary>The slider's name for screen readers: "Preamp", "32 Hz", "1 kHz".</summary>
+    public string SpokenName => Index < 0 ? Label : Label.EndsWith('K') ? $"{Label[..^1]} kHz" : $"{Label} Hz";
+
     public double Db
     {
         get => _db;
@@ -45,6 +48,15 @@ public sealed class EqualizerBandViewModel : ObservableObject
     }
 }
 
+/// <summary>A line of the Equalizer window's preset drop-down: a preset, the greyed "Custom", or a dividing line.</summary>
+public sealed record EqualizerPresetChoice(string Name, bool IsEnabled = true, bool IsSeparator = false)
+{
+    public static readonly EqualizerPresetChoice Separator = new("", IsEnabled: false, IsSeparator: true);
+
+    /// <summary>What screen readers say for a line (WPF reads a data item's text from here).</summary>
+    public override string ToString() => Name;
+}
+
 /// <summary>The Equalizer window: On, the preset list, the preamp and 10 sliders, own presets.</summary>
 public sealed class EqualizerViewModel : ObservableObject
 {
@@ -55,19 +67,23 @@ public sealed class EqualizerViewModel : ObservableObject
     private readonly Action _changed;
     private readonly Func<string, Task<int>> _songsUsing;
     private readonly Func<string, Task> _clearSongs;
+    private readonly Action? _saveNow;
     private bool _deleting;
     private string? _nowPlayingNote;
 
     /// <param name="changed">A setting or preset changed: send it to the player and save it.</param>
     /// <param name="songsUsing">How many songs have this preset (counted off the UI thread).</param>
     /// <param name="clearSongs">Takes this preset off every song that has it (off the UI thread).</param>
-    public EqualizerViewModel(AppSettings settings, IUiServices ui, Action changed, Func<string, Task<int>> songsUsing, Func<string, Task> clearSongs)
+    /// <param name="saveNow">Saves the settings at once (when the window closes).</param>
+    public EqualizerViewModel(AppSettings settings, IUiServices ui, Action changed, Func<string, Task<int>> songsUsing, Func<string, Task> clearSongs,
+        Action? saveNow = null)
     {
         _settings = settings;
         _ui = ui;
         _changed = changed;
         _songsUsing = songsUsing;
         _clearSongs = clearSongs;
+        _saveNow = saveNow;
         PreampBand = new EqualizerBandViewModel(-1, "Preamp", OnSlider);
         Bands = EqualizerSettings.Labels.Select((l, i) => new EqualizerBandViewModel(i, l, OnSlider)).ToArray();
         SaveAsCommand = new RelayCommand(SaveAs);
@@ -99,7 +115,69 @@ public sealed class EqualizerViewModel : ObservableObject
         [.. EqualizerPresets.BuiltIn.Select(p => p.Name),
          .. (_settings.EqualizerUserPresets ?? []).Select(p => p.Name).Order(StringComparer.CurrentCultureIgnoreCase)];
 
-    /// <summary>The preset shown, or <see cref="CustomName"/>. Setting a name loads that preset.</summary>
+    /// <summary>
+    /// The drop-down's lines: the built-in presets, then (after a line) the person's own. While the sliders match no
+    /// preset, a greyed "Custom" comes first, with a line under it, so the drop-down can show it without offering it.
+    /// </summary>
+    public IReadOnlyList<EqualizerPresetChoice> PresetChoices
+    {
+        get
+        {
+            var choices = new List<EqualizerPresetChoice>();
+            if (_settings.EqualizerPreset is null) choices.AddRange([new(CustomName, IsEnabled: false), EqualizerPresetChoice.Separator]);
+            var builtIn = EqualizerPresets.BuiltIn.Count;
+            var names = PresetNames;
+            for (var i = 0; i < names.Count; i++)
+            {
+                if (i == builtIn) choices.Add(EqualizerPresetChoice.Separator);
+                choices.Add(new(names[i]));
+            }
+            return choices;
+        }
+    }
+
+    /// <summary>
+    /// The preset to choose when the drop-down moves from line <paramref name="from"/> to line <paramref name="to"/>:
+    /// that line, or else the next real preset in the same direction, so the arrow keys pass over dividing lines and the
+    /// greyed Custom; null = none that way (stay on the preset in use).
+    /// </summary>
+    public string? ChoiceMovingTo(int from, int to)
+    {
+        var choices = PresetChoices;
+        var step = to >= from ? 1 : -1;
+        for (var i = to; i >= 0 && i < choices.Count; i += step)
+            if (choices[i] is { IsEnabled: true, IsSeparator: false } choice) return choice.Name;
+        return null;
+    }
+
+    /// <summary>The line of the preset in use (Custom included), or -1.</summary>
+    public int SelectedLine()
+    {
+        var choices = PresetChoices;
+        for (var i = 0; i < choices.Count; i++)
+            if (!choices[i].IsSeparator && choices[i].Name == SelectedPreset) return i;
+        return -1;
+    }
+
+    /// <summary>Where the window opens: its remembered spot, moved onto a screen if need be (<see cref="WindowPlacement"/>);
+    /// null = nothing usable saved, so it opens over the main window.</summary>
+    public (double Left, double Top)? StartPosition(IReadOnlyList<ScreenArea> screens, double width, double height) =>
+        WindowPlacement.Place(_settings.EqualizerLeft, _settings.EqualizerTop, width, height, screens);
+
+    /// <summary>The window closed at this spot: remembers it and saves the settings now (with any change still waiting
+    /// for its delayed save).</summary>
+    public void WindowClosed(double left, double top)
+    {
+        if (double.IsFinite(left) && double.IsFinite(top))
+        {
+            _settings.EqualizerLeft = left;
+            _settings.EqualizerTop = top;
+        }
+        _saveNow?.Invoke();
+    }
+
+    /// <summary>The preset shown, or <see cref="CustomName"/>. Setting a name loads that preset and turns the equalizer on
+    /// (choosing a preset means wanting to hear it; averyislost, Dec 21 2026).</summary>
     public string SelectedPreset
     {
         get => _settings.EqualizerPreset ?? CustomName;
@@ -109,6 +187,8 @@ public sealed class EqualizerViewModel : ObservableObject
             _settings.EqualizerPreset = preset.Name;
             Store(preset.ToSettings());
             ShowMain();
+            _settings.EqualizerOn = true;
+            OnPropertyChanged(nameof(IsOn));
             _changed();
         }
     }
@@ -127,10 +207,17 @@ public sealed class EqualizerViewModel : ObservableObject
         var main = _settings.EqualizerMain;
         Store(index < 0 ? main.WithPreamp(db) : main.WithBand(index, db));
         _settings.EqualizerPreset = EqualizerPresets.NameFor(_settings.EqualizerMain, _settings.EqualizerUserPresets);
-        OnPropertyChanged(nameof(SelectedPreset));
+        ShowPresetName();
         OnPropertyChanged(nameof(Preamp));
         DeleteCommand.RaiseCanExecuteChanged();
         _changed();
+    }
+
+    /// <summary>The drop-down's lines first (they gain or lose "Custom"), then the name to show among them.</summary>
+    private void ShowPresetName()
+    {
+        OnPropertyChanged(nameof(PresetChoices));
+        OnPropertyChanged(nameof(SelectedPreset));
     }
 
     private void Store(EqualizerSettings s)
@@ -145,7 +232,7 @@ public sealed class EqualizerViewModel : ObservableObject
         var main = _settings.EqualizerMain;
         PreampBand.Show(main.Preamp);
         for (var i = 0; i < Bands.Count; i++) Bands[i].Show(main.Bands[i]);
-        OnPropertyChanged(nameof(SelectedPreset));
+        ShowPresetName();
         OnPropertyChanged(nameof(Preamp));
         DeleteCommand.RaiseCanExecuteChanged();
     }
