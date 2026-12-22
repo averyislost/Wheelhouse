@@ -107,7 +107,8 @@ public static class IpodCoverChangeTests
             }
 
             // The model's capabilities: an iPod classic's give exactly the bytes of no capabilities (iOpenPod's own
-            // write of the same change); a model Wheelhouse can't write yet is refused before anything is touched.
+            // write of the same change); a model Wheelhouse can't write, or whose song list
+            // is of another kind than this one (nano 5th generation and later), is refused before anything is touched.
             {
                 const string name = "covers.mm-recover-2-uncover-1-add-1";
                 IpodChangeSet Changes() => new()
@@ -133,7 +134,7 @@ public static class IpodCoverChangeTests
                     var caps = Wheelhouse.IPod.Models.IpodModelCatalog.Capabilities(gen)!;
                     string? refused = null;
                     try { IpodLibrarySave.Open(root).Save(Changes(), guid, pathStart: whab, capabilities: caps); }
-                    catch (InvalidOperationException e) { refused = e.Message; }
+                    catch (Exception e) when (e is InvalidOperationException or NotSupportedException) { refused = e.Message; }
                     t.True($"capabilities: a save for {gen} ({caps.Checksum}) is refused before anything is touched",
                         refused is not null && refused.EndsWith("Nothing was changed.") && IpodSyncRunnerTests.TreeHash(root) == tree, refused);
                 }

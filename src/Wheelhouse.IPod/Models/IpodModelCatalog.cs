@@ -39,6 +39,7 @@ public static partial class IpodModelCatalog
         IpodGeneration.Classic6, IpodGeneration.Classic65, IpodGeneration.Classic7,
         IpodGeneration.Ipod3, IpodGeneration.Ipod4, IpodGeneration.Ipod4Photo, IpodGeneration.Ipod4Color, IpodGeneration.Video5, IpodGeneration.Video55,
         IpodGeneration.Mini1, IpodGeneration.Mini2, IpodGeneration.Nano1, IpodGeneration.Nano2, IpodGeneration.Nano3, IpodGeneration.Nano4,
+        IpodGeneration.Nano5, IpodGeneration.Nano6, IpodGeneration.Nano7,
     ];
 
     /// <summary>Every model in iOpenPod's list, in its order.</summary>

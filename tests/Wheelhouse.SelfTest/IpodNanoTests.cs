@@ -250,7 +250,7 @@ public static class IpodNanoTests
 
     private static void Save(Check t, IpodGeneration generation, JsonNode scenario, string root)
     {
-        var capabilities = IpodModelCatalog.Capabilities(generation)! with { Supported = true };
+        var capabilities = IpodModelCatalog.Capabilities(generation)!;
         var itunes = Path.Combine(root, "iPod_Control", "iTunes");
         var databases = Directory.CreateDirectory(Path.Combine(itunes, "iTunes Library.itlp")).FullName;
         Directory.CreateDirectory(Path.Combine(root, "iPod_Control", "Device"));

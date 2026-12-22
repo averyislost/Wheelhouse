@@ -2,7 +2,7 @@
 random edits applied by iOpenPod. Every step holds the edit and the SHA-256 of iOpenPod's result; Wheelhouse makes the
 same edits and must get the same bytes (IpodModelWriteTests).
 
-Usage: python make_ipod_model_fixtures.py <iOpenPod src dir> <output dir> [folder for the full databases, to debug with] [writes|podcasts|saves|nanos]
+Usage: python make_ipod_model_fixtures.py <iOpenPod src dir> <output dir> [folder for the full databases, to debug with] [writes|podcasts|doubles|saves|nanos]
 The last one makes only that part (all by default), so they can run at the same time.
 Same iOpenPod commit and Python packages as make_ipod_fixtures.py. Everything is random but seeded: the same every run.
 """
@@ -26,7 +26,7 @@ import iPodDB.library.creation as creation  # noqa: E402
 from iPodDB.library import IPodLibrary, MediaType, PlaybackSidecar, Track, TrackMetadata  # noqa: E402
 from iPodDB.library.media import AudioEncoding, prepared_audio  # noqa: E402
 from iPodDB.library.playlists import Playlist, playlist_entries  # noqa: E402
-from iPodDB.iTunesDB.writer.signature import sign_hash58  # noqa: E402
+from iPodDB.iTunesDB.writer.signature import extract_hash72_material, sign_hash58, sign_hash72  # noqa: E402
 from iPodDB.library.writing import FileDependency, WriteChecksum, WriteResources, WriteTarget  # noqa: E402
 
 from iPodDB.library.sqlite import SQLiteSource  # noqa: E402
@@ -373,6 +373,11 @@ def scenario(name, model, seed, itunes=True, album_index=False, steps=8, songs=1
 
 
 def signed(data, model):
+    if model.get("second"):     # HASH72 next to HASH58; "stale" = one that no longer fits the database
+        data = bytearray(sign_hash72(data, MATERIAL.iv, MATERIAL.random_part, hashing_scheme=1))
+        if model["second"] == "stale":
+            data[0x72 + 40] ^= 1
+        data = bytes(data)
     return bytes(sign_hash58(data, GUID)) if model["checksum"] == "hash58" else data
 
 
@@ -391,6 +396,8 @@ def random_chain(name, model, r, data, recorded, chains, steps, counter, podcast
             continue
         data = result
         recorded.append({**step, "version": model["version"], "sha": hashlib.sha256(data).hexdigest()})
+        if model.get("second") == "valid" and extract_hash72_material(data) != (MATERIAL.iv, MATERIAL.random_part):
+            raise SystemExit(f"{name}: iOpenPod didn't keep the second signature")
         if debug:
             (debug / name / f"{len(chains) - 1}-{len(recorded) - 1}.itdb").write_bytes(data)
     for chain in chains:
@@ -439,6 +446,13 @@ def all_podcasts():
     captures = Path(__file__).parents[1] / "Wheelhouse.SelfTest" / "Fixtures" / "iTunesDB"
     for n, file in enumerate(sorted(captures.glob("captured-album-index-*.b64"))):
         scenario("podcasts-" + file.stem, CLASSIC, 1300 + n, captured=base64.b64decode(file.read_text()), podcasts=True)
+
+
+def all_doubles():
+    """Databases with two signatures (HASH58 and HASH72), as iTunes leaves on some iPod classics: iOpenPod makes both again."""
+    for seed in range(4):
+        scenario(f"double-{seed}", {**CLASSIC, "second": "valid"}, 1500 + seed, podcasts=seed % 2 == 1, album_index=seed == 2)
+    scenario("double-stale", {**CLASSIC, "second": "stale"}, 1510)
 
 
 # ---------- whole saves with covers, on a fake iPod of each model (IpodModelSaveTests) ----------
@@ -721,6 +735,8 @@ if half in ("", "nanos"):
     all_nanos()
 if half in ("", "writes"):
     all_writes()
+if half in ("", "doubles"):
+    all_doubles()
 if half in ("", "podcasts"):
     all_podcasts()
 if half in ("", "saves"):

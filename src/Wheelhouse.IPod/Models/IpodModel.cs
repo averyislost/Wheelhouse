@@ -41,7 +41,7 @@ public sealed record IpodModel(string ModelNumber, IpodGeneration Generation, in
 /// <param name="DatabaseLimitBytes">Largest database iOpenPod will write (32 or 64 MiB). Per generation, except that
 /// <see cref="IpodModelCatalog.Capabilities(IpodModel)"/> applies iOpenPod's 64 MiB high-memory rule for some 5th/5.5th
 /// generation models.</param>
-/// <param name="Supported">Wheelhouse can write this model's song list (this cycle: the iPod classic only). Set by
+/// <param name="Supported">Wheelhouse can write this model's song list (all but the 1st and 2nd generation iPod). Set by
 /// <see cref="IpodModelCatalog"/>; the generated rows leave it false.</param>
 public sealed record IpodCapabilities(IpodChecksum Checksum, int DatabaseVersion, int MusicFolders,
     IReadOnlyList<IthmbFormat> CoverFormats, bool UsesCompressedDatabase, long DatabaseLimitBytes, bool Supported = false,

@@ -46,6 +46,13 @@ public static class IpodModelTests
         t.Equal("eligible: nano 4th gen", null, WhyNot(nano));
         static string? Note(IpodModelResult? m) => Wheelhouse.Presentation.Sync.IpodSyncEligibility.UntriedNote(m);
         t.True("eligible: …with a note that it's untried; none for the classic", Note(nano)!.Contains("real iPod nano (4th generation) yet") && Note(classic) is null && Note(family) is null);
+        foreach (var (number, name) in new[] { ("MC027", "iPod nano (5th generation)"), ("MC525", "iPod nano (6th generation)"), ("MD475", "iPod nano (7th generation)") })
+        {
+            var late = IpodIdentifier.Identify(new IpodEvidence(number, null, null));
+            t.True($"eligible: {name}, with the stronger note", WhyNot(late) is null && Note(late) is { } note && note.Contains($"real {name} yet")
+                && note.Contains("wouldn't start") && note.Contains("erases it"));
+        }
+        t.True("eligible: the stronger note is only for those", !Note(nano)!.Contains("wouldn't start"));
         t.Equal("eligible: the oldest iPods can't sync", "Wheelhouse can't sync an iPod (2nd generation): it can't play Apple Lossless songs and connects only by FireWire.", WhyNot(IpodIdentifier.Identify(new IpodEvidence("M8737", null, null))));
         var shared = IpodIdentifier.Identify(new IpodEvidence(null, null, 0x1206));
         t.True("eligible: a USB id several different iPods share is never guessed at", WhyNot(shared) is not null && Note(shared) is null

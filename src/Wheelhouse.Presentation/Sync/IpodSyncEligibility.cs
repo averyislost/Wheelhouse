@@ -26,7 +26,12 @@ public static class IpodSyncEligibility
     {
         if (WhyNot(model) is not null) return null;
         var generations = model!.Model is { } known ? [known.Generation] : model.Candidates;
-        return generations.All(IpodModelCatalog.IsTriedOnRealOne) ? null
-            : $"Wheelhouse hasn't been tried on a real {IpodModelCatalog.CommonName(generations)} yet. It backs up the iPod's song list to this PC before every sync.";
+        if (generations.All(IpodModelCatalog.IsTriedOnRealOne)) return null;
+        var untried = $"Wheelhouse hasn't been tried on a real {IpodModelCatalog.CommonName(generations)} yet.";
+        // iOpenPod's ADR-0147: some 6th generation nanos didn't start after a sync. Its fix is ported, but nobody has confirmed it on a real one.
+        return generations.Any(g => g is IpodGeneration.Nano5 or IpodGeneration.Nano6 or IpodGeneration.Nano7)
+            ? untried + " Take care: some iPod nanos (6th generation) wouldn't start after a sync with an earlier version of the program this part of Wheelhouse "
+                + "is based on. If that happens, the iPod may have to be restored, which erases it. Only sync it if you have everything on it somewhere else too."
+            : untried + " It backs up the iPod's song list to this PC before every sync.";
     }
 }
