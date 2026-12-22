@@ -50,6 +50,8 @@
     <SolidColorBrush x:Key="ScrollThumb" Color="#454B54" />
     <SolidColorBrush x:Key="HeaderBackground" Color="#20242A" />
     <SolidColorBrush x:Key="MenuBackground" Color="#24282E" />
+    <!-- The line the mouse or keyboard is on in a menu or drop-down list -->
+    <SolidColorBrush x:Key="MenuItemHover" Color="#404449" />
     <SolidColorBrush x:Key="NowPlayingBrush" Color="#7AAAF5" />
     <SolidColorBrush x:Key="WarningText" Color="#E7B36A" />
     <!-- Menu bar (File, Edit, View…) and the dividers that resize the sidebar, Up Next, Cover Flow and the browser -->

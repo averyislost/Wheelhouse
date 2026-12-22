@@ -96,8 +96,15 @@ public static class AccentTests
                 t.Equal($"{theme}.xaml {key} stops = {value}", value, G(key));
 
             // Neutral greys whatever the accent (a blue tint would clash with the other accents).
-            foreach (var key in new[] { "RowHover", "EditedBadgeBackground", "EditedBadgeText", "SplitterLineHover" })
+            foreach (var key in new[] { "RowHover", "MenuItemHover", "EditedBadgeBackground", "EditedBadgeText", "SplitterLineHover" })
                 t.True($"{theme}.xaml {key} is a neutral grey", IsHex(G(key)) && IsNeutral(G(key)), G(key));
+            // The line the mouse is on in a menu must stand out from the menu (light grey on white needs less than grey on dark).
+            if (IsHex(G("MenuItemHover")) && IsHex(G("MenuBackground")))
+            {
+                var stands = AccentPalette.Contrast(G("MenuItemHover"), G("MenuBackground"));
+                t.True($"{theme}.xaml a menu's highlighted line stands out ({stands:0.00})", stands >= (isDark ? 1.4 : 1.1));
+                Readable(t, $"{theme}.xaml highlighted menu line's shortcut", G("TextMuted"), G("MenuItemHover"));
+            }
             if (IsHex(G("EditedBadgeText")) && IsHex(G("EditedBadgeBackground")))
                 Readable(t, $"{theme}.xaml EDITED badge text", G("EditedBadgeText"), G("EditedBadgeBackground"));
 
