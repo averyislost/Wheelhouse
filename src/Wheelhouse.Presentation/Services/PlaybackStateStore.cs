@@ -32,6 +32,9 @@ public sealed class PlaybackQueueState
     public List<long> UpNext { get; set; } = new();
 
     public bool Shuffle { get; set; }
+
+    /// <summary><see cref="PlaybackQueue.InOrder"/>: a book or a show's episodes.</summary>
+    public bool InOrder { get; set; }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = false)]

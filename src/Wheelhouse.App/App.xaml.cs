@@ -29,6 +29,7 @@ public partial class App : Application
     private CdWatcher? _cdWatcher;
     private CdImportServices? _cdServices;
     private ShellFileRecycler? _recycler;
+    private Presentation.Podcasts.PodcastLibrary? _podcasts;
     private PlaybackStateStore? _playbackStore;
 
     public static bool IsDark { get; private set; }
@@ -143,6 +144,11 @@ public partial class App : Application
             // Photos to choose are drawn by the app itself (no request); the real finder is only attached in the else branch below.
             _viewModel.AttachArtistPhotos(new Practice.DrawnPhotos(Dispatcher), new ArtistPhotoStore(Path.Combine(_debugFolder!, "ArtistPhotos")), (what, e) => Log.Error(what, e));
             _viewModel.AttachCoverSearch(PracticeCd.MadeUpCovers(TimeSpan.FromMilliseconds(600)), (what, e) => Log.Error(what, e));
+            // Podcasts there are made up too: nothing goes online, episodes go to this run's temp folder.
+            settings.PodcastFolder = Path.Combine(_debugFolder!, "podcasts");
+            AttachPodcasts(new Practice.PracticePodcasts(Dispatcher), _debugFolder!, settings, () => settingsStore.Save(settings));
+            if (PracticeOpen == "podcasts")
+                for (var show = 0; show < 3; show++) _ = _podcasts!.SubscribeAsync(Practice.PracticePodcasts.Feed(show));
 #endif
         }
         else
@@ -175,6 +181,7 @@ public partial class App : Application
             _cdServices = cds;
             _viewModel.AttachArtistPhotos(cds.ArtistPhotos!, new ArtistPhotoStore(Path.Combine(DataFolder, "ArtistPhotos")), (what, e) => Log.Error(what, e));
             _viewModel.AttachCoverSearch(cds.CoverSearch, (what, e) => Log.Error(what, e));
+            AttachPodcasts(new Presentation.Podcasts.PodcastClient(), DataFolder, settings, () => settingsStore.Save(settings));
             var cdWatcher = new CdWatcher();
             _cdWatcher = cdWatcher;
             _viewModel.AttachCds(cdWatcher, disc => new CdPageViewModel(disc, cds));
@@ -287,6 +294,18 @@ public partial class App : Application
     }
 #endif
 
+    /// <summary>The subscriptions (podcasts.json in <paramref name="folder"/>) and their page. Nothing goes online until the
+    /// person asks, or a show they set to download new episodes is due.</summary>
+    private void AttachPodcasts(Presentation.Podcasts.IPodcastClient client, string folder, AppSettings settings, Action saveSettings)
+    {
+        _podcasts = new Presentation.Podcasts.PodcastLibrary(_library!, new Wheelhouse.Core.Podcasts.PodcastStore(folder), client, () => Presentation.ViewModels.Podcasts.PodcastsViewModel.Folder(settings))
+        {
+            ShrinkCover = bytes => PictureFile.Shrink(bytes, 600),
+            OnError = (what, e) => Log.Error(what, e),
+        };
+        _viewModel!.AttachPodcasts(_podcasts, saveSettings);
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         Log.Info("Exiting");
@@ -297,6 +316,7 @@ public partial class App : Application
             // The queue and position, while the player still knows where it is.
             if (_viewModel is not null) _playbackStore?.Save(_viewModel.CapturePlaybackState());
             _viewModel?.Dispose();
+            _podcasts?.Dispose();      // before the library: stops the downloads
             _watcher?.Dispose();
             _player?.Dispose();
             _editor?.RetryPendingWrites();   // changes that waited for the song that was playing

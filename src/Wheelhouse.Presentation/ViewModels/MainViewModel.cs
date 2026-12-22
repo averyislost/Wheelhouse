@@ -53,6 +53,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _settings = settings;
         _settingsStore = settingsStore;
 
+        _queue.NotInShuffle = id => _library.Get(id) is { IsMusic: false };
         _queue.Shuffle = settings.Shuffle;
         _queue.Repeat = settings.Repeat;
         _player.Volume = (float)settings.Volume;
@@ -63,7 +64,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         MusicSource = new SourceItem(SourceKind.Music, "Music");
         LibrarySources = new ObservableCollection<SourceItem> { MusicSource, new(SourceKind.Artists, "Artists"),
-            new(SourceKind.Albums, "Albums"), new(SourceKind.Genres, "Genres"), new(SourceKind.RecentlyAdded, "Recently Added") };
+            new(SourceKind.Albums, "Albums"), new(SourceKind.Genres, "Genres"), new(SourceKind.RecentlyAdded, "Recently Added"),
+            new(SourceKind.Audiobooks, "Audiobooks"), new(SourceKind.Podcasts, "Podcasts") };
         Playlists = new ObservableCollection<SourceItem>();
         UpNext = new ObservableCollection<QueueItemViewModel>();
         InitDevices();
@@ -400,6 +402,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private async Task RefreshCore(int version)
     {
         var source = _selectedSource ?? MusicSource;
+        if (source.Kind == SourceKind.Podcasts)
+        {
+            Podcasts?.Refresh(_searchText);
+            UpdateStatus();
+            return;
+        }
         if (source.IsDevice)
         {
             // An iPod's or CD's page does its own work and the song list isn't shown for it, but the status line still
@@ -428,8 +436,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 IReadOnlyList<Track> baseList = source.Kind switch
                 {
-                    SourceKind.Music => _library.Snapshot(),
-                    SourceKind.RecentlyAdded => LibraryQuery.RecentlyAdded(_library.Snapshot()),
+                    SourceKind.Music => LibraryQuery.OfKind(_library.Snapshot(), MediaKind.Music),
+                    SourceKind.RecentlyAdded => LibraryQuery.RecentlyAdded(LibraryQuery.OfKind(_library.Snapshot(), MediaKind.Music)),
                     _ => _library.GetPlaylistTracks(source.PlaylistId),
                 };
                 var filtered = LibraryQuery.Search(baseList, search);
@@ -576,6 +584,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_activity is not null) return _activity;
         if (CurrentTilePage is { } page && _library.Count > 0) return page.StatusText;
+        if (IsPodcastsSource) return Podcasts?.StatusText ?? "";
         var totals = _selectedSource?.IsDevice == true && _libraryTotals is { } library ? library : ListTotals.Of(_tracks.Select(r => r.Track));
         if (totals.Songs == 0)
             return _library.Count == 0 ? "Your library is empty. Choose Add Music Folder to get started." : "No songs";

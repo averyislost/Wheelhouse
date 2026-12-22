@@ -77,6 +77,9 @@ public interface IUiServices
     /// <summary>Shows the "Look Up Cover" window (modal). True if the person clicked "Use This Cover".</summary>
     bool ShowCoverLookup(CoverLookupViewModel viewModel);
 
+    /// <summary>Shows the "Add Podcast" window (modal).</summary>
+    void ShowAddPodcast(ViewModels.Podcasts.AddPodcastViewModel viewModel);
+
     /// <summary>Asks what to do about songs of a CD that are already in the folder; their files are one click away.
     /// Esc or closing the window = Cancel.</summary>
     Cd.ExistingSongsAnswer AskAboutExistingSongs(Cd.ExistingSongsQuestion question);

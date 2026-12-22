@@ -327,7 +327,7 @@ public sealed class MusicLibrary : IDisposable
         Playlist? p;
         lock (_lock) p = _data.Playlists.FirstOrDefault(x => x.Id == playlistId);
         if (p is null) return Array.Empty<Track>();
-        if (p.IsSmart && p.Rules is not null) return SmartPlaylistEvaluator.Evaluate(Snapshot(), p.Rules, DateTime.UtcNow, random);
+        if (p.IsSmart && p.Rules is not null) return SmartPlaylistEvaluator.Evaluate(LibraryQuery.OfKind(Snapshot(), MediaKind.Music), p.Rules, DateTime.UtcNow, random);
         lock (_lock) return p.TrackIds.Select(id => _byId.TryGetValue(id, out var t) ? t : null).OfType<Track>().ToArray();
     }
 

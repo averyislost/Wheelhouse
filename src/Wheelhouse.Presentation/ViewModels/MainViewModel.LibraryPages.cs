@@ -23,7 +23,7 @@ public sealed partial class MainViewModel
     public bool DeleteMeansLibrary => _selectedSource is { Group: "Library" };
 
     /// <summary>The first-run screen, on every page but a device's.</summary>
-    public bool ShowWelcome => IsLibraryEmpty && _selectedSource?.IsDevice != true;
+    public bool ShowWelcome => IsLibraryEmpty && _selectedSource?.IsDevice != true && !IsPodcastsSource;
 
     private void OnSelectedSourceChangedForViews()
     {
@@ -37,6 +37,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(ShowWelcome));
         OnPropertyChanged(nameof(CurrentTilePage));
         OnPropertyChanged(nameof(IsTilePage));
+        OnPropertyChanged(nameof(IsPodcastsSource));
         OnPropertyChanged(nameof(ShowsSongs));
         // The song list and the pages share one selection, and the list's rows are let go while a page is in front.
         // Between the list and a device's page nothing changes: Music's selection is still there afterwards.
@@ -54,6 +55,15 @@ public sealed partial class MainViewModel
     public LibraryPageViewModel ArtistsPage { get; private set; } = null!;
     public LibraryPageViewModel AlbumsPage { get; private set; } = null!;
     public LibraryPageViewModel GenresPage { get; private set; } = null!;
+    public LibraryPageViewModel AudiobooksPage { get; private set; } = null!;
+
+    /// <summary>The library's files of the kind the page in front is about: an album's menu on Audiobooks means the book,
+    /// everywhere else the music.</summary>
+    private Func<IReadOnlyList<Track>> SongsOfThisPage()
+    {
+        var kind = CurrentTilePage is { } page ? LibraryPageData.KindOf(page.Kind) : MediaKind.Music;
+        return () => LibraryQuery.OfKind(_library.Snapshot(), kind);
+    }
 
     /// <summary>The page in front, or null.</summary>
     public LibraryPageViewModel? CurrentTilePage => _selectedSource?.Kind switch
@@ -61,6 +71,7 @@ public sealed partial class MainViewModel
         SourceKind.Artists => ArtistsPage,
         SourceKind.Albums => AlbumsPage,
         SourceKind.Genres => GenresPage,
+        SourceKind.Audiobooks => AudiobooksPage,
         _ => null,
     };
 
@@ -91,6 +102,7 @@ public sealed partial class MainViewModel
         ArtistsPage = Make(LibraryPageKind.Artists, "Artists");
         AlbumsPage = Make(LibraryPageKind.Albums, "Albums");
         GenresPage = Make(LibraryPageKind.Genres, "Genres");
+        AudiobooksPage = Make(LibraryPageKind.Audiobooks, "Audiobooks");
 
         LibraryPageViewModel Make(LibraryPageKind kind, string title)
         {

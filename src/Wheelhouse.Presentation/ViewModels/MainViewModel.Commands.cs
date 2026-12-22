@@ -26,7 +26,7 @@ public sealed partial class MainViewModel
         }
     }
 
-    public string UpNextHeader => _queue.Shuffle ? "SHUFFLING" : (string.IsNullOrEmpty(_queue.ContextName) ? "NEXT" : "NEXT FROM " + _queue.ContextName.ToUpperInvariant());
+    public string UpNextHeader => _queue.Shuffle && !_queue.InOrder ? "SHUFFLING" : (string.IsNullOrEmpty(_queue.ContextName) ? "NEXT" : "NEXT FROM " + _queue.ContextName.ToUpperInvariant());
 
     public bool HasUpNext => UpNext.Count > 0;
 

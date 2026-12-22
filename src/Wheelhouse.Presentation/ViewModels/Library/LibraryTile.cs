@@ -6,7 +6,7 @@ using AlbumGroup = Wheelhouse.Core.Library.LibraryQuery.AlbumGroup;
 
 namespace Wheelhouse.Presentation.ViewModels.Library;
 
-public enum LibraryPageKind { Artists, Albums, Genres }
+public enum LibraryPageKind { Artists, Albums, Genres, Audiobooks }
 
 public enum TileKind { Artist, Album, Genre }
 
@@ -77,11 +77,14 @@ public sealed record LibraryPageData(IReadOnlyList<LibraryTile> Tiles, string St
 {
     public static LibraryPageData Build(LibraryPageKind kind, IReadOnlyList<Track> library, string search)
     {
+        library = LibraryQuery.OfKind(library, KindOf(kind));
         var songs = LibraryQuery.Search(library, search);
         var albums = LibraryQuery.Albums(songs);
         var counts = Counts(albums.Count, songs.Count);
         return kind switch
         {
+            LibraryPageKind.Audiobooks => new(albums.Select(LibraryTile.OfAlbum).ToList(),
+                $"{TimeFormat.Count(albums.Count, "audiobook", "audiobooks")}, {TimeFormat.Total(TimeSpan.FromMilliseconds(songs.Sum(t => t.DurationMs)))} total"),
             LibraryPageKind.Artists when LibraryQuery.Artists(albums) is var artists => new(
                 artists.Select(a => new LibraryTile
                 {
@@ -99,6 +102,9 @@ public sealed record LibraryPageData(IReadOnlyList<LibraryTile> Tiles, string St
             _ => new(albums.Select(LibraryTile.OfAlbum).ToList(), counts),
         };
     }
+
+    /// <summary>What a page shows: only one of them has audiobooks.</summary>
+    public static MediaKind KindOf(LibraryPageKind page) => page == LibraryPageKind.Audiobooks ? MediaKind.Audiobook : MediaKind.Music;
 
     public static string Counts(int albums, int songs) =>
         $"{TimeFormat.Count(albums, "album", "albums")}, {TimeFormat.Count(songs, "song", "songs")}";

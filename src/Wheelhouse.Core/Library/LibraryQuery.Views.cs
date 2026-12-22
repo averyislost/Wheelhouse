@@ -7,6 +7,9 @@ public static partial class LibraryQuery
 {
     public const int RecentlyAddedCount = 200;
 
+    /// <summary>The files of one kind. Everything called "music" in the app shows only <see cref="MediaKind.Music"/>.</summary>
+    public static List<Track> OfKind(IEnumerable<Track> tracks, MediaKind kind) => tracks.Where(t => t.Kind == kind).ToList();
+
     /// <summary>The newest songs, grouped by album: the album with the newest song first, songs in album order.</summary>
     public static List<Track> RecentlyAdded(IEnumerable<Track> tracks, int count = RecentlyAddedCount)
     {

@@ -36,10 +36,13 @@ public sealed class TagEdit
     /// <summary>The equalizer preset to set: a name, "" = none, null = leave as it is. Library only.</summary>
     public string? EqPreset { get; set; }
 
-    /// <summary>Whether music files need writing (tags or rating); a preset alone writes none.</summary>
+    /// <summary>The media kind to set; null = leave as it is. Library only.</summary>
+    public MediaKind? Kind { get; set; }
+
+    /// <summary>Whether music files need writing (tags or rating); a preset or media kind alone writes none.</summary>
     public bool WritesFiles => ChangesTags || Stars is not null;
 
-    public bool IsEmpty => !ChangesTags && Stars is null && EqPreset is null;
+    public bool IsEmpty => !ChangesTags && Stars is null && EqPreset is null && Kind is null;
 
     public void ApplyTo(Track t)
     {
@@ -61,6 +64,7 @@ public sealed class TagEdit
         if (SortAlbum is not null) t.SortAlbum = SortAlbum.Trim();
         if (Stars is not null) t.Rating = Math.Clamp(Stars.Value, 0, 5) * 20;
         if (EqPreset is not null) t.EqPreset = EqPreset.Trim().Length == 0 ? null : EqPreset.Trim();
+        if (Kind is { } kind) t.KindChoice = kind == t.FileKind && t.Episode is null ? null : kind;
         t.InvalidateCaches();
     }
 }
@@ -137,8 +141,8 @@ public sealed class TagEditor
         try
         {
             return ApplyCore(trackIds, edit.ApplyTo, edit.ChangesTags,
-                !edit.WritesFiles ? "Equalizer Preset" : !edit.ChangesTags ? "Rating" : trackIds.Count == 1 ? "Edit Song Info" : $"Edit Info for {trackIds.Count} Songs",
-                ct, recordUndo, writesFiles: edit.WritesFiles, changesPreset: edit.EqPreset is not null);
+                !edit.WritesFiles ? (edit.Kind is null ? "Equalizer Preset" : "Media Kind") : !edit.ChangesTags ? "Rating" : trackIds.Count == 1 ? "Edit Song Info" : $"Edit Info for {trackIds.Count} Songs",
+                ct, recordUndo, writesFiles: edit.WritesFiles, changesPreset: edit.EqPreset is not null, changesKind: edit.Kind is not null);
         }
         finally
         {
@@ -157,7 +161,7 @@ public sealed class TagEditor
     });
 
     private TagEditResult ApplyCore(IReadOnlyList<long> trackIds, Action<Track> apply, bool changesTags, string description, CancellationToken ct,
-        bool recordUndo = true, bool writesFiles = true, bool changesPreset = false)
+        bool recordUndo = true, bool writesFiles = true, bool changesPreset = false, bool changesKind = false)
     {
         RetryPendingCore();
         var before = trackIds.Select(_library.Get).OfType<Track>().Select(t => t.Clone()).ToList();
@@ -168,7 +172,7 @@ public sealed class TagEditor
             ? WriteFiles(trackIds, changesTags ? _writeFile : _writeRating, ct, ratingOnly: !changesTags)
             : new TagEditResult { Succeeded = trackIds.Count(id => _library.Get(id) is not null) };
 
-        if (recordUndo) PushUndo(new UndoStep(before, changesTags, description, WritesFiles: writesFiles, ChangedPreset: changesPreset));
+        if (recordUndo) PushUndo(new UndoStep(before, changesTags, description, WritesFiles: writesFiles, ChangedPreset: changesPreset, ChangedKind: changesKind));
         return result;
     }
 
@@ -305,6 +309,7 @@ public sealed class TagEditor
             if (step.WritesFiles) { t.CopyTagsFrom(old); t.Rating = old.Rating; }
             // Only a step that set a preset puts the old one back (a preset changed or cleared since must not come back with a tag undo).
             if (step.ChangedPreset) t.EqPreset = old.EqPreset;
+            if (step.ChangedKind) t.KindChoice = old.KindChoice;
         });
         var result = step.WritesFiles
             ? WriteFiles(byId.Keys.ToList(), step.ChangedTags ? _writeFile : _writeRating, CancellationToken.None, ratingOnly: !step.ChangedTags)
@@ -456,5 +461,5 @@ public sealed class TagEditor
     /// <param name="WritesFiles">False for a library-only step (an equalizer preset alone): its undo writes no files.</param>
     /// <param name="ChangedPreset">The step set songs' equalizer preset, so its undo puts the old ones back.</param>
     private sealed record UndoStep(List<Track> Before, bool ChangedTags, string Description, Dictionary<long, IReadOnlyList<SongPicture>>? Pictures = null,
-        bool WritesFiles = true, bool ChangedPreset = false);
+        bool WritesFiles = true, bool ChangedPreset = false, bool ChangedKind = false);
 }

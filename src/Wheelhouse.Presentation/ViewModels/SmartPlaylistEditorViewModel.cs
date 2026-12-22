@@ -570,7 +570,7 @@ public sealed class SmartPlaylistEditorViewModel : ObservableObject
         {
             await Task.Delay(150).ConfigureAwait(false);
             if (version != Volatile.Read(ref _countVersion)) return;
-            var tracks = _library.Snapshot();
+            var tracks = Core.Library.LibraryQuery.OfKind(_library.Snapshot(), MediaKind.Music);   // as the playlist itself
             var count = SmartPlaylistEvaluator.Evaluate(tracks, rules, DateTime.UtcNow).Count;
             _ui.Post(() =>
             {

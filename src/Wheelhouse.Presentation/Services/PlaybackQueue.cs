@@ -40,11 +40,27 @@ public sealed class PlaybackQueue
         }
     }
 
+    /// <summary>The list playing now is one to hear in order (a book, a show's episodes): Shuffle stays on for the next list
+    /// but doesn't mix this one.</summary>
+    public bool InOrder { get; private set; }
+
+    private bool Shuffled => _shuffle && !InOrder;
+
+    /// <summary>Files that a shuffled list leaves out (audiobooks and episodes in a playlist of songs), as the iPod does.</summary>
+    public Func<long, bool>? NotInShuffle { get; set; }
+
+    private void DropFromShuffle(List<long> list)
+    {
+        if (NotInShuffle is not { } skip || list.All(skip.Invoke)) return;   // never down to nothing
+        list.RemoveAll(skip.Invoke);
+    }
+
     public bool IsEmpty => Current == 0 && _userQueue.Count == 0 && _order.Count == 0;
 
     /// <summary>Starts playing from a list (e.g. double-clicking a song plays it and then the rest of the list).</summary>
-    public void Start(IReadOnlyList<long> ids, int startIndex, string contextName)
+    public void Start(IReadOnlyList<long> ids, int startIndex, string contextName, bool inOrder = false)
     {
+        InOrder = inOrder;
         _context = ids.ToList();
         _nextRound = null;
         ContextName = contextName;
@@ -86,7 +102,11 @@ public sealed class PlaybackQueue
         if (_nextRound is null)
         {
             _nextRound = (_context.Count > 0 ? _context : _order).ToList();
-            if (_shuffle) Fisher(_nextRound);
+            if (Shuffled)
+            {
+                DropFromShuffle(_nextRound);
+                Fisher(_nextRound);
+            }
         }
         return _nextRound;
     }
@@ -278,7 +298,7 @@ public sealed class PlaybackQueue
     private int ContextIndexOfOrderPos(int p)
     {
         if (p < 0 || p >= _order.Count) return -1;
-        if (!_shuffle && _order.Count == _context.Count && _context[p] == _order[p]) return p;   // the usual case
+        if (!Shuffled && _order.Count == _context.Count && _context[p] == _order[p]) return p;   // the usual case
         var id = _order[p];
         var start = Current != 0 ? Math.Max(0, _context.IndexOf(Current)) : 0;
         var i = _context.IndexOf(id, start);
@@ -288,7 +308,7 @@ public sealed class PlaybackQueue
     /// <summary>Where in the starting list songs inserted before play-order place <paramref name="p"/> belong.</summary>
     private int ContextInsertIndex(int p)
     {
-        if (!_shuffle)
+        if (!Shuffled)
         {
             if (p < _order.Count && ContextIndexOfOrderPos(p) is var before and >= 0) return before;
             if (p > 0 && ContextIndexOfOrderPos(p - 1) is var after and >= 0) return after + 1;
@@ -310,7 +330,7 @@ public sealed class PlaybackQueue
         if (_pos + 1 < _order.Count)
         {
             var from = _pos + 1;
-            if (!_shuffle && _order.Count == _context.Count && _order.SequenceEqual(_context))
+            if (!Shuffled && _order.Count == _context.Count && _order.SequenceEqual(_context))
             {
                 _context.RemoveRange(from, _context.Count - from);   // the usual case: the same list
             }
@@ -379,6 +399,7 @@ public sealed class PlaybackQueue
         OrderPosition = _pos,
         UpNext = _userQueue.ToList(),
         Shuffle = _shuffle,
+        InOrder = InOrder,
     };
 
     /// <summary>
@@ -436,6 +457,7 @@ public sealed class PlaybackQueue
             OrderPosition = Math.Clamp(newPos, -1, order.Count - 1),
             UpNext = upNext,
             Shuffle = state.Shuffle,
+            InOrder = state.InOrder,
         };
     }
 
@@ -453,6 +475,7 @@ public sealed class PlaybackQueue
         _pos = Math.Clamp(state.OrderPosition, -1, _order.Count - 1);
         _userQueue.AddRange(state.UpNext ?? new List<long>());
         _shuffle = state.Shuffle;
+        InOrder = state.InOrder;
         ContextName = state.ContextName ?? "";
         Current = state.CurrentId;
         Changed?.Invoke(this, EventArgs.Empty);
@@ -470,7 +493,7 @@ public sealed class PlaybackQueue
         _shuffleStartCopy = -1;
         if (Current == 0) playingAt = -1;
         else if (playingAt < 0 || playingAt >= _context.Count || _context[playingAt] != Current) playingAt = _context.IndexOf(Current);
-        if (!_shuffle)
+        if (!Shuffled)
         {
             _order = _context.ToList();
             _pos = Current != 0 ? playingAt : -1;
@@ -483,6 +506,7 @@ public sealed class PlaybackQueue
         if (playingAt >= 0) rest.RemoveAt(playingAt);
         _shuffleStartCopy = playingAt;
         if (dropQueued) rest = WithoutQueued(rest, 0);
+        DropFromShuffle(rest);
         Fisher(rest);
         _order = new List<long>(rest.Count + 1);
         if (Current != 0) _order.Add(Current);
@@ -514,7 +538,7 @@ public sealed class PlaybackQueue
     private int PlayingContextIndex()
     {
         if (Current == 0 || _pos < 0 || _pos >= _order.Count || _order[_pos] != Current) return -1;
-        if (!_shuffle) return ContextIndexOfOrderPos(_pos);
+        if (!Shuffled) return ContextIndexOfOrderPos(_pos);
         // Still on the song Shuffle was turned on with: the copy it was then.
         if (_pos == 0 && _shuffleStartCopy >= 0 && _shuffleStartCopy < _context.Count && _context[_shuffleStartCopy] == Current)
             return _shuffleStartCopy;

@@ -146,6 +146,9 @@ public sealed class WpfUiServices : IUiServices
         return window.ShowDialog() == true;
     }
 
+    public void ShowAddPodcast(Presentation.ViewModels.Podcasts.AddPodcastViewModel viewModel) =>
+        new AddPodcastWindow { DataContext = viewModel, Owner = DialogOwner() }.ShowDialog();
+
     public Presentation.Cd.ExistingSongsAnswer AskAboutExistingSongs(Presentation.Cd.ExistingSongsQuestion question) =>
         MessageWindow.Choose(DialogOwner(), question.Title, question.Message, question.Primary, question.Others,
             listHeader: question.Files.Count == 1 ? "Show the file" : $"Show the files ({question.Files.Count})", items: question.Files) switch

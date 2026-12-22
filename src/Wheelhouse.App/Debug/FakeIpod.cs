@@ -36,7 +36,7 @@ public static class FakeIpod
     /// "music" with the Equalizer window open (its changes go to the run's temp settings only); "mini" is "music" with a
     /// song of the library copy playing muted (only read, never written) and the mini player shown instead of the window.
     /// Every practice mode starts in the full window, whatever the real settings say (the switch is saved to the temp ones only).</summary>
-    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-overview", "ipod-overview-open", "ipod-unsupported", "ipod-contents", "music", "recent", "artists", "albums", "genres", "cd", "cd-play", "cd-import", "cd-cover", "about", "get-info", "equalizer", "mini"];
+    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-overview", "ipod-overview-open", "ipod-unsupported", "ipod-contents", "music", "recent", "artists", "albums", "genres", "audiobooks", "podcasts", "cd", "cd-play", "cd-import", "cd-cover", "about", "get-info", "equalizer", "mini"];
 
     /// <summary>The practice CD's converter: the usual one, else the copy in the project's tools\ffmpeg (build.cmd puts
     /// it beside the app, a Debug build doesn't). Null when neither is there: Import is then off with its reason.</summary>
@@ -276,7 +276,7 @@ public sealed class DrawnPhotos(System.Windows.Threading.Dispatcher dispatcher) 
         return true;
     }
 
-    private static byte[] Draw(string artist, int width, int height, int hash)
+    internal static byte[] Draw(string artist, int width, int height, int hash)
     {
         var colour = System.Windows.Media.Color.FromRgb((byte)(60 + hash * 37 % 140), (byte)(60 + hash * 71 % 140), (byte)(60 + hash * 113 % 140));
         var visual = new System.Windows.Media.DrawingVisual();

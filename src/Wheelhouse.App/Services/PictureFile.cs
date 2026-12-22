@@ -15,18 +15,30 @@ internal static class PictureFile
         try
         {
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            var decoder = BitmapDecoder.Create(file, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
-            var frame = decoder.Frames[0];
-            var scale = Math.Min(1.0, (double)shortSide / Math.Min(frame.PixelWidth, frame.PixelHeight));
-            var transform = new TransformGroup { Children = { new ScaleTransform(scale, scale), new RotateTransform(Turn(frame)) } };
-            BitmapEncoder encoder = decoder is JpegBitmapDecoder ? new JpegBitmapEncoder { QualityLevel = 92 } : new PngBitmapEncoder();   // PNG keeps see-through parts
-            encoder.Frames.Add(BitmapFrame.Create(new TransformedBitmap(frame, transform)));
-            using var result = new MemoryStream();
-            encoder.Save(result);
-            return result.ToArray();
+            return Convert(file, shortSide, alwaysJpeg: false);
         }
         // As in ArtworkCache: a damaged picture can fail in many ways (some as COM errors). Not logged: the message can have the path.
         catch (Exception) { return null; }
+    }
+
+    /// <summary>A picture from the internet as a JPEG of a sensible size (episodes carry it); null = not a picture.</summary>
+    public static byte[]? Shrink(byte[] picture, int shortSide)
+    {
+        try { return Convert(new MemoryStream(picture), shortSide, alwaysJpeg: true); }
+        catch (Exception) { return null; }   // as above
+    }
+
+    private static byte[] Convert(Stream file, int shortSide, bool alwaysJpeg)
+    {
+        var decoder = BitmapDecoder.Create(file, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
+        var frame = decoder.Frames[0];
+        var scale = Math.Min(1.0, (double)shortSide / Math.Min(frame.PixelWidth, frame.PixelHeight));
+        var transform = new TransformGroup { Children = { new ScaleTransform(scale, scale), new RotateTransform(Turn(frame)) } };
+        BitmapEncoder encoder = alwaysJpeg || decoder is JpegBitmapDecoder ? new JpegBitmapEncoder { QualityLevel = 92 } : new PngBitmapEncoder();   // PNG keeps see-through parts
+        encoder.Frames.Add(BitmapFrame.Create(new TransformedBitmap(frame, transform)));
+        using var result = new MemoryStream();
+        encoder.Save(result);
+        return result.ToArray();
     }
 
     private static double Turn(BitmapFrame frame)

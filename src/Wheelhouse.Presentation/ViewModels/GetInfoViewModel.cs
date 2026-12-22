@@ -69,6 +69,8 @@ public sealed class GetInfoViewModel : ObservableObject
     private bool? _compilation;
     private readonly string? _originalEqPreset;
     private string? _eqPreset;
+    private readonly string? _originalKind;
+    private string? _kind;
     private int _selectedTab;
 
     /// <param name="tracks">The songs to edit.</param>
@@ -125,6 +127,10 @@ public sealed class GetInfoViewModel : ObservableObject
             .Distinct().Take(2).ToList();
         _originalEqPreset = presets.Count == 1 ? presets[0] : null;
         _eqPreset = _originalEqPreset;
+
+        var kinds = tracks.Select(t => KindChoices[(int)t.Kind]).Distinct().Take(2).ToList();
+        _originalKind = kinds.Count == 1 ? kinds[0] : null;
+        _kind = _originalKind;
 
         Header = single ? first.DisplayTitle : $"{tracks.Count:N0} songs selected";
         var artists = tracks.Select(t => t.EffectiveAlbumArtist).Distinct().Take(2).ToList();
@@ -222,6 +228,24 @@ public sealed class GetInfoViewModel : ObservableObject
     public bool EqPresetIsMixed => _eqPreset is null;
     public bool EqPresetIsEdited => _eqPreset is not null && _eqPreset != _originalEqPreset;
 
+    /// <summary>In the order of <see cref="MediaKind"/>.</summary>
+    public IReadOnlyList<string> KindChoices { get; } = ["Music", "Audiobook", "Podcast"];
+
+    /// <summary>One of <see cref="KindChoices"/>, or null when the songs differ and the person hasn't chosen one.</summary>
+    public string? Kind
+    {
+        get => _kind;
+        set
+        {
+            if (!Set(ref _kind, value)) return;
+            OnPropertyChanged(nameof(KindIsMixed));
+            OnPropertyChanged(nameof(KindIsEdited));
+        }
+    }
+
+    public bool KindIsMixed => _kind is null;
+    public bool KindIsEdited => _kind is not null && _kind != _originalKind;
+
     public string SaveLabel => IsMultiple ? $"Save Changes to {Tracks.Count:N0} Songs" : "Save";
 
     public TagEdit BuildEdit() => new()
@@ -244,5 +268,6 @@ public sealed class GetInfoViewModel : ObservableObject
         Compilation = _compilation != _originalCompilation ? _compilation : null,
         Stars = RatingIsEdited ? _stars : null,
         EqPreset = !EqPresetIsEdited ? null : _eqPreset == EqualizerChooser.NoneName ? "" : _eqPreset,
+        Kind = KindIsEdited ? (MediaKind)KindChoices.ToList().IndexOf(_kind!) : null,
     };
 }

@@ -143,9 +143,11 @@
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="32" />
+                                    <ColumnDefinition Width="24" />
                                     <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="32" />
+                                    <ColumnDefinition Width="24" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="24" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
@@ -195,7 +197,35 @@
                                                    Visibility="{Binding EqPresetIsMixed, Converter={StaticResource BoolToVis}}" />
                                     </Grid>
                                 </StackPanel>
-                                <CheckBox Grid.Column="4" IsThreeState="True" IsChecked="{Binding Compilation}" VerticalAlignment="Center" Cursor="Hand">
+                                <StackPanel Grid.Column="4">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Media kind" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" />
+                                        <Border Margin="6,0,0,0" CornerRadius="3" Padding="5,0" Background="{DynamicResource EditedBadgeBackground}"
+                                                Visibility="{Binding KindIsEdited, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="EDITED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource EditedBadgeText}" />
+                                        </Border>
+                                    </StackPanel>
+                                    <Grid Margin="0,5,0,0">
+                                        <ComboBox Width="120" ItemsSource="{Binding KindChoices}" SelectedItem="{Binding Kind}"
+                                                  AutomationProperties.Name="Media kind"
+                                                  ToolTip="Audiobooks and podcasts have pages of their own, carry on where you left them and are skipped by Shuffle. It is kept in Wheelhouse, not in the music file.">
+                                            <!-- Nothing is selected when the songs differ, so screen readers are told here -->
+                                            <ComboBox.Style>
+                                                <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding KindIsMixed}" Value="True">
+                                                            <Setter Property="AutomationProperties.ItemStatus" Value="Mixed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ComboBox.Style>
+                                        </ComboBox>
+                                        <!-- Where the ComboBox template puts its text (clear of the arrow) -->
+                                        <TextBlock Text="Mixed" Margin="11,0,32,0" VerticalAlignment="Center" IsHitTestVisible="False" FontStyle="Italic" Foreground="{DynamicResource PlaceholderText}"
+                                                   Visibility="{Binding KindIsMixed, Converter={StaticResource BoolToVis}}" />
+                                    </Grid>
+                                </StackPanel>
+                                <CheckBox Grid.Column="6" IsThreeState="True" IsChecked="{Binding Compilation}" VerticalAlignment="Center" Cursor="Hand">
                                     <StackPanel Margin="4,0,0,0">
                                         <TextBlock Text="Part of a compilation" FontWeight="SemiBold" />
                                         <TextBlock Text="Groups various-artist albums under “Compilations” on the iPod instead of one entry per artist." FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSubtle}" />

@@ -50,6 +50,8 @@ in `%LOCALAPPDATA%\Wheelhouse\ArtistPhotos`; "Use Album Art" deletes it.
 | Cover Art Archive (<https://coverartarchive.org>) | The front cover | The covers belong to their copyright holders; used under the Cover Art Archive's terms |
 | AccurateRip (<http://www.accuraterip.com>) | Checksums that tell whether a song was read perfectly | Only the look-up service is used; the checksum code is Wheelhouse's own |
 | Wikidata (<https://www.wikidata.org>) | Which picture shows an artist | CC0 (public domain) |
+| Apple's podcast directory (the public search at `itunes.apple.com`) | Finding a podcast, only when you search in "Add Podcast". It gets the words you type; the small covers in the list come from Apple's servers | Apple's terms for its search service; the shows and their covers belong to their makers |
+| The podcasts you subscribe to (each show's own server) | The show's feed, its cover and the episodes: when you subscribe, check or download, and by itself only for shows with "Download new episodes" on | Belong to their makers |
 | Wikimedia Commons (<https://commons.wikimedia.org>) | The artist's photo | Each photo has its own licence; right-click the artist ▸ Photo Credit… shows the author, the licence and the file page |
 
 ## ffmpeg (shipped next to the app)

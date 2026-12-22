@@ -114,6 +114,8 @@ public sealed class AppSettings
     public Wheelhouse.Cd.RipFolderLayout? RipFolderLayout { get; set; }
     public bool? RipEjectWhenDone { get; set; }
     public bool? RipAddToIpod { get; set; }
+    /// <summary>Where podcast episodes are saved; null = Podcasts in the person's Music folder.</summary>
+    public string? PodcastFolder { get; set; }
     /// <summary>Where songs copied from an iPod go (see Sync/IpodImportSettings); null = the first watched music folder.</summary>
     public string? IpodImportFolder { get; set; }
     /// <summary>The folders inside it; null = Artist\Album.</summary>

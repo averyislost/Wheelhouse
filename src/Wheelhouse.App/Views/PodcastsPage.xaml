@@ -1,0 +1,131 @@
+<UserControl x:Class="Wheelhouse.App.Views.PodcastsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:Wheelhouse.App.Converters"
+             Background="{DynamicResource ContentBackground}" Foreground="{DynamicResource TextBrush}">
+    <!-- The Podcasts page (layout only; PodcastsViewModel holds the logic): the shows, and the chosen show's episodes. -->
+    <UserControl.Resources>
+        <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+        <conv:NotEmptyToVisibilityConverter x:Key="NotEmptyToVis" />
+        <conv:CoverImageConverter x:Key="CoverImage" />
+        <Style x:Key="EpisodeItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlainListItem}">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+            <EventSetter Event="MouseDoubleClick" Handler="OnEpisodeDoubleClick" />
+        </Style>
+        <Style x:Key="ShowItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlainListItem}">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Padding="20,12,20,10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+            <DockPanel LastChildFill="False">
+                <TextBlock Text="Podcasts" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" />
+                <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Add Podcast…" Command="{Binding AddCommand}" Padding="16,0" Height="30" />
+                <Button DockPanel.Dock="Right" Style="{StaticResource RaisedButton}" Content="{Binding CheckLabel}" Command="{Binding CheckCommand}" Padding="16,0" Height="30" Margin="0,0,10,0"
+                        Visibility="{Binding HasShows, Converter={StaticResource BoolToVis}}" />
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="1" Visibility="{Binding HasShows, Converter={StaticResource BoolToVis}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <DockPanel Margin="14,12,0,12">
+                <DockPanel DockPanel.Dock="Bottom" Margin="4,8,4,0">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Change…" Command="{Binding ChooseFolderCommand}" VerticalAlignment="Top" />
+                    <TextBlock Text="{Binding FolderText}" ToolTip="{Binding FolderText}" FontSize="12" TextWrapping="Wrap" MaxHeight="48" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSubtle}" Margin="0,0,8,0" />
+                </DockPanel>
+                <ListBox Style="{StaticResource PlainList}" ItemsSource="{Binding Shows}" SelectedItem="{Binding SelectedShow}" ItemContainerStyle="{StaticResource ShowItem}" AutomationProperties.Name="Shows">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,4">
+                                <Grid Width="48" Height="48" Margin="0,0,10,0">
+                                    <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4">
+                                        <TextBlock Text="{Binding Initials}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextSubtle}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <Image Source="{Binding Picture, Converter={StaticResource CoverImage}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                </Grid>
+                                <Border DockPanel.Dock="Right" CornerRadius="9" MinWidth="18" Height="18" Padding="5,0" Margin="8,0,0,0" VerticalAlignment="Center"
+                                        Background="{DynamicResource FormatTagBackground}" ToolTip="Downloaded episodes you haven't heard yet" Visibility="{Binding HasBadge, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding Badge}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource FormatTagText}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <DockPanel Grid.Column="1" Margin="14,12,14,12">
+                <Grid DockPanel.Dock="Top" Margin="4,0,4,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{Binding SelectedShow.Title}" FontSize="17" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding SelectedShow.Description}" ToolTip="{Binding SelectedShow.Description}" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Margin="20,0,0,0">
+                        <CheckBox Style="{StaticResource SwitchBox}" Content="Download new episodes" IsChecked="{Binding DownloadNew}"
+                                  ToolTip="Wheelhouse looks for new episodes of this show by itself while it is open, and downloads up to 3 at a time" />
+                        <Button Style="{StaticResource LinkButton}" Content="Unsubscribe…" Command="{Binding UnsubscribeCommand}" HorizontalAlignment="Right" Margin="0,6,0,0" />
+                    </StackPanel>
+                </Grid>
+                <Grid>
+                    <ListBox x:Name="EpisodeList" Style="{StaticResource PlainList}" ItemsSource="{Binding Episodes}" SelectionMode="Extended" ItemContainerStyle="{StaticResource EpisodeItem}"
+                             ContextMenuOpening="OnEpisodeMenu" PreviewKeyDown="OnEpisodeKeyDown" AutomationProperties.Name="Episodes">
+                        <ListBox.ContextMenu><ContextMenu /></ListBox.ContextMenu>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="2,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="14" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <!-- A dot = not heard yet -->
+                                    <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,6,0,0"
+                                             Visibility="{Binding IsPlayed, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                                    <StackPanel Grid.Column="1" ToolTip="{Binding FullDescription}" ToolTipService.ShowDuration="60000">
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Description}" FontSize="12" Foreground="{DynamicResource TextSubtle}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Problem}" FontSize="12" Foreground="{DynamicResource ErrorText}" TextWrapping="Wrap" Visibility="{Binding Problem, Converter={StaticResource NotEmptyToVis}}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="14,0,0,0" Width="100">
+                                        <Button Style="{StaticResource RaisedButton}" Content="{Binding ButtonText}" Height="26" Focusable="False"
+                                                Command="{Binding DataContext.ActCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                        <ProgressBar Style="{StaticResource SlimProgress}" Height="5" Margin="4,5,4,0" Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding PercentUnknown, Mode=OneWay}"
+                                                     Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock Text="No matches" FontSize="14" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                               Visibility="{Binding NoMatches, Converter={StaticResource BoolToVis}}" />
+                </Grid>
+            </DockPanel>
+        </Grid>
+
+        <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420" Visibility="{Binding HasShows, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+            <Path Data="{StaticResource IconPodcasts}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.4" Width="44" Height="44" Stretch="Uniform" />
+            <TextBlock Text="Subscribe to a podcast" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,14,0,6" />
+            <TextBlock TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextMuted}"
+                       Text="Search for a show or paste its feed's address. Then download the episodes you want to hear, here or on your iPod." />
+            <Button Style="{StaticResource AccentButton}" Content="Add Podcast…" Command="{Binding AddCommand}" HorizontalAlignment="Center" Margin="0,18,0,0" Height="38" Padding="20,0" />
+        </StackPanel>
+    </Grid>
+</UserControl>

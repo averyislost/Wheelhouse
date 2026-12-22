@@ -61,6 +61,7 @@ public sealed partial class MainViewModel
             Do("Add to Up Next", () => QueueGroupAsync(target, next: false)),
             MenuEntry.Separator,
         };
+        if (CurrentTilePage?.Kind == LibraryPageKind.Audiobooks) menu.RemoveAt(1);   // a book is never shuffled
         var playlists = new List<MenuEntry> { Do("New Playlist…", () => NewPlaylistOfAsync(target)) };
         var regular = Playlists.Where(p => p.CanAcceptSongs).ToList();
         if (regular.Count > 0) playlists.Add(MenuEntry.Separator);
@@ -80,7 +81,7 @@ public sealed partial class MainViewModel
             if (_coverSearch is not null) menu.Add(Do("Look Up Album Art…", () => LookUpAlbumArtAsync(target)));
             menu.Add(Do("Choose Cover from File…", () => ChooseAlbumArtAsync(target)));
             menu.Add(MenuEntry.Separator);
-            if (CurrentTilePage?.Kind != LibraryPageKind.Artists) menu.Add(Do("Go to Artist", () => GoToArtistAsync(target)));
+            if (CurrentTilePage?.Kind is not (LibraryPageKind.Artists or LibraryPageKind.Audiobooks)) menu.Add(Do("Go to Artist", () => GoToArtistAsync(target)));
             menu.Add(Do("Show in File Explorer", () => ShowGroupInExplorerAsync(target)));
         }
         else if (target is LibraryTile artist && (CanChoosePhoto(artist) || HasChosenPhoto(artist)))
@@ -110,7 +111,8 @@ public sealed partial class MainViewModel
     private Task<(List<Track> Songs, string? What, bool SeveralAlbums)> WholeSongsAsync(object target)
     {
         var artist = _selectedArtist?.Value;
-        return Task.Run(() => LibraryRemoval.WholeTarget(_library.Snapshot(), target, artist));
+        var songs = SongsOfThisPage();
+        return Task.Run(() => LibraryRemoval.WholeTarget(songs(), target, artist));
     }
 
     /// <summary>The songs of one album; null (with a message) when the column browser's "All" artists leaves open whose it is.</summary>

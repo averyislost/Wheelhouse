@@ -306,6 +306,9 @@ internal sealed class FakeUi : IUiServices
     /// <summary>Runs when the Look Up Cover window would show; its answer is "Use This Cover" (true) or Cancel.</summary>
     public Func<CoverLookupViewModel, bool>? OnCoverLookup { get; set; }
     public bool ShowCoverLookup(CoverLookupViewModel viewModel) => OnCoverLookup?.Invoke(viewModel) ?? false;
+    /// <summary>Runs when the Add Podcast window would show.</summary>
+    public Action<Wheelhouse.Presentation.ViewModels.Podcasts.AddPodcastViewModel>? OnAddPodcast { get; set; }
+    public void ShowAddPodcast(Wheelhouse.Presentation.ViewModels.Podcasts.AddPodcastViewModel viewModel) => OnAddPodcast?.Invoke(viewModel);
     /// <summary>What the three-way Remove from Library question answers.</summary>
     public RemoveChoice RemoveChoiceAnswer { get; set; } = RemoveChoice.Cancel;
     /// <summary>Every three-way question asked: title and message.</summary>

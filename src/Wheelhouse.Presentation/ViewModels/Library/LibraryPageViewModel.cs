@@ -58,6 +58,9 @@ public sealed class LibraryPageViewModel : ObservableObject
     public string Title => _genre?.Title ?? PageTitle;
     public bool IsInGenre => _genre is not null;
     public bool IsEmpty => Tiles.Count == 0;
+    public string EmptyText => Kind == LibraryPageKind.Audiobooks
+        ? "No audiobooks to show.\n\nFiles ending in .m4b and files with the genre Audiobook appear here by themselves. For others, choose Audiobook as the media kind in Get Info."
+        : "No matches";
     /// <summary>Where the page is scrolled to; the view keeps it up to date.</summary>
     public double ScrollOffset { get; set; }
 

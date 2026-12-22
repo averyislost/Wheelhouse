@@ -135,7 +135,7 @@
                       HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Visible">
             <c:RowsPanel x:Name="Rows" />
         </ScrollViewer>
-        <TextBlock Grid.Row="1" Text="No matches" Foreground="{DynamicResource TextMuted}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"
+        <TextBlock Grid.Row="1" Text="{Binding EmptyText}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="420" Foreground="{DynamicResource TextMuted}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"
                    IsHitTestVisible="False" Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}" />
     </Grid>
 </UserControl>

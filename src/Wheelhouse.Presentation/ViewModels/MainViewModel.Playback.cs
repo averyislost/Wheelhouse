@@ -157,6 +157,7 @@ public sealed partial class MainViewModel
     public void Tick()
     {
         TickSleepTimer();
+        TickPodcasts();
         UpdateTaskbar();   // the red "sync failed" bar goes after a while
         if (_nowPlaying is null) return;
         IsPlaying = _player.State == PlayerState.Playing;
@@ -173,6 +174,7 @@ public sealed partial class MainViewModel
             _seekTarget = -1;
         }
         PositionSeconds = Math.Min(position, duration);
+        if (IsPlaying && !_nowPlaying.IsMusic && Math.Abs(position * 1000 - _nowPlaying.ResumeMs) > SavePlaceEveryMs) SavePlace();
     }
 
     private double _seekTarget = -1;
@@ -220,7 +222,7 @@ public sealed partial class MainViewModel
         if (list.Count == 0) return;
         CountCurrentListen(finished: false);
         ClearHeldSong();   // a song picked from a list plays from the start, even the held one
-        _queue.Start(list.Select(t => t.Id).ToList(), index, contextName);
+        _queue.Start(list.Select(t => t.Id).ToList(), index, contextName, inOrder: list.All(t => !t.IsMusic));
         StartQueueCurrent();
     }
 
@@ -234,7 +236,7 @@ public sealed partial class MainViewModel
             var track = FindTrack(id);
             if (track is not null && CanPlayTrack(track))
             {
-                if (TryResumeHeld(track)) return;
+                if (TryResumeHeld(track) || TryStartWhereLeft(track)) return;
                 _currentFinishedCounted = false;
                 _listenFromSeconds = 0;
                 _player.Play(track.Path, track.Id, LevellingGain(track));
@@ -254,6 +256,7 @@ public sealed partial class MainViewModel
             case PlayerState.Playing:
                 _player.Pause();
                 IsPlaying = false;
+                SavePlace();
                 break;
             case PlayerState.Paused:
                 _player.Resume();
@@ -332,6 +335,7 @@ public sealed partial class MainViewModel
     {
         if (e.PreviousFinished && e.PreviousTrackId != 0)
         {
+            ForgetPlace(e.PreviousTrackId);
             if (FinishCountsAsPlay(e.PreviousTrackId)) RecordPlay(e.PreviousTrackId);
             if (IsLate(e.TrackId))
             {
@@ -358,7 +362,15 @@ public sealed partial class MainViewModel
         if (CdTracks.IsCd(finishedId) && finishedId != NowPlayingId) return;   // as above
         if (finishedId != 0 && !_currentFinishedCounted && FinishCountsAsPlay(finishedId)) RecordPlay(finishedId);
         _currentFinishedCounted = true;
+        ForgetPlace(finishedId);
         if (StopForSleepTimer()) return;
+        if (_queue.Current != 0 && FindTrack(_queue.PeekNext()) is { ResumeMs: > 0 })
+        {
+            // Not got ready ahead (PreloadNext): it carries on where it was left.
+            _queue.MoveNext();
+            StartQueueCurrent();
+            return;
+        }
         IsPlaying = false;
         _queue.Stop();
         SetNowPlaying(null);
@@ -404,6 +416,15 @@ public sealed partial class MainViewModel
     private void CountCurrentListen(bool finished)
     {
         if (_nowPlaying is null || _currentFinishedCounted) return;
+        if (!finished) SavePlace();
+        if (!_nowPlaying.IsMusic && !finished)
+        {
+            // An audiobook or episode is heard in pieces: only its end counts, and leaving it is no skip.
+            var heard = IsHeld ? _heldPosition : _player.Position;
+            if (_nowPlaying.DurationMs > 0 && heard > TimeSpan.Zero && heard.TotalMilliseconds > _nowPlaying.DurationMs - PlaceMarginMs) RecordPlay(_nowPlaying.Id);
+            _currentFinishedCounted = true;
+            return;
+        }
         var listened = (IsHeld ? _heldPosition : _player.Position) - TimeSpan.FromSeconds(_listenFromSeconds);
         if (listened < TimeSpan.Zero) listened = TimeSpan.Zero;
         var outcome = ListenCounter.Classify(listened, _player.Duration > TimeSpan.Zero ? _player.Duration : _nowPlaying.Duration, finished);
@@ -418,7 +439,7 @@ public sealed partial class MainViewModel
     /// </summary>
     private bool FinishCountsAsPlay(long finishedId)
     {
-        if (_listenFromSeconds <= 0 || _nowPlaying is null || _nowPlaying.Id != finishedId) return true;
+        if (_listenFromSeconds <= 0 || _nowPlaying is null || _nowPlaying.Id != finishedId || !_nowPlaying.IsMusic) return true;
         var duration = _nowPlaying.Duration;
         var listened = duration - TimeSpan.FromSeconds(_listenFromSeconds);
         return ListenCounter.Classify(listened, duration, finished: false) == ListenOutcome.Play;
@@ -432,7 +453,7 @@ public sealed partial class MainViewModel
         var next = nextId == 0 ? null : FindTrack(nextId);
         // "Stop after this song / album": hold the next song back, so the player stops at the end of this one.
         if (_sleep.StopsAfter(_nowPlaying, next, repeatOne: _queue.Repeat == RepeatMode.One)) _player.SetNext(null, 0);
-        else if (next is not null && CanPlayTrack(next))
+        else if (next is not null && CanPlayTrack(next) && next.ResumeMs == 0)   // one left part-way: see OnQueueEnded
             _player.SetNext(next.Path, next.Id, _settings.KeepAlbumsGapless && IsAlbumContinuation(_nowPlaying, next), LevellingGain(next));
         else _player.SetNext(null, 0);
     }

@@ -418,6 +418,8 @@
                                         <DataTrigger Binding="{Binding Kind}" Value="Albums"><Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconAlbums}" /></DataTrigger>
                                         <DataTrigger Binding="{Binding Kind}" Value="Genres"><Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconGenres}" /></DataTrigger>
                                         <DataTrigger Binding="{Binding Kind}" Value="RecentlyAdded"><Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconRecent}" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Audiobooks"><Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconAudiobooks}" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Podcasts"><Setter TargetName="Glyph" Property="Data" Value="{StaticResource IconPodcasts}" /></DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
@@ -734,6 +736,9 @@
                         <TextBlock Text="or drag folders onto this window" FontSize="12" Foreground="{DynamicResource TextSubtle}" HorizontalAlignment="Center" Margin="0,10,0,0" />
                     </StackPanel>
                 </Border>
+
+                <v:PodcastsPage Grid.RowSpan="2" DataContext="{Binding Podcasts}"
+                                Visibility="{Binding DataContext.IsPodcastsSource, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
 
                 <!-- The selected iPod's page -->
                 <v:IpodPage Grid.RowSpan="2" DataContext="{Binding CurrentIpodPage}"

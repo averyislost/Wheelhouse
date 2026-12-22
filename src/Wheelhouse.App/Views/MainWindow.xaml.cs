@@ -144,7 +144,8 @@ public partial class MainWindow : Window
         }
         SourceKind? view = mode switch
         {
-            "artists" => SourceKind.Artists, "albums" => SourceKind.Albums, "genres" => SourceKind.Genres, "recent" => SourceKind.RecentlyAdded, _ => null,
+            "artists" => SourceKind.Artists, "albums" => SourceKind.Albums, "genres" => SourceKind.Genres, "recent" => SourceKind.RecentlyAdded,
+            "audiobooks" => SourceKind.Audiobooks, "podcasts" => SourceKind.Podcasts, _ => null,
         };
         if (view is { } kind)
         {

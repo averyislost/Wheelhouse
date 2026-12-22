@@ -153,6 +153,8 @@ public static class IpodTests
         ListPolishTests.Run(t);       // UI polish group B: Now Playing clicks, click-to-rate, type to jump
         LibraryViewsTests.Run(t);         // Artists, Albums, Genres, Recently Added
         GroupMenuTests.Run(t);            // right-click menus of artists, albums and genres
+        AudiobookTests.Run(t);            // audiobooks: kinds, carrying on where they were left, Shuffle
+        PodcastTests.Run(t);              // podcasts: feeds, the directory, downloads, the page
         ArtistPhotoTests.Run(t);          // artist photos: matching names, the finder, the store, the window
         DragColumnsTaskbarTests.Run(t);   // UI polish group C: drag and drop, song list columns, taskbar
         AccentTests.Run(t);               // accent colours (View ▸ Accent Colour) and the palette's contrast

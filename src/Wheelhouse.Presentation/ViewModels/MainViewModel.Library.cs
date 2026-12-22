@@ -70,8 +70,9 @@ public sealed partial class MainViewModel
         {
             var selected = target is null ? SelectedTrackList() : null;
             var artist = _selectedArtist?.Value;
+            var here = SongsOfThisPage();
             var (songs, what, severalArtists) = await Task.Run(() =>
-                selected is not null ? (selected, null, false) : LibraryRemoval.WholeTarget(_library.Snapshot(), target!, artist));
+                selected is not null ? (selected, null, false) : LibraryRemoval.WholeTarget(here(), target!, artist));
             if (songs.Count == 0) return 0;
             var ids = songs.Select(t => t.Id).Distinct().ToList();
             var linked = IpodLinkedSongs;
@@ -167,7 +168,7 @@ public sealed partial class MainViewModel
         var artist = target.Column == BrowserColumn.Artist ? target.Item.Value : _selectedArtist?.Value;
         var album = target.Column == BrowserColumn.Album ? target.Item.Value : null;
         if (target.Column == BrowserColumn.Genre) (genre, artist) = (target.Item.Value, null);
-        return Task.Run(() => BrowserSongs(_library.Snapshot(), search, genre, artist, album));
+        return Task.Run(() => BrowserSongs(LibraryQuery.OfKind(_library.Snapshot(), MediaKind.Music), search, genre, artist, album));
     }
 
     /// <summary>Songs matching the search and the given column values (null = any), in album order.</summary>

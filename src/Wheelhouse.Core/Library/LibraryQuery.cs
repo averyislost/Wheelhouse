@@ -237,7 +237,7 @@ public static partial class LibraryQuery
         {
             list.Sort(CompareAlbumOrder);
             var first = list[0];
-            var title = string.IsNullOrWhiteSpace(first.Album) ? "Unknown Album" : first.Album;
+            var title = string.IsNullOrWhiteSpace(first.AlbumOrBook) ? "Unknown Album" : first.AlbumOrBook;
             var artist = string.IsNullOrWhiteSpace(first.EffectiveAlbumArtist) ? "Unknown Artist" : first.EffectiveAlbumArtist;
             var year = list.Select(t => t.Year).Where(y => y > 0).DefaultIfEmpty(0).Min();
             // Prefer a track that actually has artwork as the cover source.

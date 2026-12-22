@@ -14,6 +14,7 @@ public sealed partial class MainViewModel
     public PlaybackQueueState? CapturePlaybackState()
     {
         if (_nowPlaying is null) return null;
+        SavePlace();
         var state = _queue.SaveState();
         if (state is null) return null;
         var position = IsHeld ? _heldPosition : _player.Position;

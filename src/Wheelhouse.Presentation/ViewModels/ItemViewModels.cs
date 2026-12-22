@@ -104,6 +104,10 @@ public enum SourceKind
     Genres,
     /// <summary>The song list with the newest songs.</summary>
     RecentlyAdded,
+    /// <summary>A page of tiles, a book each.</summary>
+    Audiobooks,
+    /// <summary>The page of subscribed shows and their episodes.</summary>
+    Podcasts,
 }
 
 public sealed class SourceItem : ObservableObject
@@ -129,14 +133,15 @@ public sealed class SourceItem : ObservableObject
     /// <summary>Which sidebar list shows it: "Library", "Devices" or "Playlists".</summary>
     public string Group => Kind switch
     {
-        SourceKind.Music or SourceKind.Artists or SourceKind.Albums or SourceKind.Genres or SourceKind.RecentlyAdded => "Library",
+        SourceKind.Music or SourceKind.Artists or SourceKind.Albums or SourceKind.Genres or SourceKind.RecentlyAdded
+            or SourceKind.Audiobooks or SourceKind.Podcasts => "Library",
         SourceKind.Ipod or SourceKind.Cd => "Devices",
         _ => "Playlists",
     };
     /// <summary>Shown indented under Music.</summary>
     public bool IsNested => Kind is SourceKind.Artists or SourceKind.Albums or SourceKind.Genres or SourceKind.RecentlyAdded;
     /// <summary>A page of tiles in place of the song list.</summary>
-    public bool IsTilePage => Kind is SourceKind.Artists or SourceKind.Albums or SourceKind.Genres;
+    public bool IsTilePage => Kind is SourceKind.Artists or SourceKind.Albums or SourceKind.Genres or SourceKind.Audiobooks;
     public bool IsPlaylist => Kind is SourceKind.Playlist or SourceKind.SmartPlaylist;
     public bool IsSmart => Kind == SourceKind.SmartPlaylist;
     public bool CanAcceptSongs => Kind == SourceKind.Playlist;

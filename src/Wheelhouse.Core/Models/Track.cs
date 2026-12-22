@@ -17,6 +17,26 @@ public enum AudioFormat
     Wma,
 }
 
+/// <summary>What a file is for: music, or something to listen to in pieces, which has a page of its own, carries on where it
+/// was left and doesn't take part in shuffle.</summary>
+public enum MediaKind
+{
+    Music = 0,
+    Audiobook,
+    Podcast,
+}
+
+/// <summary>What a downloaded podcast episode's feed said about it.</summary>
+public sealed class EpisodeInfo
+{
+    /// <summary>The show's feed address.</summary>
+    public string Feed { get; set; } = "";
+    /// <summary>The episode's own id in the feed.</summary>
+    public string Guid { get; set; } = "";
+    public DateTime? PublishedUtc { get; set; }
+    public string Description { get; set; } = "";
+}
+
 /// <summary>One song in the library. Everything here is persisted except members marked [JsonIgnore].</summary>
 public sealed class Track
 {
@@ -83,6 +103,33 @@ public sealed class Track
     /// or sent to the iPod.</summary>
     public string? EqPreset { get; set; }
 
+    /// <summary>The media kind chosen by hand (or given to a downloaded episode); null = worked out from the file. Library only.</summary>
+    public MediaKind? KindChoice { get; set; }
+
+    /// <summary>Set on episodes Wheelhouse downloaded: their names come from the feed, not from the file's tags.</summary>
+    public EpisodeInfo? Episode { get; set; }
+
+    /// <summary>Where an audiobook or episode was left (milliseconds); 0 = play it from the start.</summary>
+    public long ResumeMs { get; set; }
+
+    [JsonIgnore]
+    public MediaKind Kind => KindChoice ?? FileKind;
+
+    /// <summary>The kind the file itself says: .m4b and the genre Audiobook are audiobooks, the genre Podcast an episode.</summary>
+    [JsonIgnore]
+    public MediaKind FileKind =>
+        Path.EndsWith(".m4b", StringComparison.OrdinalIgnoreCase) ? MediaKind.Audiobook
+        : Genre.Length is < 7 or > 20 ? MediaKind.Music
+        : Genre.Trim().ToLowerInvariant() switch
+        {
+            "audiobook" or "audiobooks" or "audio book" or "audio books" => MediaKind.Audiobook,
+            "podcast" or "podcasts" => MediaKind.Podcast,
+            _ => MediaKind.Music,
+        };
+
+    [JsonIgnore]
+    public bool IsMusic => Kind == MediaKind.Music;
+
     [JsonIgnore]
     public TimeSpan Duration => TimeSpan.FromMilliseconds(DurationMs);
 
@@ -107,9 +154,13 @@ public sealed class Track
     [JsonIgnore]
     public string DisplayTitle => !string.IsNullOrWhiteSpace(Title) ? Title : System.IO.Path.GetFileNameWithoutExtension(Path);
 
+    /// <summary>The album; for an audiobook without one its title, as each such file is a book of its own.</summary>
+    [JsonIgnore]
+    public string AlbumOrBook => string.IsNullOrWhiteSpace(Album) && Kind == MediaKind.Audiobook ? DisplayTitle : Album;
+
     /// <summary>Groups tracks into albums: same (effective) album artist + same album name.</summary>
     [JsonIgnore]
-    public string AlbumKey => (EffectiveAlbumArtist.Trim() + "\u001f" + Album.Trim()).ToLowerInvariant();
+    public string AlbumKey => (EffectiveAlbumArtist.Trim() + "\u001f" + AlbumOrBook.Trim()).ToLowerInvariant();
 
     private string? _searchText;
 
@@ -160,7 +211,7 @@ public sealed class Track
     /// <summary>Copies what a re-scan of the file learns: tags and audio properties, but not ratings or play counts.</summary>
     public void CopyFileDataFrom(Track scanned)
     {
-        CopyTagsFrom(scanned);
+        if (Episode is null) CopyTagsFrom(scanned);   // an episode's names come from its feed
         FileSize = scanned.FileSize;
         FileModifiedUtc = scanned.FileModifiedUtc;
         HasEmbeddedArtwork = scanned.HasEmbeddedArtwork;

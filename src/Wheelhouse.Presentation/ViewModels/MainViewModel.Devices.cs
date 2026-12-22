@@ -45,7 +45,7 @@ public sealed partial class MainViewModel
     public bool IsIpodSource => _selectedSource?.IsIpod == true;
 
     /// <summary>The song grid, Cover Flow and the browser are showing (an iPod's or CD's page replaces them).</summary>
-    public bool ShowSongList => !IsIpodSource && !IsCdSource && !IsTilePage;
+    public bool ShowSongList => !IsIpodSource && !IsCdSource && !IsTilePage && !IsPodcastsSource;
 
     /// <summary>Some iPod is being synced right now.</summary>
     public bool IsSyncingAnyIpod => _devices.Any(d => d.Page.IsSyncing);

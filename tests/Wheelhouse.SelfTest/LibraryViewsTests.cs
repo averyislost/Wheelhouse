@@ -43,8 +43,11 @@ public static class LibraryViewsTests
     {
         var songs = BigLibrary();
         LibraryPageData.Build(LibraryPageKind.Albums, songs, "");   // the first run also fills the songs' sort keys
+        var books = BigLibrary();
+        foreach (var b in books) b.KindChoice = MediaKind.Audiobook;
         foreach (var kind in Enum.GetValues<LibraryPageKind>())
         {
+            if (kind == LibraryPageKind.Audiobooks) LibraryPageData.Build(kind, songs = books, "");
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var data = LibraryPageData.Build(kind, songs, "");
             t.Timed($"50,000 songs: {kind}", watch.ElapsedMilliseconds, 500);
@@ -122,10 +125,10 @@ public static class LibraryViewsTests
         var vm = rig.Vm;
         string Titles() => string.Join(",", vm.Tracks.Select(r => r.Title));
 
-        t.Equal("sidebar: Music and the views under it", "Music,Artists,Albums,Genres,Recently Added",
+        t.Equal("sidebar: Music and the views under it", "Music,Artists,Albums,Genres,Recently Added,Audiobooks,Podcasts",
             string.Join(",", vm.LibrarySources.Select(s => s.Name)));
-        t.True("sidebar: the views are in the Library list and indented, Music isn't",
-            vm.LibrarySources.All(s => s.Group == "Library") && vm.LibrarySources.Skip(1).All(s => s.IsNested) && !vm.MusicSource.IsNested);
+        t.True("sidebar: Music's views are in the Library list and indented; Music, Audiobooks and Podcasts aren't",
+            vm.LibrarySources.All(s => s.Group == "Library") && vm.LibrarySources.Skip(1).Take(4).All(s => s.IsNested) && !vm.MusicSource.IsNested && vm.LibrarySources.Skip(5).All(s => !s.IsNested));
         t.True("sidebar: Wheelhouse starts on Music", vm.IsMusicSource);
 
         vm.ShowBrowserCommand.Execute(null);
