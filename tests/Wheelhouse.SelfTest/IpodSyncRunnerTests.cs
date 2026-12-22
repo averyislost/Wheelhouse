@@ -594,13 +594,13 @@ public static class IpodSyncRunnerTests
         t.True("the refusal ends with Nothing was changed.", locked.Message.EndsWith("Nothing was changed."));
         t.True("a locked iPod is left untouched and no record or backup is made",
             TreeHash(r.Root) == ipodBefore && Directory.GetFiles(r.RecordFolder).Length == recordsBefore && !Directory.Exists(r.BackupRoot));
-        // A model Wheelhouse can't write yet (here an iPod nano 4th generation) is refused before anything is touched.
+        // A model Wheelhouse can't write yet (here an iPod 2nd generation) is refused before anything is touched.
         var nanoRunner = new IpodSyncRunner(r.Library, r.Records, r.Tags,
-            _ => new IpodGuid(GuidHex, "test", GuidCheck.Unchecked), _ => TestModels.Nano4, r.BackupRoot);
+            _ => new IpodGuid(GuidHex, "test", GuidCheck.Unchecked), _ => TestModels.Unsupported, r.BackupRoot);
         var dbPath = Path.Combine(r.Root, "iPod_Control", "iTunes", "iTunesDB");
         var dbBefore = File.ReadAllBytes(dbPath);
         var nano = nanoRunner.Run(r.Root, plan, input);
-        t.True("an unsupported model is refused with a plain reason", !nano.Synced && nano.Message.Contains("isn't supported yet")
+        t.True("an unsupported model is refused with a plain reason", !nano.Synced && nano.Message.Contains("can't sync an iPod (2nd generation)")
             && nano.Message.EndsWith("Nothing was changed."), nano.Message);
         t.True("…and the iPod's database, records and backups are untouched", File.ReadAllBytes(dbPath).SequenceEqual(dbBefore)
             && TreeHash(r.Root) == ipodBefore && Directory.GetFiles(r.RecordFolder).Length == recordsBefore && !Directory.Exists(r.BackupRoot));

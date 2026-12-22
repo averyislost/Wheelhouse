@@ -20,6 +20,10 @@ public sealed partial class ITunesDbDocument
     public uint DirectArtworkId(uint trackId) =>
         Tracks.FirstOrDefault(t => t.U32(0x10) == trackId) is { } mhit && mhit.Header.Length >= ArtworkIdRef + 4 ? mhit.U32(ArtworkIdRef) : 0;
 
+    /// <summary>Whether a song's record has room to name its cover entry (short records on older iPods don't; the entry names the song).</summary>
+    public bool CanPointAtArtwork(uint trackId) =>
+        Tracks.FirstOrDefault(t => t.U32(0x10) == trackId) is { } mhit && mhit.Header.Length >= ArtworkIdRef + 4;
+
     /// <summary>Take a song's cover away (iOpenPod zeroes the image id, picture count, source size and has-artwork flag).</summary>
     public void ClearArtwork(uint trackId) => SetArtwork(trackId, new ArtworkLink(0, 0, 0));
 
@@ -27,9 +31,10 @@ public sealed partial class ITunesDbDocument
     public void SetArtwork(uint trackId, ArtworkLink link)
     {
         var mhit = Tracks.FirstOrDefault(t => t.U32(0x10) == trackId) ?? throw new ArgumentException($"No song with id {trackId}.");
+        if (link.Count > 0) Grow(mhit, HasArtwork + 1);
         mhit.SetU16(ArtworkCount, link.Count);
         mhit.SetU32(ArtworkSize, link.SourceSize);
-        mhit.SetU8(HasArtwork, (byte)(link.Count > 0 ? 1 : 0));
+        Put(mhit, HasArtwork, 1, link.Count > 0 ? 1UL : 0);
         if (mhit.Header.Length >= ArtworkIdRef + 4) mhit.SetU32(ArtworkIdRef, link.ImageId);
     }
 }

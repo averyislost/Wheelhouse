@@ -89,13 +89,8 @@ public static class IpodPlaylistTests
         void None(ITunesDbDocument _) { }
 
         Refused<InvalidOperationException>("deleting the master playlist", mm, None, d => d.DeletePlaylist(Master));
-        // Only the flat dataset 2 (dataset 3 dropped from a database that had both): playlist edits fail closed.
-        void FlatOnly(ITunesDbDocument d) => d.Root.Children.Remove(d.Datasets(3).Single());
         var companion = Bytes("extra-ds2-mhod");
-        Refused<NotSupportedException>("creating a playlist with only dataset 2", companion, FlatOnly, d => d.CreatePlaylist("x", [first]));
-        Refused<NotSupportedException>("changing a playlist with only dataset 2", companion, FlatOnly, d => d.SetPlaylist(Mix, "x", null));
-        Refused<NotSupportedException>("deleting a playlist with only dataset 2", companion, FlatOnly, d => d.DeletePlaylist(Mix));
-        // Song edits share the layout check: only dataset 2, or a second dataset 2 or 3.
+        // Song edits share the layout check: a second dataset 2 or 3. (Only dataset 2, as on the oldest iPods, works: IpodModelWriteTests.)
         var songs1 = IpodTests.NewTracksFromJson(File.ReadAllText(Path.Combine(dir, "songs-1.json")));
         void SecondDataset(ITunesDbDocument d, int kind)
         {
@@ -104,7 +99,6 @@ public static class IpodPlaylistTests
         }
         foreach (var (layout, prepare) in new (string, Action<ITunesDbDocument>)[]
         {
-            ("only dataset 2", FlatOnly),
             ("two datasets 2", d => SecondDataset(d, 2)),
             ("two datasets 3", d => SecondDataset(d, 3)),
         })

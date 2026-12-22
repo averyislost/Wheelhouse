@@ -27,7 +27,7 @@ public static class FakeIpod
     /// "recent" does the same but opens the Recently Added page, and "artists", "albums" and "genres" open those pages.
     /// With WHEELHOUSE_DEBUG_LIBRARY=<n> (say 50000) the library is n made-up songs instead of a copy of the real one.
     /// "ipod-overview" opens the Sync Overview, "ipod-overview-open" with its first line and album open; "ipod-sync" goes through it and starts the scripted sync.
-    /// "ipod-unsupported" shows the practice iPod as an iPod nano (4th generation), so Sync is off with its reason.
+    /// "ipod-unsupported" shows the practice iPod as an iPod (2nd generation), so Sync is off with its reason.
     /// "ipod-contents" opens the On This iPod tab; removing and importing there really happen, on the temp iPod and into the temp folder.
     /// "cd" adds a practice CD (<c>PracticeCd</c> in Presentation) and shows the page that plays it; "cd-play" also plays
     /// it, muted; "cd-import" imports it, into the temp folder; "cd-cover" opens its Look Up Cover window (made-up covers).
@@ -52,7 +52,7 @@ public static class FakeIpod
     }
 
     /// <summary>The model the practice iPod pretends to be (from a model number only; no serial number involved):
-    /// WHEELHOUSE_DEBUG_IPOD_MODEL (e.g. "MA107") when it names a model in the catalog, else an iPod nano (4th
+    /// WHEELHOUSE_DEBUG_IPOD_MODEL (e.g. "MA107") when it names a model in the catalog, else an iPod (2nd
     /// generation) in "ipod-unsupported" and an iPod classic 160 GB (7th generation) in the other modes.</summary>
     public static IpodModelResult ModelFor(string? mode) => ModelFor(mode, Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_IPOD_MODEL"));
 
@@ -60,7 +60,7 @@ public static class FakeIpod
     {
         var chosen = modelNumber?.Trim();
         if (string.IsNullOrEmpty(chosen) || IpodModelCatalog.ByModelNumber(chosen) is null)
-            chosen = mode == "ipod-unsupported" ? "MB903" : "MC297";
+            chosen = mode == "ipod-unsupported" ? "M8737" : "MC297";
         return IpodIdentifier.Identify(new IpodEvidence(chosen, null, null));
     }
 

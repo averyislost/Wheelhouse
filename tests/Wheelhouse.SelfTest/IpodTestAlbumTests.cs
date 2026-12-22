@@ -100,10 +100,10 @@ public static class IpodTestAlbumTests
             static Wheelhouse.IPod.Models.IpodModelResult files(IpodDevice d) =>
                 Wheelhouse.IPod.Models.IpodIdentifier.Identify(Wheelhouse.IPod.Models.IpodEvidence.Read(d.Root, null));
             var sysInfo = Path.Combine(Directory.CreateDirectory(Path.Combine(ipod, "iPod_Control", "Device")).FullName, "SysInfo");
-            File.WriteAllText(sysInfo, "ModelNumStr: xB903\n");   // made-up: an iPod nano (4th generation)
+            File.WriteAllText(sysInfo, "ModelNumStr: M8737\n");   // made-up: an iPod (2nd generation)
             var treeBefore = IpodSyncRunnerTests.TreeHash(ipod);
-            t.True("test album: an iPod nano is refused with --yes", !IpodTestAlbum.Add(ipod, album, true, Log, backups, serials, identifyModel: files)
-                && log.Last() == "Syncing an iPod nano (4th generation) isn't supported yet. Nothing was changed.", log.LastOrDefault());
+            t.True("test album: an iPod 2nd generation is refused with --yes", !IpodTestAlbum.Add(ipod, album, true, Log, backups, serials, identifyModel: files)
+                && log.Last() == "Wheelhouse can't sync an iPod (2nd generation): it can't play Apple Lossless songs and connects only by FireWire. Nothing was changed.", log.LastOrDefault());
             t.True("test album: …and nothing on it changed, no backup made", IpodSyncRunnerTests.TreeHash(ipod) == treeBefore && !Directory.Exists(backups));
             t.True("test album: an unrecognised iPod is refused too", !IpodTestAlbum.Add(ipod, album, true, Log, backups, serials,
                 identifyModel: _ => Wheelhouse.IPod.Models.IpodModelResult.Unknown) && IpodSyncRunnerTests.TreeHash(ipod) == treeBefore);

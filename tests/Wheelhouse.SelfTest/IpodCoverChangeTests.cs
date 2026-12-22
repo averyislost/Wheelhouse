@@ -128,7 +128,7 @@ public static class IpodCoverChangeTests
 
                 var tree = IpodSyncRunnerTests.TreeHash(root);
                 foreach (var gen in new[] { Wheelhouse.IPod.Models.IpodGeneration.Nano6, Wheelhouse.IPod.Models.IpodGeneration.Nano5,
-                             Wheelhouse.IPod.Models.IpodGeneration.Nano4 })
+                             Wheelhouse.IPod.Models.IpodGeneration.Ipod2 })
                 {
                     var caps = Wheelhouse.IPod.Models.IpodModelCatalog.Capabilities(gen)!;
                     string? refused = null;

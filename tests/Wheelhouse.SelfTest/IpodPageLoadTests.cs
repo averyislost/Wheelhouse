@@ -141,17 +141,23 @@ public static class IpodPageLoadTests
     private static async Task Models(Check t, string dir)
     {
         using var r = IpodSyncRunnerTests.MakeRig(dir, [1, 2, 3], 1);
-        var access = new WrappedAccess(TestAccess.For(r, r.Runner, [])) { ChangeLook = l => l with { Model = TestModels.Nano4 } };
+        var access = new WrappedAccess(TestAccess.For(r, r.Runner, [])) { ChangeLook = l => l with { Model = TestModels.Unsupported } };
         using var page = TestPage.For(r, access, new PlanSpy());
         await TestPage.LoadAsync(page);
         await page.WhenIdleAsync();
-        t.Equal("page: the model line for an iPod nano 4th generation", "iPod nano 16 GB (4th generation), Silver", page.ModelLine);
-        t.Equal("page: the picture for an iPod nano 4th generation", IpodPictureShape.Nano45, page.PictureShape);
-        const string reason = "Syncing an iPod nano (4th generation) isn't supported yet.";
+        t.Equal("page: the model line for an iPod 2nd generation", "iPod 10 GB (2nd generation), White", page.ModelLine);
+        t.Equal("page: the picture for an iPod 2nd generation", IpodPicture.ShapeFor(TestModels.Unsupported), page.PictureShape);
+        const string reason = "Wheelhouse can't sync an iPod (2nd generation): it can't play Apple Lossless songs and connects only by FireWire.";
         t.True("page: Sync is off for an unsupported model, with the reason", !page.CanSync && !page.SyncCommand.CanExecute(null)
             && page.SyncOffReason == reason, page.SyncOffReason);
         t.True("page: …the reason is also a notice, and the preview is still shown", page.Notices.Contains(reason) && page.Plan is not null,
             string.Join(" | ", page.Notices));
+
+        access.ChangeLook = l => l with { Model = Wheelhouse.IPod.Models.IpodIdentifier.Identify(new("MB903", null, null)) };
+        await TestPage.LoadAsync(page);
+        await page.WhenIdleAsync();
+        t.True("page: an iPod nano (4th generation) may sync, with a note that it's untried", page.CanSync && page.SyncOffReason is null
+            && page.Notices.Any(n => n.StartsWith("Wheelhouse hasn't been tried on a real iPod nano (4th generation) yet.")), string.Join(" | ", page.Notices));
 
         access.ChangeLook = l => l with { Model = null };
         await TestPage.LoadAsync(page);

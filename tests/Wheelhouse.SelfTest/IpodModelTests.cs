@@ -24,9 +24,9 @@ public static class IpodModelTests
 
     private static void SupportedAndLimits(Check t)
     {
-        t.True("capabilities: only the iPod classic generations are marked supported",
+        t.True("capabilities: the supported mark follows the one list",
             Enum.GetValues<IpodGeneration>().All(g => IpodModelCatalog.Capabilities(g) is not { } c || c.Supported == IpodModelCatalog.IsSupported(g))
-            && IpodModelCatalog.Capabilities(IpodGeneration.Classic7)!.Supported && !IpodModelCatalog.Capabilities(IpodGeneration.Nano4)!.Supported);
+            && IpodModelCatalog.Capabilities(IpodGeneration.Classic7)!.Supported && !IpodModelCatalog.Capabilities(IpodGeneration.Ipod2)!.Supported);
         const long mib = 1024 * 1024;
         long Limit(string number) => IpodModelCatalog.Capabilities(IpodModelCatalog.ByModelNumber(number)!)!.DatabaseLimitBytes;
         t.Equal("capabilities: a 60 GB 5th generation iPod gets the 64 MiB database limit (iOpenPod's high-memory rule)", 64 * mib, Limit("MA003"));
@@ -43,9 +43,15 @@ public static class IpodModelTests
         var family = IpodIdentifier.Identify(new IpodEvidence(null, null, 0x1261));
         t.Equal("eligible: classic family by USB", null, WhyNot(family));
         var nano = IpodIdentifier.Identify(new IpodEvidence("MB903", null, null));
-        t.Equal("eligible: nano 4th gen not yet", "Syncing an iPod nano (4th generation) isn't supported yet.", WhyNot(nano));
+        t.Equal("eligible: nano 4th gen", null, WhyNot(nano));
+        static string? Note(IpodModelResult? m) => Wheelhouse.Presentation.Sync.IpodSyncEligibility.UntriedNote(m);
+        t.True("eligible: …with a note that it's untried; none for the classic", Note(nano)!.Contains("real iPod nano (4th generation) yet") && Note(classic) is null && Note(family) is null);
+        t.Equal("eligible: the oldest iPods can't sync", "Wheelhouse can't sync an iPod (2nd generation): it can't play Apple Lossless songs and connects only by FireWire.", WhyNot(IpodIdentifier.Identify(new IpodEvidence("M8737", null, null))));
+        var shared = IpodIdentifier.Identify(new IpodEvidence(null, null, 0x1206));
+        t.True("eligible: a USB id several different iPods share is never guessed at", WhyNot(shared) is not null && Note(shared) is null
+            && WhyNot(new IpodModelResult(IpodModelKind.FamilyOnly, null, [IpodGeneration.Nano2, IpodGeneration.Nano3], ""))!.Contains("can't tell exactly which"));
         var nanoUsb = IpodIdentifier.Identify(new IpodEvidence(null, null, 0x1263));
-        t.Equal("eligible: nano 4th gen by USB not yet", "Syncing an iPod nano (4th generation) isn't supported yet.", WhyNot(nanoUsb));
+        t.Equal("eligible: nano 4th gen by USB", null, WhyNot(nanoUsb));
         t.True("eligible: unknown blocked", WhyNot(IpodModelResult.Unknown)
             == "Wheelhouse doesn't recognise this iPod, so it won't change anything on it.");
         t.True("eligible: no result blocked", WhyNot(null) == WhyNot(IpodModelResult.Unknown));
@@ -55,7 +61,7 @@ public static class IpodModelTests
             new IpodModelResult(IpodModelKind.Conflicting, null, [], "")) is { } c && c.Contains("doesn't agree with itself"));
         t.True("eligible: recovery blocked", WhyNot(
             new IpodModelResult(IpodModelKind.RecoveryMode, null, [], "")) is { } rm && rm.Contains("recovery mode"));
-        t.True("eligible: no message says iTunes", !new[] { nano, nanoUsb, IpodModelResult.Unknown }
+        t.True("eligible: no message says iTunes", !new[] { shared, IpodModelResult.Unknown }
             .Select(WhyNot).Any(m => m!.Contains("iTunes")));
     }
 
@@ -265,8 +271,8 @@ public static class IpodModelTests
         t.Equal("catalog: nano 7th gen's own F1013 size", 50, IpodModelCatalog.Capabilities(IpodGeneration.Nano7)!.CoverFormats.Single(f => f.FormatId == 1013).Width);
         t.True("catalog: classic is supported", IpodModelCatalog.IsSupported(IpodGeneration.Classic6)
             && IpodModelCatalog.IsSupported(IpodGeneration.Classic65) && IpodModelCatalog.IsSupported(IpodGeneration.Classic7));
-        t.True("catalog: nano 4th gen not supported yet", !IpodModelCatalog.IsSupported(IpodGeneration.Nano4));
-        t.True("catalog: 5th gen not supported yet", !IpodModelCatalog.IsSupported(IpodGeneration.Video5));
+        t.True("catalog: nano 4th gen is supported", IpodModelCatalog.IsSupported(IpodGeneration.Nano4));
+        t.True("catalog: 5th gen is supported", IpodModelCatalog.IsSupported(IpodGeneration.Video5));
         t.Equal("catalog: common name of the classic family", "iPod classic",
             IpodModelCatalog.CommonName([IpodGeneration.Classic6, IpodGeneration.Classic65, IpodGeneration.Classic7]));
         t.Equal("catalog: common name of mixed families", "iPod", IpodModelCatalog.CommonName([IpodGeneration.Ipod3, IpodGeneration.Mini1]));

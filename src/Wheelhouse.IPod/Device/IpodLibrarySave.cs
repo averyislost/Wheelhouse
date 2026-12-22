@@ -148,11 +148,18 @@ public sealed partial class IpodLibrarySave
         {
             if (!capabilities.Supported || capabilities.Checksum is not (Models.IpodChecksum.Hash58 or Models.IpodChecksum.None) || capabilities.UsesCompressedDatabase)
                 throw new InvalidOperationException($"Wheelhouse can't write this iPod model's song list yet. {NothingChanged}");
+            if (capabilities.Checksum == Models.IpodChecksum.None) firewireGuid = null;     // these iPods' song lists are never signed
+            else if (firewireGuid is null)
+                throw new InvalidOperationException($"This iPod's song list has to be signed, but its FireWire GUID wasn't found. {NothingChanged}");
             coverFormats ??= capabilities.CoverFormats;
+            if (capabilities.CoverFormats.Count == 0 && coverFormats.Count == 0)     // no colour screen: songs go without covers
+                changes = changes with { Add = changes.Add.Select(s => s with { Cover = null }).ToList(), Covers = [] };
+            add = changes.Add;
         }
         Validate(changes);
         // A signed database must be re-signed with the same GUID, or the iPod would show no songs.
-        if (_database.Length >= HashingSchemeOffset + 2 && BitConverter.ToUInt16(_database, HashingSchemeOffset) == Hash58Scheme)
+        if (_database.Length >= HashingSchemeOffset + 2 && BitConverter.ToUInt16(_database, HashingSchemeOffset) == Hash58Scheme
+            && capabilities?.Checksum != Models.IpodChecksum.None)
         {
             if (firewireGuid is null)
                 throw new InvalidOperationException($"This iPod's database is signed, but its FireWire GUID wasn't found. {NothingChanged}");
@@ -194,6 +201,7 @@ public sealed partial class IpodLibrarySave
         // Every save edits its own fresh copy of the database as opened; Document (the view) is never changed, so a dry
         // run, or a refused save, can be followed by a real save on the same object.
         var document = ITunesDbDocument.Load(_database);
+        document.TargetVersion = capabilities?.DatabaseVersion;
         var merged = _playCounts is null ? 0 : document.MergePlayCounts(_playCounts);
         var removedOwners = removeTrackIds.Count > 0 ? document.PersistentIds(removeTrackIds) : new Dictionary<uint, ulong>();
 
@@ -266,19 +274,21 @@ public sealed partial class IpodLibrarySave
         var coversAdded = 0;
         if (hasCovers)
         {
-            artwork ??= ArtworkDbDocument.CreateEmpty();
+            artwork ??= capabilities is null ? ArtworkDbDocument.CreateEmpty() : ArtworkDbDocument.CreateEmpty(capabilities.ArtworkRoot);
+            // Songs share a cover entry only on models that can, and only when the song's record can name the entry.
+            bool Own(uint trackId) => capabilities is { SharedCovers: false } || !document.CanPointAtArtwork(trackId);
             // Songs already on the iPod first (in database order), then new songs, as iOpenPod orders them.
             var links = coverChanges.Where(c => c.Change.Image is not null)
-                .Select(c => new CoverLink(c.Owner, Hash(c.Change.Image!), c.Old)).ToList();
+                .Select(c => new CoverLink(c.Owner, Hash(c.Change.Image!), c.Old, Own(c.Change.TrackId))).ToList();
             for (var i = 0; i < add.Count; i++)
-                if (add[i].Cover is { } c) links.Add(new CoverLink(added[i].PersistentId, Hash(c)));
+                if (add[i].Cover is { } c) links.Add(new CoverLink(added[i].PersistentId, Hash(c), OwnEntry: Own(added[i].TrackId)));
             var artworkFull = Path.Combine(_root, ArtworkDir.Replace('/', Path.DirectorySeparatorChar));
             var onIpod = Directory.Exists(artworkFull)
                 ? Directory.EnumerateFiles(artworkFull, "*.ithmb").ToDictionary(f => Path.GetFileName(f), f => new FileInfo(f).Length, StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             var appender = new IthmbAppender(onIpod, artwork.ReferencedExtents(), MaxIthmbFileBytes);
             var before = artwork.Images.Count;
-            var map = artwork.AddCovers(links, covers, coverFormats, appender, maxArtworkRef);
+            var map = artwork.AddCovers(links, covers, coverFormats, appender, maxArtworkRef, capabilities?.ExtraCoverRecord ?? true);
             coversAdded = artwork.Images.Count - before;
             foreach (var (change, owner, _) in coverChanges.Where(c => c.Change.Image is not null)) document.SetArtwork(change.TrackId, map[owner]);
             foreach (var a in added.Where(a => map.ContainsKey(a.PersistentId))) document.SetArtwork(a.TrackId, map[a.PersistentId]);
@@ -311,6 +321,7 @@ public sealed partial class IpodLibrarySave
         }
 
         var database = document.Write(firewireGuid);
+        if (capabilities is not null) CheckSize(database.Length, artworkBytes?.Length ?? 0, capabilities.DatabaseLimitBytes);
         if (_playCounts is not null) tx.Writes.Add(new IpodWrite(PlayCountsRel + ".bak", Data: _playCounts));
         tx.Writes.Add(new IpodWrite(DatabaseRel, Data: database));      // the database goes last
 
@@ -328,6 +339,13 @@ public sealed partial class IpodLibrarySave
         }
         if (!dryRun) tx.Execute(progress, ct);
         return new IpodSaveResult(merged, added, removedFiles, database, artworkBytes, coversAdded) { CreatedPlaylists = createdPlaylists, ReplacedLocations = replacedNew };
+    }
+
+    /// <summary>The iPod loads its whole song list into memory: past the model's limit it would show no music.</summary>
+    private static void CheckSize(long database, long artwork, long limit)
+    {
+        if (database <= limit && artwork <= limit) return;
+        throw new InvalidOperationException($"This iPod can't hold a song list this long (its limit is {limit / (1024 * 1024)} MB). Choose fewer songs. {NothingChanged}");
     }
 
     /// <summary>Checks on the change set and its files, before anything is changed (even in memory).</summary>
@@ -436,7 +454,7 @@ public sealed partial class IpodLibrarySave
             ? Directory.EnumerateDirectories(music).Select(d => MusicFolder().Match(Path.GetFileName(d)))
                 .Where(m => m.Success).Select(m => int.Parse(m.Groups[1].Value)).DefaultIfEmpty(-1).Max()
             : -1;
-        return highest >= 0 ? highest + 1 : modelDefault ?? 50;   // iPod classic default: F00–F49
+        return Math.Max(highest + 1, modelDefault ?? (highest < 0 ? 50 : 0));   // iPod classic default: F00–F49
     }
 
     private static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data));

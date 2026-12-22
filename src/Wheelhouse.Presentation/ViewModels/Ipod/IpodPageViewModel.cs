@@ -314,6 +314,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         if (look.Snapshot.Blocker is { } blocker) notices.Add(blocker);
         if (look.IdentityProblem is { } identityProblem) notices.Add(identityProblem);
         if (IpodSyncEligibility.WhyNot(look.Model) is { } notAllowed) notices.Add(notAllowed);
+        if (IpodSyncEligibility.UntriedNote(look.Model) is { } untried) notices.Add(untried);
         if (r.Busy is { } busy) notices.Add(busy);
         _loadNotices = notices;
         RebuildNotices();

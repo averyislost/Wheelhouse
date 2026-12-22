@@ -11,7 +11,9 @@ namespace Wheelhouse.IPod.ArtworkDb;
 /// <param name="ReplacesImageId">The cover entry the song shows now (<see cref="ArtworkDbDocument.ResolveImageId"/>), 0 for
 /// none. iOpenPod builds the new entry on a copy of it: same header extras and picture records, new pictures; the old
 /// entry itself stays.</param>
-public sealed record CoverLink(ulong TrackDbId, string CoverKey, uint ReplacesImageId = 0);
+/// <param name="OwnEntry">The song needs a cover entry of its own (older iPods find a cover by its song, so songs can't
+/// share an entry). The pictures themselves are still stored once.</param>
+public sealed record CoverLink(ulong TrackDbId, string CoverKey, uint ReplacesImageId = 0, bool OwnEntry = false);
 
 /// <summary>What a song's MHIT must point at: the cover entry id, its picture count and its source size.</summary>
 public sealed record ArtworkLink(uint ImageId, ushort Count, uint SourceSize);
@@ -92,7 +94,8 @@ public sealed partial class ArtworkDbDocument
     /// </summary>
     /// <param name="maxTrackArtworkRef">Highest artwork id any song in the iTunesDB already points at.</param>
     public IReadOnlyDictionary<ulong, ArtworkLink> AddCovers(IReadOnlyList<CoverLink> links, IReadOnlyDictionary<string, RgbImage> covers,
-        IReadOnlyList<IthmbFormat> formats, IthmbAppender files, uint maxTrackArtworkRef)
+        IReadOnlyList<IthmbFormat> formats, IthmbAppender files, uint maxTrackArtworkRef,
+        bool extraRecord = true)
     {
         var images = Dataset(1) ?? throw new ArtworkDbFormatException("Artwork changes require an image list.");
         var fileList = Dataset(3) ?? throw new ArtworkDbFormatException("Artwork encoding requires a file-format list.");
@@ -115,8 +118,16 @@ public sealed partial class ArtworkDbDocument
                 if (!covers.TryGetValue(link.CoverKey, out var pixels)) throw new ArgumentException($"No pixels for cover '{link.CoverKey}'.");
                 if (nextId > uint.MaxValue) throw new InvalidOperationException("Artwork identities are exhausted.");
                 var template = link.ReplacesImageId != 0 ? rows.GetValueOrDefault(link.ReplacesImageId) : null;
-                row = NewImage((uint)nextId++, pixels, formats, files, retainedSizes, fileSizes, template);
+                row = NewImage((uint)nextId++, pixels, formats, files, retainedSizes, fileSizes, template, extraRecord);
                 byKey[link.CoverKey] = row;
+                created.Add(row);
+            }
+            if (link.OwnEntry && row.U64(0x14) != 0 && row.U64(0x14) != link.TrackDbId)
+            {
+                if (nextId > uint.MaxValue) throw new InvalidOperationException("Artwork identities are exhausted.");
+                row = row.Clone();
+                row.SetU32(0x10, (uint)nextId++);
+                row.SetU64(0x14, link.TrackDbId);
                 created.Add(row);
             }
             if (row.U64(0x14) == 0) row.SetU64(0x14, link.TrackDbId);
@@ -136,7 +147,7 @@ public sealed partial class ArtworkDbDocument
     }
 
     private static Chunk NewImage(uint imageId, RgbImage pixels, IReadOnlyList<IthmbFormat> formats, IthmbAppender files,
-        Dictionary<uint, uint> retainedSizes, List<(uint Format, uint Size)> fileSizes, Chunk? template = null)
+        Dictionary<uint, uint> retainedSizes, List<(uint Format, uint Size)> fileSizes, Chunk? template, bool extraRecord)
     {
         // A song's replaced cover: the new entry starts as a copy of the old one's header, and each format's picture
         // record reuses the old record for that format (new place, size and dimensions); the old entry stays as it is.
@@ -187,6 +198,7 @@ public sealed partial class ArtworkDbDocument
             row.Children.AddRange(template.Children.Where(c => !IsThumbnail(c)).Select(c => c.Clone()));
             return row;
         }
+        if (!extraRecord) return row;
         var auxiliary = Chunk.Create("mhod", 24);
         auxiliary.SetU16(0x0C, 6);
         auxiliary.Body = (byte[])EmptyMhafBody.Clone();

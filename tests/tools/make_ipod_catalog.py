@@ -187,7 +187,8 @@ class Catalog:
         defaults, _ = self.defaults("_capabilities")
         given = {k.arg: k.value for k in node.keywords}
         wanted = ("cover_formats", "checksum", "database_version", "music_directories", "database_limit",
-                  "compressed_database", "sqlite_database")
+                  "compressed_database", "sqlite_database", "sparse_artwork", "artwork_root_value",
+                  "include_auxiliary_image_records", "podcasts")
         values = {}
         for key in wanted:
             source = given.get(key, defaults.get(key))
@@ -196,7 +197,9 @@ class Catalog:
             values[key] = self.eval(source, env, where)
         return {
             "kind": "capabilities",
-            "artwork": {"kind": "artwork", "cover_formats": values["cover_formats"]},
+            "artwork": {"kind": "artwork", "cover_formats": values["cover_formats"], "sparse": values["sparse_artwork"],
+                        "root": values["artwork_root_value"], "auxiliary": values["include_auxiliary_image_records"]},
+            "podcasts": values["podcasts"],
             "database": {
                 "kind": "database",
                 "checksum": values["checksum"],
@@ -245,10 +248,14 @@ def capability_row(gen, caps):
         if f["usage"] != "ArtworkUsage.COVER":
             fail(f"{gen}: a cover format has usage {f['usage']}")
     cover_text = "[" + ", ".join(cover_format(f) for f in covers) + "]"
+    art = caps["artwork"]
+    options = "".join(text for wanted, text in (
+        (art["sparse"], ", SharedCovers: true"), (art["root"] != 6, f", ArtworkRoot: {art['root']}"),
+        (not art["auxiliary"], ", ExtraCoverRecord: false"), (not caps["podcasts"], ", Podcasts: false")) if wanted)
     compressed = "true" if db["supports_compressed_database"] or db["uses_sqlite_database"] else "false"
     return (f"        [{gen}] = new(IpodChecksum.{CHECKSUMS[db['checksum']]}, 0x{db['binary_version']:02X}, "
             f"{db['music_directory_count']},\n            {cover_text},\n"
-            f"            {compressed}, {db['max_database_bytes']}),")
+            f"            {compressed}, {db['max_database_bytes']}{options}),")
 
 
 def main(source, output):

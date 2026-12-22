@@ -8,8 +8,8 @@ namespace Wheelhouse.IPod.ITunesDb;
 
 /// <summary>
 /// An editable, lossless iTunesDB. Load → edit → <see cref="Write"/>. Unedited parts keep their exact bytes.
-/// Supported edits follow iOpenPod's write policy for databases without album/artist tables
-/// (the layout MediaMonkey writes); anything else is refused rather than guessed.
+/// Supported edits follow iOpenPod's write policy, with or without iTunes' album and artist tables;
+/// anything that isn't ported is refused rather than guessed.
 /// </summary>
 public sealed partial class ITunesDbDocument
 {
@@ -49,6 +49,9 @@ public sealed partial class ITunesDbDocument
         Root.ChildrenWith("mhsd").Where(d => kinds.Contains((int)d.U32(0x0C)))
             .SelectMany(d => Rows(d).Where(r => r.Marker == "mhyp").Select(r => ((int)d.U32(0x0C), r)));
 
+    /// <summary>The playlist list that counts: dataset 3, or dataset 2 on the oldest iPods, which have only that one.</summary>
+    private int MainPlaylists => Datasets(3).Any() ? 3 : 2;
+
     /// <summary>Shared ending for every iPod refusal (database edits and saves): nothing was changed.</summary>
     internal const string NothingChanged = "Nothing was changed.";
 
@@ -71,24 +74,19 @@ public sealed partial class ITunesDbDocument
     private static uint GroupIdOf(Chunk ip) => ip.U32(0x14);       // group_id (podcast group rows)
     private static uint GroupIdRefOf(Chunk ip) => ip.U32(0x20);    // group_id_ref: the group this item belongs to
 
-    /// <summary>Refuse structural edits iOpenPod's simple path doesn't cover (album/artist tables, extra track lists).</summary>
+    /// <summary>Refuse layouts iOpenPod refuses to edit, and the ones that aren't ported.</summary>
     private void RequireSupportedLayout()
     {
-        // iOpenPod treats a flat-only playlist list (dataset 2 without 3) as the authority and refuses duplicate playlist
-        // datasets; neither is ported or tested here.
         const string LaidOut = "This iPod's library is laid out in a way Wheelhouse can't safely change yet";
         int flat = Datasets(2).Count(), grouped = Datasets(3).Count();
         if (flat > 1 || grouped > 1)
             throw new NotSupportedException($"{LaidOut} (it has two copies of its playlist list). {NothingChanged}");
-        if (flat == 1 && grouped == 0)
-            throw new NotSupportedException($"{LaidOut} (it only has the older style of playlist list). {NothingChanged}");
-        // Datasets 4, 6, 8 and 10: album/artist tables and extra track lists.
-        if (Root.ChildrenWith("mhsd").Any(d => d.U32(0x0C) is 4 or 6 or 8 or 10))
-            throw new NotSupportedException($"{LaidOut} (it has album and artist lists, which newer iTunes versions write). {NothingChanged}");
+        if (new[] { 1, AlbumTable, ArtistTable }.Any(kind => Datasets(kind).Count() > 1))
+            throw new NotSupportedException($"{LaidOut} (it has two copies of its song, album or artist list). {NothingChanged}");
         foreach (var (kind, row) in PlaylistRows(2, 3))
             if (IsMaster(kind, row))
                 foreach (var m in row.ChildrenWith("mhod").Where(m => m.MhodType is MhodType.LibraryIndex or MhodType.LibraryJumpTable))
-                    if (!BrowseIndex.Kinds.Contains(m.U32Body(0)))   // a browse index sort type that isn't ported
+                    if (!BrowseIndex.Kinds.Contains(m.U32Body(0)) && !IsAlbumIndex(m))   // a browse index sort type nobody understands
                         throw new NotSupportedException($"{LaidOut} (its song list is sorted for browsing in a way Wheelhouse can't rebuild). {NothingChanged}");
     }
 
@@ -208,6 +206,7 @@ public sealed partial class ITunesDbDocument
                 {
                     if (m.MhodType is not (MhodType.LibraryIndex or MhodType.LibraryJumpTable)) continue;
                     var sort = m.U32Body(0);
+                    if (sort == AlbumIndex.SortType) continue;      // rebuilt last, by RebuildAlbumIndexes
                     if (affectedSorts is not null && !affectedSorts.Contains(sort)) continue;
                     if (m.MhodType == MhodType.LibraryIndex) WriteLibraryIndex(m, Get(sort).Order);
                     else WriteJumpTable(m, Get(sort).Jumps);
@@ -231,6 +230,54 @@ public sealed partial class ITunesDbDocument
             var sorted = row.Children.OrderBy(c => c.Marker == "mhip").ToList();
             row.Children.Clear();
             row.Children.AddRange(sorted);
+        }
+    }
+
+    // ---------- the album order iTunes writes (reconcile_album_indexes) ----------
+
+    private static bool IsAlbumIndex(Chunk m) => m.Marker == "mhod" && m.MhodType == MhodType.LibraryIndex && m.U32Body(0) == AlbumIndex.SortType;
+
+    /// <summary>A main list's songs in its own order.</summary>
+    private static List<BrowseSong> MasterSongs(Chunk master, Dictionary<uint, BrowseSong> songs) =>
+        master.ChildrenWith("mhip").Select(TrackIdOf).Where(songs.ContainsKey).Select(id => songs[id]).ToList();
+
+    private List<(uint, ulong)> AlbumSongs() => TableRows("mhia").Select(r => (r.U32(OffRowId), r.U64(OffAlbumSong))).ToList();
+
+    private static uint[] ReadLibraryIndex(Chunk m)
+    {
+        var count = (int)m.U32Body(4);
+        if (count < 0 || 0x30 + (long)count * 4 > m.Body!.Length) throw new ITunesDbFormatException("A browse index runs past its end.");
+        return Enumerable.Range(0, count).Select(i => m.U32Body(0x30 + i * 4)).ToArray();
+    }
+
+    /// <summary>Each main list's album order as read: null when it has none, or more than one.</summary>
+    private Dictionary<(int Kind, ulong Id), (AlbumIndex.Source Source, uint[]? Order)> ReadAlbumIndexes(IReadOnlyList<BrowseSong> songs)
+    {
+        var byId = songs.ToDictionary(s => s.TrackId);
+        var result = new Dictionary<(int, ulong), (AlbumIndex.Source, uint[]?)>();
+        foreach (var (kind, row) in PlaylistRows(2, 3))
+        {
+            if (!IsMaster(kind, row)) continue;
+            var found = row.ChildrenWith("mhod").Where(IsAlbumIndex).ToList();
+            result[(kind, PlaylistIdOf(row))] = (new AlbumIndex.Source(MasterSongs(row, byId), AlbumSongs()), found.Count == 1 ? ReadLibraryIndex(found[0]) : null);
+        }
+        return result;
+    }
+
+    private void RebuildAlbumIndexes(Dictionary<(int Kind, ulong Id), (AlbumIndex.Source Source, uint[]? Order)> before)
+    {
+        var rows = PlaylistRows(2, 3).Where(p => IsMaster(p.Kind, p.Row) && p.Row.ChildrenWith("mhod").Any(IsAlbumIndex)).ToList();
+        if (rows.Count == 0) return;
+        var songs = Tracks.Select(m => BrowseSong.FromMhit(m, stored: true)).ToDictionary(s => s.TrackId);
+        foreach (var (kind, row) in rows)
+        {
+            var id = PlaylistIdOf(row);
+            var targets = row.ChildrenWith("mhod").Where(IsAlbumIndex).ToList();
+            if (!(before.TryGetValue((kind, id), out var was) || before.TryGetValue((3, id), out was) || before.TryGetValue((2, id), out was))
+                || was.Order is null || targets.Count != 1)
+                throw new NotSupportedException($"This iPod's album order is stored in a way Wheelhouse can't rebuild. {NothingChanged}");
+            if (AlbumIndex.Rebuild(was.Source, new AlbumIndex.Source(MasterSongs(row, songs), AlbumSongs()), was.Order) is { } order)
+                WriteLibraryIndex(targets[0], order);
         }
     }
 

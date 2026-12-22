@@ -83,7 +83,7 @@ public static class IpodPlaylistRemovalTests
         void Refused(string name, IpodWorkResult result) =>
             t.True($"refused, nothing changed: {name}", !result.Done && result.Message.Contains("Nothing was changed.") && TreeHash(r.Root) == before, result.Message);
         IReadOnlyList<IpodPlaylistToRemove> mix = [new(Mix, MixName, null)];
-        Refused("a model that isn't supported", TestAccess.Remover(r, model: TestModels.Nano4).Remove(r.Root, Identity, mix));
+        Refused("a model that isn't supported", TestAccess.Remover(r, model: TestModels.Unsupported).Remove(r.Root, Identity, mix));
         Refused("an ID that doesn't match", TestAccess.Remover(r, new IpodGuid(GuidHex, "test", GuidCheck.Mismatch)).Remove(r.Root, Identity, mix));
         Refused("another iPod at this letter", TestAccess.Remover(r, new IpodGuid("fedcba9876543210", "test", GuidCheck.Unchecked)).Remove(r.Root, Identity, mix));
         Refused("a playlist that isn't there any more", TestAccess.Remover(r).Remove(r.Root, Identity, [.. mix, new(0x1234, "Gone", null)]));

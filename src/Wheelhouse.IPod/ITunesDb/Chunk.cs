@@ -230,6 +230,11 @@ public sealed class Chunk
         return enc switch { 2 => Encoding.UTF8.GetString(Body, 16, len), 1 => Encoding.Unicode.GetString(Body, 16, len), _ => null };
     }
 
+    /// <summary>The podcast address MHODs (types 15 and 16): plain UTF-8 with no text header.</summary>
+    public string? UrlValue() =>
+        Marker == "mhod" && Body is not null && MhodType is ITunesDb.MhodType.PodcastGuid or ITunesDb.MhodType.PodcastRssUrl
+            ? Encoding.UTF8.GetString(Body).TrimEnd('\0') : null;
+
     /// <summary>MHOD 100 under an MHIP: playlist position (u32 at chunk +0x18) plus 16 zero bytes.</summary>
     public static Chunk NewPositionMhod(uint position)
     {

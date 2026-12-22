@@ -105,7 +105,7 @@ public sealed partial class ITunesDbDocument
         var datasets = Root.ChildrenWith("mhsd").Where(d => d.U32(0x0C) is 2 or 3).ToList();
         if (datasets.Count == 0)
             throw new NotSupportedException($"This iPod's database has no playlist list yet, which Wheelhouse can't create. {NothingChanged}");
-        // RequireSupportedLayout has already refused duplicate playlist datasets and a dataset 2 without dataset 3.
+        // RequireSupportedLayout has already refused duplicate playlist datasets.
         foreach (var d in datasets)
         {
             var kind = (int)d.U32(0x0C);
@@ -123,7 +123,7 @@ public sealed partial class ITunesDbDocument
     }
 
     /// <summary>
-    /// The playlist's row in dataset 3 (the authority; RequireSupportedLayout guarantees exactly one), refused unless
+    /// The playlist's row in the playlist list that counts (see MainPlaylists), refused unless
     /// it's an ordinary playlist (a smart one, or one with entries Wheelhouse can't rebuild, may still be deleted whole).
     /// </summary>
     private Chunk EditablePlaylist(ulong persistentId, string verb)
@@ -132,7 +132,7 @@ public sealed partial class ITunesDbDocument
         var all = PlaylistRows(2, 3).Where(p => PlaylistIdOf(p.Row) == persistentId).ToList();
         if (all.Any(p => IsMaster(p.Kind, p.Row)))
             throw new InvalidOperationException($"The iPod's main library list (master playlist) can't be {verb}. {NothingChanged}");
-        var row = all.FirstOrDefault(p => p.Kind == 3 && IsVisible(p.Kind, p.Row)).Row
+        var row = all.FirstOrDefault(p => p.Kind == MainPlaylists && IsVisible(p.Kind, p.Row)).Row
             ?? throw new ArgumentException($"There's no playlist with id {persistentId:X16} on this iPod. {NothingChanged}");
         string? special =
             IsFolder(row) ? "a folder"
@@ -161,7 +161,7 @@ public sealed partial class ITunesDbDocument
     internal List<PlaylistEdit> StandInEdits(IReadOnlyDictionary<uint, uint> standIns, IReadOnlySet<uint> removing, IReadOnlySet<ulong> except)
     {
         var result = new List<PlaylistEdit>();
-        foreach (var (_, row) in PlaylistRows(3))
+        foreach (var (_, row) in PlaylistRows(MainPlaylists))
         {
             var id = PlaylistIdOf(row);
             var songs = row.ChildrenWith("mhip").Select(TrackIdOf).ToList();

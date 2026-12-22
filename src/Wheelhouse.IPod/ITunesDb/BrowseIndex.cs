@@ -189,7 +189,7 @@ public static class BrowseIndex
         _ => false,
     };
 
-    private static bool IsDigit(Rune r)
+    internal static bool IsDigit(Rune r)
     {
         var cat = Rune.GetUnicodeCategory(r);
         if (cat == UnicodeCategory.DecimalDigitNumber) return true;
@@ -197,6 +197,9 @@ public static class BrowseIndex
         var v = Rune.GetNumericValue(r);
         return v >= 0 && v <= 9 && Math.Abs(v - Math.Round(v)) < 1e-9;
     }
+
+    /// <summary>Python str ordering: code point by code point.</summary>
+    internal static int CompareText(string a, string b) => KeyComparer.CodePointCompare(a, b);
 
     /// <summary>Python tuple-of-str ordering: element by element, code point by code point.</summary>
     private sealed class KeyComparer : IComparer<string[]>
@@ -213,7 +216,7 @@ public static class BrowseIndex
             return x.Length.CompareTo(y.Length);
         }
 
-        private static int CodePointCompare(string a, string b)
+        public static int CodePointCompare(string a, string b)
         {
             var n = Math.Min(a.Length, b.Length);
             for (var i = 0; i < n; i++)

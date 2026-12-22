@@ -136,7 +136,7 @@ public sealed partial class ITunesDbDocument
     private static double EncodeSoundCheck(double db) => Math.Round(1000 * Math.Pow(10, -db / 10), MidpointRounding.ToEven);
 
     /// <summary>edit_track for an existing record: only changed values are written.</summary>
-    private static void EditTrack(Chunk m, IpodTrackUpdate u, TimeZoneInfo? zone, TimeSpan fallback)
+    private void EditTrack(Chunk m, IpodTrackUpdate u, TimeZoneInfo? zone, TimeSpan fallback)
     {
         // Text (TRACK_TEXT, then METADATA_TEXT order). The stored value is the last MHOD of the type.
         void Text(int type, string? value)
@@ -193,14 +193,16 @@ public sealed partial class ITunesDbDocument
         }
 
         // Played state: an explicit marker is needed when the play count alone would now say otherwise.
+        var end = 0;
         var fitsNotPlayed = m.Header.Length >= OffNotPlayed + 1;
         var flag = m.U8(OffNotPlayed);
         var played = (fitsNotPlayed && flag is 1 or 2) ? flag == 1 : oldPlays > 0;
         var newPlays = u.PlayCount ?? oldPlays;
         if ((!fitsNotPlayed || flag is not (1 or 2)) && played != newPlays > 0 && newPlays != oldPlays)
         {
-            if (!fitsNotPlayed)
+            if (!CanHold(m, OffNotPlayed + 1))
                 throw new NotSupportedException(OlderFormat);   // iOpenPod: played state only through the play count
+            if (!fitsNotPlayed) end = OffNotPlayed + 1;     // needed even for the default value
             values.Add((OffNotPlayed, 1, played ? 1UL : 2UL, 2, "played state"));
         }
 
@@ -219,13 +221,13 @@ public sealed partial class ITunesDbDocument
         var newSorts = SortIndicatorTypes.Select(t => LastText(m, t) ?? "").ToArray();
         var indicators = new byte[8];
         var available = Math.Clamp(m.Header.Length - OffSortIndicators, 0, 8);
-        m.Header.AsSpan(OffSortIndicators, available).CopyTo(indicators);
+        if (available > 0) m.Header.AsSpan(OffSortIndicators, available).CopyTo(indicators);
         var originalIndicators = (byte[])indicators.Clone();
         for (var i = 0; i < SortIndicatorTypes.Length; i++)
             if (newSorts[i] != oldSorts[i]) indicators[i] = (byte)((indicators[i] & ~1) | (newSorts[i].Length > 0 ? 1 : 0));
         if (!indicators.AsSpan().SequenceEqual(originalIndicators))
         {
-            if (available < 8) throw new NotSupportedException(OlderFormat);   // iOpenPod: can't store edited sort flags
+            if (!CanHold(m, OffSortIndicators + 8)) throw new NotSupportedException(OlderFormat);   // iOpenPod: can't store edited sort flags
             values.Add((OffSortIndicators, 8, BinaryPrimitives.ReadUInt64LittleEndian(indicators), 0, "sort flags"));
         }
 
@@ -243,7 +245,9 @@ public sealed partial class ITunesDbDocument
         if ((u.Encoding is not null || u.HasLyrics is not null) && u.SizeBytes is { } size && size2InUse)
             values.Add((OffSize2, 4, size, 0, "size"));
 
-        // required_header_length without a database version: no growth, so values past the header are refused.
+        // required_header_length: a value past the record's end makes it grow, if this iPod's records can be that long.
+        end = values.Where(v => v.At + v.Size > m.Header.Length && v.Value != v.Default).Select(v => v.At + v.Size).Append(end).Max();
+        Grow(m, end, played);
         foreach (var v in values)
             if (v.At + v.Size > m.Header.Length && v.Value != v.Default)
                 throw new NotSupportedException($"This song's record on the iPod is in an older format that can't store its {v.Name}. {NothingChanged}");

@@ -79,7 +79,7 @@ public sealed partial class ITunesDbDocument
                 throw new ArgumentException($"Track {u.TrackId} is being removed, so it can't also be changed. {NothingChanged}");
             ValidateUpdate(u, byId, seen);
         }
-        var visibleRows = PlaylistRows(3).Where(p => IsVisible(p.Kind, p.Row)).ToDictionary(p => PlaylistIdOf(p.Row), p => p.Row);
+        var visibleRows = PlaylistRows(MainPlaylists).Where(p => IsVisible(p.Kind, p.Row)).ToDictionary(p => PlaylistIdOf(p.Row), p => p.Row);
         if (add.Count > 0 && Datasets(1).FirstOrDefault()?.Children.FirstOrDefault() is null)
             throw new NotSupportedException($"This iPod's database has no song list, so songs can't be added. {NothingChanged}");
         CheckNewTracks(add, visibleRows);
@@ -110,7 +110,7 @@ public sealed partial class ITunesDbDocument
         var after = originalTracks.Select(t => BrowseTrack.FromMhit(edited.GetValueOrDefault(t.U32(OffTrackId)) ?? t)).ToList();
         var browseChanged = Enumerable.Range(0, before.Count).Any(i => BrowseFields(before[i]) != BrowseFields(after[i]));
         var composerBefore = AllMhits.Select(t => (Track: t, Id: t.U32(OffComposerId), Composer: LastText(t, MhodType.Composer))).ToList();
-        var browseIdsBefore = AllMhits.SelectMany(t => new ulong[] { t.U32(OffAlbumId), t.U32(OffArtistIdRef), t.U32(OffComposerId) }).ToList();
+        var songsBefore = originalTracks.Select(t => BrowseSong.FromMhit(t, stored: true)).ToList();
         var originalIds = originalTracks.Select(t => t.U32(OffTrackId)).ToHashSet();
 
         // ---------- reconcile ----------
@@ -122,6 +122,7 @@ public sealed partial class ITunesDbDocument
             if (repaired) EnsureCompanion(OccurrenceAllocator());
             return new ApplyResult([], [], []);
         }
+        var albumIndexes = ReadAlbumIndexes(songsBefore);
         var existingRows = PlaylistRows(2, 3).Select(p => (p.Kind, PlaylistIdOf(p.Row))).ToHashSet();
         var occurrences = OccurrenceAllocator();
         if (structural || browseChanged || playlistChanged || repaired) EnsureCompanion(occurrences);
@@ -129,6 +130,7 @@ public sealed partial class ITunesDbDocument
         var locations = removedTracks
             .Select(t => t.ChildrenWith("mhod").FirstOrDefault(m => m.MhodType == MhodType.Location)?.StringValue())
             .OfType<string>().ToList();
+        NoteRecordSizes();
         SwapSongRecords(edited, removing, newMhits);
 
         // Playlists: masters list every song in order; other lists drop removed songs; new songs join their playlists.
@@ -151,7 +153,9 @@ public sealed partial class ITunesDbDocument
             var now = Tracks.Select(BrowseTrack.FromMhit).ToList();
             RebuildMasterIndexes(BrowseIndex.Kinds.Where(k => BrowseIndex.Affected(before, now, k)).ToHashSet(), existingRows);
         }
-        AssignComposers(composerBefore, browseIdsBefore);
+        AssignComposers(composerBefore, ReconcileTables(songsBefore));
+        RebuildAlbumIndexes(albumIndexes);
+        RaiseVersion();
 
         // New occurrences get private native identities in document order.
         var isFresh = fresh.ToHashSet();
@@ -206,7 +210,7 @@ public sealed partial class ITunesDbDocument
                 case ChangePlaylistEdit c:
                 {
                     var targets = PlaylistRows(2, 3).Where(p => IsVisible(p.Kind, p.Row) && PlaylistIdOf(p.Row) == c.PersistentId).ToList();
-                    var authority = targets.First(p => p.Kind == 3).Row;
+                    var authority = targets.First(p => p.Kind == MainPlaylists).Row;
                     var current = authority.ChildrenWith("mhip").Select(TrackIdOf).ToList();
                     var members = c.TrackIds is not null || c.NewSongs is { Count: > 0 } ? Members(c.TrackIds ?? current, c.NewSongs) : null;
                     var rename = c.Name is not null && c.Name != PlaylistName(authority);
@@ -379,7 +383,7 @@ public sealed partial class ITunesDbDocument
     /// _composers: songs whose composer changed, and new songs, get the lowest id already used for that name (by the
     /// songs as read, removed ones included), keeping a song's own id for case-only edits, or a new id.
     /// </summary>
-    private void AssignComposers(List<(Chunk Track, uint Id, string? Composer)> before, List<ulong> browseIdsBefore)
+    private void AssignComposers(List<(Chunk Track, uint Id, string? Composer)> before, Allocator allocator)
     {
         var candidates = new Dictionary<string, SortedSet<uint>>();
         foreach (var (_, id, composer) in before)
@@ -391,12 +395,12 @@ public sealed partial class ITunesDbDocument
             }
         var previous = new Dictionary<uint, (Chunk Track, uint Id, string? Composer)>();
         foreach (var b in before) previous.TryAdd(b.Track.U32(OffTrackId), b);
-        Allocator? allocator = null;
         foreach (var t in Tracks)
         {
             var composer = LastText(t, MhodType.Composer) ?? "";
             var known = previous.TryGetValue(t.U32(OffTrackId), out var old);
             if (known && (old.Composer ?? "") == composer) continue;
+            if (composer.Length > 0) Grow(t, OffComposerId + 4);
             if (t.Header.Length < OffComposerId + 4) continue;   // MHOD 12 carries the text without an id.
             var key = BrowseIndex.CaseFold(composer);
             var options = candidates.GetValueOrDefault(key);
@@ -405,9 +409,7 @@ public sealed partial class ITunesDbDocument
                 : options is { Count: > 0 } ? options.Min : 0u;
             if (key.Length > 0 && value == 0)
             {
-                // Album, artist and composer ids share one id space (the songs as read and as written).
-                allocator ??= new Allocator(browseIdsBefore.Concat(AllMhits.SelectMany(m =>
-                    new ulong[] { m.U32(OffAlbumId), m.U32(OffArtistIdRef), m.U32(OffComposerId) })), 32);
+                // Album, artist and composer ids share one id space.
                 value = (uint)allocator.Take();
                 candidates[key] = [value];
             }

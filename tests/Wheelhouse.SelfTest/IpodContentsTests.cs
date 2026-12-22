@@ -263,7 +263,7 @@ public static class IpodContentsTests
 
         using var u = IpodImportTests.RealRig(dir, [5]);
         using var other = Page(u, new IpodAccess(u.Records, u.Runner, _ => new IpodGuid(GuidHex, "test", GuidCheck.Unchecked),
-            _ => TestModels.Nano4, _ => null, TestAccess.Remover(u)));
+            _ => TestModels.Unsupported, _ => null, TestAccess.Remover(u)));
         var o = await Open(other);
         o.Playlists[0].IsTicked = true;
         t.True("unsupported model: it can be read and imported from, not changed", o.ImportOffReason is null && o.RemoveOffReason is not null && o.ImportOffReason is null, o.RemoveOffReason);

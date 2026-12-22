@@ -156,22 +156,23 @@ public sealed partial class ITunesDbDocument
         (MhodType.FileType, t => t.FileFormat.Length > 0 ? t.FileFormat : IpodAudioFormats.Kind(t.Encoding)),
     ];
 
-    private static Chunk NewMhit(NewIpodTrack t, uint trackId, ulong persistentId, TimeZoneInfo? zone, TimeSpan fallback)
+    private Chunk NewMhit(NewIpodTrack t, uint trackId, ulong persistentId, TimeZoneInfo? zone, TimeSpan fallback)
     {
-        var m = Chunk.Create("mhit", NewMhitHeaderSize);
+        var m = Chunk.Create("mhit", NewSongRecordSize);
         // MhitHeader defaults
         m.SetU32(0x14, 1);          // record_class
         m.SetU16(0x7E, 0xFFFF);     // av_flag
-        m.SetU8(0xB2, 2);           // not_played_flag
-        m.SetU32(0xD0, 1);          // media_type: audio
-        m.SetU32(0x168, 1);
-        m.SetU8(0x197, 1);
-        m.SetU32(0x1EC, 1);
-        m.SetU32(0x20C, 2);
+        void Default(int at, int size, ulong value) { if (at + size <= m.Header.Length) Write(m, at, size, value); }   // newer records only
+        Default(0xB2, 1, 2);            // not_played_flag
+        Default(0xD0, 4, 1);            // media_type: audio
+        Default(0x168, 4, 1);
+        Default(0x197, 1, 1);
+        Default(0x1EC, 4, 1);
+        Default(0x20C, 4, 2);
 
         m.SetU32(0x10, trackId);
         m.SetU64(0x70, persistentId);
-        m.SetU64(0xA8, persistentId);   // db_track_id_2
+        Default(0xA8, 8, persistentId);   // db_track_id_2
 
         foreach (var (type, get) in TrackText) m.Children.Add(Chunk.NewStringMhod(type, get(t)));
         foreach (var (type, get) in MetadataText)
@@ -192,11 +193,11 @@ public sealed partial class ITunesDbDocument
         m.SetU32(0x5C, t.DiscNumber);
         m.SetU32(0x60, t.TotalDiscs);
         m.SetU16(0x7A, t.Bpm);
-        m.SetU32(0xB8, t.Pregap);
-        m.SetU64(0xBC, t.SampleCount);
-        m.SetU32(0xC8, t.Postgap);
-        m.SetU16(0x100, (ushort)(t.Gapless ? 1 : 0));
-        m.SetU16(0x102, (ushort)(t.GaplessAlbum ? 1 : 0));
+        Put(m, 0xB8, 4, t.Pregap);
+        Put(m, 0xBC, 8, t.SampleCount);
+        Put(m, 0xC8, 4, t.Postgap);
+        Put(m, 0x100, 2, t.Gapless ? 1UL : 0);
+        Put(m, 0x102, 2, t.GaplessAlbum ? 1UL : 0);
 
         m.SetU32(0x20, UnixToMac(t.LastModified, zone, fallback));
         m.SetU32(0x68, UnixToMac(t.DateAdded, zone, fallback));
@@ -212,12 +213,12 @@ public sealed partial class ITunesDbDocument
             // Deliberate: iOpenPod takes this from metadata.played; Wheelhouse has no separate "played" fact, so a song
             // with plays counts as played.
             m.SetU32(OffPlayCount, t.PlayCount);
-            m.SetU8(OffNotPlayed, 1);   // played (the default 2 means not played)
+            Default(OffNotPlayed, 1, 1);   // played (the default 2 means not played)
         }
         if (t.LastPlayed != 0) m.SetU32(OffLastPlayed, UnixToMac(t.LastPlayed, zone, fallback));
         if (t.SkipCount > 0) m.SetU32(OffSkipCount, t.SkipCount);
-        if (t.LastSkipped != 0) m.SetU32(OffLastSkipped, UnixToMac(t.LastSkipped, zone, fallback));
-        if (t.HasLyrics) m.SetU8(OffLyricsFlag, 1);
+        if (t.LastSkipped != 0) Put(m, OffLastSkipped, 4, UnixToMac(t.LastSkipped, zone, fallback));
+        if (t.HasLyrics) Put(m, OffLyricsFlag, 1, 1);
         m.SetU8(0x78, 0);   // checked_flag: 0 = checked
         if (t.NormalizationGainDb is { } db)
         {
@@ -228,7 +229,7 @@ public sealed partial class ITunesDbDocument
 
         // sort_mhod_indicators: bit 0 = sort override present (title, album, artist, album artist, composer, show).
         string[] sorts = [t.SortTitle, t.SortAlbum, t.SortArtist, t.SortAlbumArtist, t.SortComposer, ""];
-        for (var i = 0; i < sorts.Length; i++) m.SetU8(0x134 + i, (byte)(sorts[i].Length > 0 ? 1 : 0));
+        for (var i = 0; i < sorts.Length; i++) Put(m, 0x134 + i, 1, sorts[i].Length > 0 ? 1UL : 0);
 
         // prepared_audio
         var (code, mp3, av, mpeg) = Codec(t.Encoding);
@@ -236,8 +237,8 @@ public sealed partial class ITunesDbDocument
         m.SetU8(0x1D, (byte)mp3);
         m.SetU16(0x7E, (ushort)av);
         m.SetU16(0x90, (ushort)mpeg);
-        m.SetU64(0xF8, 0);              // gapless_audio_payload_size: not measured
-        m.SetU32(0x12C, t.SizeBytes);   // size_2
+        // 0xF8, gapless_audio_payload_size, stays 0: not measured
+        Default(0x12C, 4, t.SizeBytes);   // size_2
         return m;
     }
 

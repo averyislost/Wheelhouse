@@ -1,0 +1,485 @@
+"""Writes Fixtures/iPodModels/<name>.json: made-up iPod databases like the ones iTunes writes for each iPod model, with
+random edits applied by iOpenPod. Every step holds the edit and the SHA-256 of iOpenPod's result; Wheelhouse makes the
+same edits and must get the same bytes (IpodModelWriteTests).
+
+Usage: python make_ipod_model_fixtures.py <iOpenPod src dir> <output dir> [folder for the full databases, to debug with] [writes|saves]
+The last one makes only that half (both by default), so the two can run at the same time.
+Same iOpenPod commit and Python packages as make_ipod_fixtures.py. Everything is random but seeded: the same every run.
+"""
+import base64
+import dataclasses
+import gzip
+import hashlib
+import json
+import random
+import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+out = Path(sys.argv[2])
+out.mkdir(parents=True, exist_ok=True)
+debug = Path(sys.argv[3]) if len(sys.argv) > 3 else None
+half = sys.argv[4] if len(sys.argv) > 4 else ""
+
+import iPodDB.library.creation as creation  # noqa: E402
+from iPodDB.library import IPodLibrary, PlaybackSidecar, Track, TrackMetadata  # noqa: E402
+from iPodDB.library.media import AudioEncoding, prepared_audio  # noqa: E402
+from iPodDB.library.playlists import Playlist, playlist_entries  # noqa: E402
+from iPodDB.iTunesDB.writer.signature import sign_hash58  # noqa: E402
+from iPodDB.library.writing import FileDependency, WriteChecksum, WriteResources, WriteTarget  # noqa: E402
+
+import logging  # noqa: E402
+logging.disable(logging.CRITICAL)
+
+GUID = bytes.fromhex("0123456789abcdef")
+ARTISTS = ["The Zeta", "Æther Band", "an Artist", "Bee-Sharp", "Ψάλτης", "zebra", "Guest feat. Zeta", ""]
+ALBUMS = ["Alpha Album", "A Collection", "Größe", "The Numbers", "12 Songs", "", "O’Hara’s"]
+ALBUM_ARTISTS = ["", "", "", "Various Artists", "The Zeta"]
+GENRES = ["Pop", "Metal", "", "alternative"]
+COMPOSERS = ["", "", "Ann Writer", "ann writer", "Böhm"]
+
+
+def pack(data):
+    return base64.b64encode(gzip.compress(data, 9, mtime=0)).decode()
+
+
+def song(r, n):
+    meta = {"location": f"iPod_Control/Music/F{n % 6:02d}/S{n:03d}.mp3", "sample_rate_hz": 44100, "file_format": "MPEG audio file",
+            "disc_number": r.choice([0, 1, 1, 2]), "date_added": 1700000000 + n, "composer": r.choice(COMPOSERS),
+            "compilation": r.random() < 0.2}
+    if r.random() < 0.2:
+        meta["sort_artist"] = r.choice(["Zeta, The", "Sharp, Bee"])
+    if r.random() < 0.2:
+        meta["sort_album"] = r.choice(["Collection, A", "zzz"])
+    if r.random() < 0.15:
+        meta["sort_album_artist"] = "Zeta, The"
+    return {"title": f"Song {n}", "artist": r.choice(ARTISTS), "album": r.choice(ALBUMS), "album_artist": r.choice(ALBUM_ARTISTS),
+            "genre": r.choice(GENRES), "length_ms": 180000 + n, "size_bytes": 4000000 + n, "bitrate_kbps": 256, "year": 2000 + n % 20,
+            "track_number": r.choice([0, 1, 2, 3, 4]), "encoding": "mp3", "metadata": meta}
+
+
+def edits(r, snap):
+    result = {}
+    for t in r.sample(snap.tracks, min(len(snap.tracks), r.choice([1, 1, 2, 4]))):
+        e = {"track": {}, "metadata": {}}
+        for _ in range(r.choice([1, 1, 2])):
+            what = r.choice(["title", "artist", "album", "album_artist", "rating", "composer", "sort_album", "sort_album_artist", "compilation",
+                             "disc_number", "track_number", "genre"])
+            if what in ("composer", "sort_album", "sort_album_artist", "compilation", "disc_number"):
+                e["metadata"][what] = {"composer": r.choice(COMPOSERS), "sort_album": r.choice(["", "mmm"]), "disc_number": r.choice([1, 2, 3]),
+                                       "sort_album_artist": r.choice(["", "Zeta, The", "Q"]), "compilation": r.random() < 0.5}[what]
+            else:
+                e["track"][what] = {"title": f"Renamed {r.randrange(99)}", "artist": r.choice(ARTISTS), "album": r.choice(ALBUMS),
+                                    "album_artist": r.choice(ALBUM_ARTISTS), "rating": r.choice([0, 20, 60, 100]),
+                                    "track_number": r.randrange(9), "genre": r.choice(GENRES)}[what]
+        result[t.track_id] = e
+    # A whole album or artist renamed at once.
+    if r.random() < 0.3 and snap.tracks:
+        one = r.choice(snap.tracks)
+        field = r.choice(["album", "artist"])
+        for t in snap.tracks:
+            if getattr(t, field) == getattr(one, field):
+                result.setdefault(t.track_id, {"track": {}, "metadata": {}})["track"][field] = "Renamed " + field
+    return result
+
+
+def target(model):
+    return WriteTarget(checksum=WriteChecksum(model["checksum"]), firewire_guid=GUID if model["checksum"] != "none" else b"",
+                       database_version=model["version"], max_database_bytes=32 << 20)
+
+
+def write(data, model, step):
+    """One iOpenPod write of a step: removals, edits, new songs, playlist changes."""
+    lib = IPodLibrary(data)
+    if step.get("plays"):
+        lib = lib.with_sidecars((PlaybackSidecar("Play Counts", base64.b64decode(step["plays"])),))
+    snap = lib.snapshot
+    gone = set(step["remove"])
+    tracks = []
+    for t in snap.tracks:
+        if t.track_id in gone:
+            continue
+        e = step["update"].get(t.track_id)
+        if e:
+            t = dataclasses.replace(t, **e["track"], metadata=dataclasses.replace(t.metadata, **e["metadata"]))
+        tracks.append(t)
+    next_id = max((t.track_id for t in snap.tracks), default=0) + 1000
+    media, new_ids = [], []
+    for n, s in enumerate(step["add"]):
+        meta = TrackMetadata(**s["metadata"])
+        fields = {k: v for k, v in s.items() if k not in ("metadata", "encoding")}
+        tracks.append(Track(track_id=next_id + n, metadata=meta, **fields))
+        media.append(prepared_audio(next_id + n, FileDependency(meta.location, s["size_bytes"], "0" * 64), AudioEncoding(s["encoding"])))
+        new_ids.append(next_id + n)
+    pls = tuple(dataclasses.replace(p, entries=tuple(e for e in p.entries if e.track_id not in gone)) for p in snap.playlists)
+    for n, p in enumerate(step["playlists"]):
+        ids = [*p["songs"], *(new_ids[i] for i in p["new_songs"])]
+        if p["op"] == "create":
+            pls += (Playlist(playlist_id=(1 << 62) + n, name=p["name"], entries=playlist_entries(ids)),)
+        elif p["op"] == "delete":
+            pls = tuple(x for x in pls if x.playlist_id != p["id"])
+        else:
+            pls = tuple(dataclasses.replace(x, name=p["name"], entries=playlist_entries(ids, x.entries)) if x.playlist_id == p["id"] else x for x in pls)
+    draft = lib.begin_draft(dataclasses.replace(snap, tracks=tuple(tracks), playlists=pls), delete_omissions=True)
+    result = lib.prepare(lib.analyze(draft, target(model)), WriteResources(media=tuple(media), pending_playback_sidecars=False, file_inventory=()))
+    return result.prepared.itunes if result.prepared else None, [i for i in result.issues if i.severity.value == "error"]
+
+
+def play_counts(r, count):
+    """An iPod's Play Counts file: plays, last played, bookmark, rating, played marker, skips, last skipped per song."""
+    rows = b""
+    for _ in range(count):
+        plays, skips = r.choice([0, 0, 1, 3]), r.choice([0, 0, 0, 2])
+        row = bytearray(28)
+        struct.pack_into("<IIII", row, 0, plays, 3800000000 + r.randrange(9999) if plays else 0, r.choice([0, 0, 5000]), r.choice([0, 0, 40, 100]))
+        row[17] = r.choice([0, 0, 1, 2])
+        struct.pack_into("<II", row, 20, skips, 3800000000 + r.randrange(9999) if skips else 0)
+        rows += bytes(row)
+    return base64.b64encode(struct.pack("<4sIII", b"mhdp", 96, 28, count).ljust(96, b"\0") + rows).decode()
+
+
+def random_step(r, snap, counter):
+    ids = [t.track_id for t in snap.tracks]
+    step = {"remove": [], "update": {}, "add": [], "playlists": []}
+    kind = r.choice(["remove", "update", "update", "add", "add", "playlist", "mixed", "plays"])
+    if kind == "plays" or r.random() < 0.15:
+        step["plays"] = play_counts(r, len(ids))
+    if kind in ("remove", "mixed") and ids:
+        step["remove"] = sorted(r.sample(ids, min(len(ids), r.choice([1, 1, 2, 5]))))
+    if kind in ("update", "mixed"):
+        step["update"] = {i: e for i, e in edits(r, snap).items() if i not in step["remove"]}
+    if kind in ("add", "mixed"):
+        for _ in range(r.choice([1, 2, 4])):
+            counter[0] += 1
+            step["add"].append(song(r, counter[0]))
+    if kind in ("playlist", "mixed"):
+        kept = [i for i in ids if i not in step["remove"]]
+        new = list(range(len(step["add"])))
+        ordinary = [p for p in snap.playlists if p.kind.value == "regular" or p.kind.name in ("REGULAR", "NORMAL", "ORDINARY")]
+        op = r.choice(["create", "create", "set", "delete"]) if ordinary else "create"
+        some = r.sample(kept, min(len(kept), 3))
+        if op == "create":
+            step["playlists"].append({"op": op, "name": f"List {r.randrange(1000)}", "songs": some, "new_songs": new[:1]})
+        elif op == "set":
+            step["playlists"].append({"op": op, "id": r.choice(ordinary).playlist_id, "name": "Changed", "songs": some, "new_songs": new[:1]})
+        else:
+            step["playlists"].append({"op": op, "id": r.choice(ordinary).playlist_id, "name": "", "songs": [], "new_songs": []})
+    return step
+
+
+# ---------- making a database look like one iTunes has had its hands on ----------
+
+def u32(d, at):
+    return struct.unpack_from("<I", d, at)[0]
+
+
+def rows(d, kind):
+    """(offset, length) of the records in dataset `kind`."""
+    p, end = u32(d, 4), u32(d, 8)
+    while p < end:
+        if u32(d, p + 12) == kind:
+            q = p + u32(d, p + 4)
+            count, q = u32(d, q + 8), q + u32(d, q + 4)
+            for _ in range(count):
+                yield q, u32(d, q + 8)
+                q += u32(d, q + 8)
+            return
+        p += u32(d, p + 8)
+
+
+def insert(d, kind, at, data, count_at=None):
+    """Put bytes into dataset `kind`, growing the root and the dataset (and adding one to a list's count)."""
+    p = u32(d, 4)
+    while u32(d, p + 12) != kind:
+        p += u32(d, p + 8)
+    if count_at is not None:
+        struct.pack_into("<I", d, count_at, u32(d, count_at) + 1)
+    for length in (8, p + 8):
+        struct.pack_into("<I", d, length, u32(d, length) + len(data))
+    d[at:at] = data
+
+
+def like_itunes(r, data, album_index):
+    """Several records for one album, artist records shared by several artists or named after the album artist, store ids."""
+    d = bytearray(data)
+    songs = [at for at, _ in rows(d, 1)]
+    long_enough = [s for s in songs if u32(d, s + 4) >= 0x1E4]
+    for kind, ref in ((4, 0x120), (8, 0x1E0)):
+        table = list(rows(d, kind))
+        if not table or not long_enough:
+            continue
+        # Merge: some songs point at another artist's record.
+        if kind == 8 and len(table) > 2:
+            for _ in range(2):
+                a, b = r.sample(table, 2)
+                for s in long_enough:
+                    if u32(d, s + ref) == u32(d, b[0] + 0x10) and r.random() < 0.7:
+                        struct.pack_into("<I", d, s + ref, u32(d, a[0] + 0x10))
+        # Split: a copy of a record with its own id takes over some of its songs.
+        for _ in range(2):
+            at, length = r.choice(table)
+            copy = bytearray(d[at:at + length])
+            fresh = max([u32(d, x + 0x10) for k in (4, 8) for x, _ in rows(d, k)] + [u32(d, s + 0x1F4) for s in long_enough if u32(d, s + 4) >= 0x1F8]) + 1
+            struct.pack_into("<I", copy, 0x10, fresh)
+            struct.pack_into("<Q", copy, 0x14, 0x5000 + fresh)
+            for n, s in enumerate(s for s in long_enough if u32(d, s + ref) == u32(d, at + 0x10)):
+                if n % 2:
+                    struct.pack_into("<I", d, s + ref, fresh)
+                    if kind == 4:
+                        struct.pack_into("<I", d, s + 0xF0, 7000 + fresh)
+            first = table[0][0]
+            insert(d, kind, table[-1][0] + table[-1][1], bytes(copy), first - 0x5C + 8 if u32(d, first - 0x5C + 4) == 0x5C else None)
+            table = list(rows(d, kind)) + ([] if len(list(rows(d, kind))) > len(table) else [])
+            songs = [at for at, _ in rows(d, 1)]
+            long_enough = [s for s in songs if u32(d, s + 4) >= 0x1E4]
+    if album_index:
+        for kind in (2, 3):
+            for at, length in list(rows(d, kind)):
+                if not d[at + 0x14] & 1:
+                    continue
+                order = album_order(bytes(d), kind)
+                body = struct.pack("<II", 36, len(order)) + bytes(40) + b"".join(struct.pack("<I", i) for i in order)
+                mhod = struct.pack("<4sIIIII", b"mhod", 24, 24 + len(body), 52, 0, 0) + body
+                struct.pack_into("<I", d, at + 12, u32(d, at + 12) + 1)
+                struct.pack_into("<I", d, at + 8, length + len(mhod))
+                insert(d, kind, at + u32(d, at + 4), mhod)
+                break
+    return bytes(d)
+
+
+def without_tables(data):
+    d = bytearray(data)
+    p = u32(d, 4)
+    while p < len(d):
+        size = u32(d, p + 8)
+        if u32(d, p + 12) in (4, 8):
+            del d[p:p + size]
+            struct.pack_into("<I", d, 8, u32(d, 8) - size)
+            struct.pack_into("<I", d, 0x14, u32(d, 0x14) - 1)
+        else:
+            p += size
+    return bytes(d)
+
+
+def album_order(data, kind):
+    from iPodDB.iTunesDB.shared.chunk_defs.mhod_payloads.library_index_mhod import MhodLibraryIndexPayload
+    from iPodDB.library import _album_index as ai
+    from iPodDB.library._playlist_datasets import is_master, playlist_rows
+    from iPodDB.library._projection import project_tracks
+    doc = IPodLibrary(data).document if hasattr(IPodLibrary(data), "document") else IPodLibrary(data)._document
+    master = next(s.chunk for k, s in playlist_rows(doc) if k == kind and is_master(k, s.chunk.header))
+    return ai.prepare_album_index(doc, doc, (), ai.master_tracks(master, project_tracks(doc)), MhodLibraryIndexPayload((), b"")).payload.indices
+
+
+def scenario(name, model, seed, itunes=True, album_index=False, steps=8, songs=14, made_as=None, captured=None):
+    """made_as: the database version the iPod's database was first written with, when that's older than the model's."""
+    r = random.Random(seed)
+    creation.randbits = lambda n: r.getrandbits(n)
+    model_now, model = model, {**model, "version": made_as or model["version"]}
+    made = creation.create_empty_library("Fixture iPod", target(model), supports_podcasts=model["podcasts"])
+    if made.prepared is None:
+        raise SystemExit(f"{name}: iOpenPod refused: {made.issues}")
+    if captured is not None:
+        random_chain(name, model, r, captured, [], [], steps, [1000])
+        return
+    counter = [0]
+    first = {"remove": [], "update": {}, "add": [], "playlists": []}
+    for _ in range(songs):
+        counter[0] += 1
+        first["add"].append(song(r, counter[0]))
+        if model["version"] <= 0x12:         # records this short have no room for sort texts
+            for k in ("sort_artist", "sort_album", "sort_album_artist"):
+                first["add"][-1]["metadata"].pop(k, None)
+    empty = made.prepared.itunes
+    if model["version"] <= 0x12:
+        empty = without_tables(empty)       # databases this old have no album or artist list
+    data, issues = write(empty, model, first)
+    if data is None:
+        raise SystemExit(f"{name}: iOpenPod refused: {issues}")
+    recorded = [{**first, "version": model["version"], "sha": hashlib.sha256(data).hexdigest()}]
+    chains = [{"base": pack(empty), "steps": recorded}]
+    model = model_now
+    if itunes:
+        data = signed(like_itunes(r, data, album_index), model)
+        recorded = []
+        chains.append({"base": pack(data), "steps": recorded})
+    if debug:
+        (debug / name).mkdir(parents=True, exist_ok=True)
+        (debug / name / f"{len(chains) - 1}-base.itdb").write_bytes(data)
+    random_chain(name, model, r, data, recorded, chains, steps, counter)
+
+
+def signed(data, model):
+    return bytes(sign_hash58(data, GUID)) if model["checksum"] == "hash58" else data
+
+
+def random_chain(name, model, r, data, recorded, chains, steps, counter):
+    if debug:
+        (debug / name).mkdir(parents=True, exist_ok=True)
+    if not chains:
+        chains.append({"base": pack(data), "steps": recorded})
+    refused = 0
+    while len(recorded) < steps and refused < 20:
+        step = random_step(r, IPodLibrary(data).snapshot, counter)
+        result, issues = write(data, model, step)
+        if result is None:
+            refused += 1
+            print(f"  {name}: iOpenPod refused a step: {issues[0].message} {issues[0].detail}")
+            continue
+        data = result
+        recorded.append({**step, "version": model["version"], "sha": hashlib.sha256(data).hexdigest()})
+        if debug:
+            (debug / name / f"{len(chains) - 1}-{len(recorded) - 1}.itdb").write_bytes(data)
+    for chain in chains:
+        for s in chain["steps"]:
+            s["update"] = [{"id": i, **e} for i, e in s["update"].items()]
+    (out / f"{name}.json").write_text(json.dumps({"model": model, "chains": chains}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+CLASSIC = {"checksum": "hash58", "version": 0x30, "podcasts": True}
+
+
+def all_writes():
+    for seed in range(6):
+        scenario(f"hash58-{seed}", CLASSIC, seed)
+    for seed in range(6):
+        scenario(f"hash58-albumorder-{seed}", CLASSIC, 100 + seed, album_index=True)
+    scenario("hash58-plain", CLASSIC, 200, itunes=False)
+    # Databases iTunes wrote (iOpenPod's own captures, already among Wheelhouse's fixtures).
+    captures = Path(__file__).parents[1] / "Wheelhouse.SelfTest" / "Fixtures" / "iTunesDB"
+    for n, file in enumerate(sorted(captures.glob("captured-album-index-*.b64"))):
+        scenario(file.stem, CLASSIC, 800 + n, captured=base64.b64decode(file.read_text()))
+    OLD = {"checksum": "none", "version": 0x13, "podcasts": True}       # iPod 4, mini 1, nano 1 and 2
+    OLDEST = {**OLD, "podcasts": False}                                   # iPod 1 to 3
+    VIDEO = {"checksum": "none", "version": 0x30, "podcasts": True}     # iPod video, mini 2
+    for seed in range(4):
+        scenario(f"old-{seed}", OLD, 300 + seed)
+        scenario(f"oldest-{seed}", OLDEST, 400 + seed)
+        scenario(f"video-{seed}", VIDEO, 500 + seed, album_index=seed % 2 == 1)
+    # Databases an older iTunes made: the song records are short and grow when a change needs it.
+    for seed in range(4):
+        scenario(f"grow-old-{seed}", OLD, 600 + seed, itunes=seed % 2 == 1, made_as=0x12)
+        scenario(f"grow-video-{seed}", VIDEO, 700 + seed, made_as=(0x13, 0x19, 0x2A, 0x12)[seed])
+
+
+# ---------- whole saves with covers, on a fake iPod of each model (IpodModelSaveTests) ----------
+
+from device_registry.data import catalog  # noqa: E402
+from iPodDB.library import CoverFormat, CoverPixelFormat  # noqa: E402
+from iPodDB.library.artwork import ArtworkPixels  # noqa: E402
+from iPodDB.library.writing import ArtworkAsset, SourceFile  # noqa: E402
+
+
+def seeded(w, h, seed):
+    """The same picture as ArtworkTests.Seeded."""
+    return bytes(v for y in range(h) for x in range(w)
+                 for v in ((x * 7 + y * 3 + seed) & 255, (x * y + 11 + seed) & 255, ((x ^ y) * 5 + seed) & 255))
+
+
+def location(slot, folders):
+    """MusicPathAllocator's name for a slot."""
+    name, folder = divmod(slot, folders)
+    letters = ""
+    for _ in range(4):
+        letters = chr(65 + name % 26) + letters
+        name //= 26
+    return f"iPod_Control/Music/F{folder:02d}/{letters}.mp3"
+
+
+def model_saves(name, family, generation, seed):
+    profile = next(p for p in catalog._profiles() if (p.family, p.generation) == (family, generation))
+    db, art = profile.capabilities.database, profile.capabilities.artwork
+    model = {"checksum": db.checksum.value, "version": db.binary_version, "podcasts": profile.capabilities.audio.supports_podcasts}
+    where = WriteTarget(checksum=WriteChecksum(model["checksum"]), firewire_guid=GUID if model["checksum"] != "none" else b"",
+                        database_version=db.binary_version, max_database_bytes=db.max_database_bytes,
+                        cover_formats=tuple(CoverFormat(f.format_id, f.width, f.height, f.row_bytes, CoverPixelFormat(f.pixel_format.value)) for f in art.cover_formats),
+                        artwork_root_value=art.artwork_root_value or 2, include_auxiliary_image_records=art.include_auxiliary_image_records,
+                        supports_sparse_artwork=art.supports_sparse_artwork)
+    r = random.Random(seed)
+    creation.randbits = lambda n: r.getrandbits(n)
+    empty = creation.create_empty_library("Fixture iPod", target(model), supports_podcasts=model["podcasts"]).prepared.itunes
+    counter = [0]
+
+    def songs(count, covers):
+        nonlocal slot
+        made = []
+        for n in range(count):
+            counter[0] += 1
+            s = song(r, counter[0])
+            s["size_bytes"] = 1000 + counter[0]
+            s["metadata"]["location"] = location(slot, db.music_directory_count)
+            slot += 1
+            made.append({**s, "cover": covers[n] if art.cover_formats else None})
+        return made
+
+    slot = 1000
+    first, _ = write(empty, model, {"remove": [], "update": {}, "playlists": [], "add": [{k: v for k, v in s.items() if k != "cover"} for s in songs(6, [None] * 6)]})
+    data = signed(like_itunes(r, first, False), model)
+    artwork, files, steps = None, {}, []
+    A, B, C, D = [90, 70, 1], [60, 80, 2], [97, 97, 3], [33, 20, 4]
+    ids = [t.track_id for t in IPodLibrary(data).snapshot.tracks]
+    plan = [([], {ids[0]: A, ids[1]: B}, [A, A, B, None]), ([ids[0]], {ids[1]: C, ids[2]: C}, [B, D]), ([ids[3]], {ids[1]: None, ids[4]: D}, [D])]
+    start = pack(data)
+    for remove, recover, covers in plan:
+        recover = recover if art.cover_formats else {}
+        slot, begin = 2000 + 100 * len(steps), 2000 + 100 * len(steps)
+        added = songs(len(covers), covers)
+        lib = IPodLibrary(data)
+        if artwork is not None:
+            lib = lib.with_artwork(artwork)
+        snap = lib.snapshot
+        assets = {}
+
+        def cover_id(c):
+            if c is None:
+                return 0
+            assets[900000 + c[2]] = ArtworkAsset(900000 + c[2], ArtworkPixels(c[0], c[1], seeded(*c)))
+            return 900000 + c[2]
+
+        tracks = [dataclasses.replace(t, artwork_id=cover_id(recover[t.track_id])) if t.track_id in recover else t for t in snap.tracks if t.track_id not in remove]
+        next_id = max(t.track_id for t in snap.tracks) + 1000
+        media = []
+        for n, s in enumerate(added):
+            meta = TrackMetadata(**s["metadata"])
+            tracks.append(Track(track_id=next_id + n, metadata=meta, artwork_id=cover_id(s["cover"]),
+                                **{k: v for k, v in s.items() if k not in ("metadata", "encoding", "cover")}))
+            media.append(prepared_audio(next_id + n, FileDependency(meta.location, s["size_bytes"], "0" * 64), AudioEncoding.MP3))
+        pls = tuple(dataclasses.replace(p, entries=tuple(e for e in p.entries if e.track_id not in remove)) for p in snap.playlists)
+        deps = [(FileDependency(k, len(v), hashlib.sha256(v).hexdigest()), v) for k, v in files.items()]
+        draft = lib.begin_draft(dataclasses.replace(snap, tracks=tuple(tracks), playlists=pls), delete_omissions=True)
+        result = lib.prepare(lib.analyze(draft, where), WriteResources(media=tuple(media), artwork=tuple(assets.values()),
+                             files=tuple(SourceFile(d, v) for d, v in deps), file_inventory=tuple(d for d, _ in deps), pending_playback_sidecars=False))
+        if result.prepared is None:
+            raise SystemExit(f"{name}: iOpenPod refused: {result.issues}")
+        data = result.prepared.itunes
+        artwork = result.prepared.artwork if result.prepared.artwork is not None else artwork
+        files.update({f.relative_path: bytes(f.data) for f in result.prepared.artwork_files})
+        steps.append({"remove": remove, "covers": [{"id": k, "cover": v} for k, v in recover.items()], "slot": begin, "add": added,
+                      "sha": hashlib.sha256(data).hexdigest(), "artwork": hashlib.sha256(artwork).hexdigest() if artwork else None,
+                      "files": {k.rsplit("/", 1)[-1]: hashlib.sha256(v).hexdigest() for k, v in files.items()}})
+        if debug:
+            (debug / "saves").mkdir(parents=True, exist_ok=True)
+            (debug / "saves" / f"{name}-{len(steps) - 1}.itdb").write_bytes(data)
+            if artwork:
+                (debug / "saves" / f"{name}-{len(steps) - 1}.ArtworkDB").write_bytes(artwork)
+    saves = out.parent / "iPodModelSaves"
+    saves.mkdir(exist_ok=True)
+    (saves / f"{name}.json").write_text(json.dumps({"base": start, "steps": steps}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def all_saves():
+    for n, (name, family, generation) in enumerate([
+            ("Ipod1", "iPod", "1st Gen"), ("Ipod2", "iPod", "2nd Gen"), ("Ipod3", "iPod", "3rd Gen"), ("Ipod4", "iPod", "4th Gen (mono)"),
+            ("Ipod4Photo", "iPod", "4th Gen (photo)"), ("Ipod4Color", "iPod", "4th Gen (color)"), ("Video5", "iPod", "5th Gen"),
+            ("Video55", "iPod", "5.5th Gen"), ("Classic6", "iPod Classic", "6th Gen"), ("Classic65", "iPod Classic", "6.5th Gen"), ("Classic7", "iPod Classic", "7th Gen"),
+            ("Mini1", "iPod Mini", "1st Gen"), ("Mini2", "iPod Mini", "2nd Gen"), ("Nano1", "iPod Nano", "1st Gen"), ("Nano2", "iPod Nano", "2nd Gen"),
+            ("Nano3", "iPod Nano", "3rd Gen"), ("Nano4", "iPod Nano", "4th Gen")]):
+        model_saves(name, family, generation, 900 + n)
+
+
+if half != "saves":
+    all_writes()
+if half != "writes":
+    all_saves()
+print("written to", out)

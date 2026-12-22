@@ -44,14 +44,16 @@ public sealed record IpodModel(string ModelNumber, IpodGeneration Generation, in
 /// <param name="Supported">Wheelhouse can write this model's song list (this cycle: the iPod classic only). Set by
 /// <see cref="IpodModelCatalog"/>; the generated rows leave it false.</param>
 public sealed record IpodCapabilities(IpodChecksum Checksum, int DatabaseVersion, int MusicFolders,
-    IReadOnlyList<IthmbFormat> CoverFormats, bool UsesCompressedDatabase, long DatabaseLimitBytes, bool Supported = false)
+    IReadOnlyList<IthmbFormat> CoverFormats, bool UsesCompressedDatabase, long DatabaseLimitBytes, bool Supported = false,
+    bool SharedCovers = false, uint ArtworkRoot = 6, bool ExtraCoverRecord = true, bool Podcasts = true)
 {
     /// <summary>Equal when every value is, cover formats compared one by one (not as list objects).</summary>
     public bool Equals(IpodCapabilities? other) =>
         other is not null && Checksum == other.Checksum && DatabaseVersion == other.DatabaseVersion
         && MusicFolders == other.MusicFolders && CoverFormats.SequenceEqual(other.CoverFormats)
         && UsesCompressedDatabase == other.UsesCompressedDatabase && DatabaseLimitBytes == other.DatabaseLimitBytes
-        && Supported == other.Supported;
+        && Supported == other.Supported && SharedCovers == other.SharedCovers && ArtworkRoot == other.ArtworkRoot
+        && ExtraCoverRecord == other.ExtraCoverRecord && Podcasts == other.Podcasts;
 
     public override int GetHashCode()
     {
@@ -63,6 +65,7 @@ public sealed record IpodCapabilities(IpodChecksum Checksum, int DatabaseVersion
         hash.Add(UsesCompressedDatabase);
         hash.Add(DatabaseLimitBytes);
         hash.Add(Supported);
+        hash.Add((SharedCovers, ArtworkRoot, ExtraCoverRecord, Podcasts));
         return hash.ToHashCode();
     }
 }

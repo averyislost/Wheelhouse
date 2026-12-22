@@ -32,8 +32,14 @@ public static partial class IpodModelCatalog
     private static readonly HashSet<string> HighMemoryModels = ["MA003", "MA147", "MA448", "MA450"];
     private const long LargeDatabaseLimit = 64L * 1024 * 1024;
 
-    /// <summary>The generations Wheelhouse can sync this cycle. Later cycles add to this one place.</summary>
-    private static readonly HashSet<IpodGeneration> Supported = [IpodGeneration.Classic6, IpodGeneration.Classic65, IpodGeneration.Classic7];
+    /// <summary>The generations Wheelhouse can sync. The 1st and 2nd generation iPods stay out: they connect only by FireWire
+    /// and can't play Apple Lossless, Wheelhouse's usual format.</summary>
+    private static readonly HashSet<IpodGeneration> Supported =
+    [
+        IpodGeneration.Classic6, IpodGeneration.Classic65, IpodGeneration.Classic7,
+        IpodGeneration.Ipod3, IpodGeneration.Ipod4, IpodGeneration.Ipod4Photo, IpodGeneration.Ipod4Color, IpodGeneration.Video5, IpodGeneration.Video55,
+        IpodGeneration.Mini1, IpodGeneration.Mini2, IpodGeneration.Nano1, IpodGeneration.Nano2, IpodGeneration.Nano3, IpodGeneration.Nano4,
+    ];
 
     /// <summary>Every model in iOpenPod's list, in its order.</summary>
     public static IReadOnlyList<IpodModel> Models => ModelRows;
@@ -102,6 +108,9 @@ public static partial class IpodModelCatalog
     }
 
     public static bool IsSupported(IpodGeneration generation) => Supported.Contains(generation);
+
+    /// <summary>Whether Wheelhouse has synced a real iPod of this generation. The others are only checked against iOpenPod's results.</summary>
+    public static bool IsTriedOnRealOne(IpodGeneration generation) => FamilyOf(generation) == IpodFamily.Classic;
 
     public static IpodFamily FamilyOf(IpodGeneration g) => g switch
     {

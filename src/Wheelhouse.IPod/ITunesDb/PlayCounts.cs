@@ -79,14 +79,14 @@ public sealed partial class ITunesDbDocument
         for (var i = 0; i < Math.Min(rows.Count, tracks.Count); i++)
         {
             var (m, r) = (tracks[i], rows[i]);
-            if (m.Header.Length < 0xB4)
-                throw new NotSupportedException("Some songs use an old, short record layout; merging Play Counts into them isn't ported yet.");
+            if (m.Header.Length < 0x9C) throw new NotSupportedException(OlderFormat);
             if ((ulong)m.U32(0x50) + r.PlayCount > uint.MaxValue || (ulong)m.U32(0x54) + r.PlayCount > uint.MaxValue
                 || (ulong)m.U32(0x98) + r.SkipCount > uint.MaxValue)
                 throw new OverflowException("Playback totals exceed the iTunesDB field range.");
             edits.Add((m, r));
         }
 
+        NoteRecordSizes();
         var changed = 0;
         foreach (var (m, r) in edits)
         {
@@ -99,14 +99,20 @@ public sealed partial class ITunesDbDocument
             if (r.Rating is { } rating) m.SetU8(0x1F, (byte)rating);
             m.SetU32(0x6C, r.BookmarkMs);                           // bookmark_time: zero resets
             if (!Sentinel(r.LastPlayed)) m.SetU32(0x58, r.LastPlayed);
-            if (r.LastSkipped is { } skipped && !Sentinel(skipped)) m.SetU32(0xA0, skipped);
 
             // Played state: MHIT +0xB2 1 = played, 2 = unplayed, otherwise derived from the play count.
             var flag = m.U8(0xB2);
             var priorPlayed = flag == 1 || (flag != 2 && priorPlays > 0);
             var played = r.PlayedMarker switch { 1 => true, 2 => false, _ => priorPlayed || plays > 0 };
             var needsExplicit = flag is not (1 or 2) && played != (plays > 0) && plays != priorPlays;
-            if (played != priorPlayed || needsExplicit) m.SetU8(0xB2, (byte)(played ? 1 : 2));
+            // Short records of the oldest iPods have no room for the played mark (then the play count says it) or the skip
+            // date, and grow for them if this model's records can.
+            var mark = (played != priorPlayed || needsExplicit) && (m.Header.Length > 0xB2 || played != plays > 0);
+            var skipDate = r.LastSkipped is { } skipped && !Sentinel(skipped) ? skipped : (uint?)null;
+            if (mark && !Grow(m, 0xB3, played)) throw new NotSupportedException(OlderFormat);
+            if (skipDate is > 0 && !Grow(m, 0xA4, played)) skipDate = null;
+            if (mark) m.SetU8(0xB2, (byte)(played ? 1 : 2));
+            if (skipDate is { } date && m.Header.Length >= 0xA4) m.SetU32(0xA0, date);
 
             if (!before.AsSpan().SequenceEqual(m.Header)) changed++;
         }

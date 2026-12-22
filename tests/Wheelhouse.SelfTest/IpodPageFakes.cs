@@ -206,9 +206,9 @@ internal static class TestModels
     public static Wheelhouse.IPod.Models.IpodModelResult Classic { get; } =
         Wheelhouse.IPod.Models.IpodIdentifier.Identify(new Wheelhouse.IPod.Models.IpodEvidence("MC297", null, null));
 
-    /// <summary>An iPod nano 16 GB (4th generation): recognised, but syncing it isn't supported yet.</summary>
-    public static Wheelhouse.IPod.Models.IpodModelResult Nano4 { get; } =
-        Wheelhouse.IPod.Models.IpodIdentifier.Identify(new Wheelhouse.IPod.Models.IpodEvidence("MB903", null, null));
+    /// <summary>An iPod 10 GB (2nd generation): recognised, but Wheelhouse can't sync it.</summary>
+    public static Wheelhouse.IPod.Models.IpodModelResult Unsupported { get; } =
+        Wheelhouse.IPod.Models.IpodIdentifier.Identify(new Wheelhouse.IPod.Models.IpodEvidence("M8737", null, null));
 }
 
 internal static class TestAccess

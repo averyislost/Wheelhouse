@@ -157,6 +157,9 @@ public static class IpodTests
         DragColumnsTaskbarTests.Run(t);   // UI polish group C: drag and drop, song list columns, taskbar
         AccentTests.Run(t);               // accent colours (View ▸ Accent Colour) and the palette's contrast
         IpodModelTests.Run(t);
+        IpodModelWriteTests.Run(t);
+        IpodModelSaveTests.Run(t);
+        IpodModelSyncTests.Run(t, dir);
         IpodDescriptionTests.Run(t);
         IpodPictureTests.Run(t);
         ConversionRuleTests.Run(t);
@@ -214,9 +217,6 @@ public static class IpodTests
         t.True("signature verifies", Hash58.Verify(written2, guid));
 
         t.True("unknown track id is refused", Throws<ArgumentException>(() => ITunesDbDocument.Load(mm).RemoveTracks([999u])));
-        var withAlbums = Convert.FromBase64String(File.ReadAllText(Path.Combine(dir, "captured-album-index-36.b64")));
-        t.True("album-table databases are refused (not ported yet)",
-            Throws<NotSupportedException>(() => ITunesDbDocument.Load(withAlbums).RemoveTracks([1u])));
 
         AddTests(t, dir, mm, expected3, guid);
         PlayCountsTests(t, dir, mm, guid);
