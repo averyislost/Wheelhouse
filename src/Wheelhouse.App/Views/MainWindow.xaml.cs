@@ -212,6 +212,12 @@ public partial class MainWindow : Window
                 if (page.Contents.Rows.FirstOrDefault() is { } first) first.IsExpanded = true;
                 if (page.Contents.Rows.Count > 1 && page.Contents.Rows[1].Depth == 1) page.Contents.Rows[1].IsExpanded = true;
                 break;
+            case "ipod-backups" or "ipod-restore":
+                page.ShowsBackups = true;
+                await page.WhenIdleAsync();
+                if (page.Backups.Rows.LastOrDefault(r => r.IsMine) is { } oldest) oldest.IsSelected = true;
+                if (mode == "ipod-restore" && page.Backups.RestoreCommand.CanExecute(null)) page.Backups.RestoreCommand.Execute(null);
+                break;
             case "ipod-selected":
                 page.IsSelectedMode = true;
                 await page.WhenIdleAsync();
@@ -480,7 +486,8 @@ public partial class MainWindow : Window
         }
 
         // A row of the iPod page's On This iPod tab: Space ticks it, Left and Right close and open it (IpodContentsView).
-        var onTickRow = Keyboard.FocusedElement is ListBoxItem { DataContext: Presentation.ViewModels.IpodContentsPlaylistViewModel or Presentation.ViewModels.IpodOverviewRowViewModel };
+        var onTickRow = Keyboard.FocusedElement is ListBoxItem { DataContext: Presentation.ViewModels.IpodContentsPlaylistViewModel or Presentation.ViewModels.IpodOverviewRowViewModel
+            or Presentation.ViewModels.IpodBackupRowViewModel };
         if (!typing && !(onTickRow && Keyboard.Modifiers == ModifierKeys.None && (e.Key is Key.Space or Key.Left or Key.Right)))
         {
             switch (e.Key)

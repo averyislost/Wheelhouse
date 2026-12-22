@@ -8,8 +8,8 @@
         Background="{DynamicResource ContentBackground}"
         Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True"
         FontFamily="{StaticResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
-    <!-- What Import… or Remove from iPod… on the On This iPod tab will do (layout only; IpodContentsActionViewModel holds the logic),
-         like the Sync Overview: a click opens a line to what it holds. Nothing happens until Import now / Remove now. -->
+    <!-- What Import… or Remove from iPod… on the On This iPod tab, or Restore… on the Backups tab, will do (layout only; IpodContentsActionViewModel holds the logic),
+         like the Sync Overview: a click opens a line to what it holds. Nothing happens until Import now / Remove now / Restore now. -->
     <Window.Resources>
         <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
         <conv:NotEmptyToVisibilityConverter x:Key="NotEmptyToVis" />

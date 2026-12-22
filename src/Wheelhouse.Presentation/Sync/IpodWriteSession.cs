@@ -9,7 +9,8 @@ namespace Wheelhouse.Presentation.Sync;
 /// disposed. <see cref="Open"/> returns why not; then nothing was changed (but see <see cref="AfterRecovery"/>).
 /// </summary>
 internal sealed class IpodWriteSession(string root, IpodDeviceRecordStore records, Func<string, IpodGuid?> resolveGuid,
-    Func<string, IpodModelResult> identifyModel, string? backupRoot, IProgress<IpodSyncProgress>? progress) : IDisposable
+    Func<string, IpodModelResult> identifyModel, string? backupRoot, IProgress<IpodSyncProgress>? progress,
+    IpodBackupReason reason = IpodBackupReason.Sync) : IDisposable
 {
     private const string NothingChanged = "Nothing was changed.";
     private IpodWriterLock? _writerLock;
@@ -80,7 +81,9 @@ internal sealed class IpodWriteSession(string root, IpodDeviceRecordStore record
     public string BackUp()
     {
         progress?.Report(new IpodSyncProgress("Backing up your iPod's song list", 0, 0, null));
-        return Backup = IpodBackup.Create(_device!, backupRoot);
+        Backup = IpodBackup.Create(_device!, backupRoot);
+        IpodBackupStore.LabelNew(Backup, Identity, Model.Model is null ? null : Model.DisplayName, reason);
+        return Backup;
     }
 
     public string AfterRecovery(string message) => !Recovered ? message

@@ -171,7 +171,8 @@ public partial class App : Application
             var ffmpeg = Wheelhouse.Core.Conversion.FfmpegLocator.Find();
             var converter = ffmpeg is null ? null : new Wheelhouse.Core.Conversion.FfmpegConverter(ffmpeg);
             var runner = new IpodSyncRunner(_library, records, editor, guid, model, converter: converter);   // backups: the usual %LOCALAPPDATA% place
-            var access = new IpodAccess(records, runner, guid, model, DriveEject.Eject, new IpodPlaylistRemover(records, guid, model));
+            var access = new IpodAccess(records, runner, guid, model, DriveEject.Eject, new IpodPlaylistRemover(records, guid, model),
+                new IpodBackups(_library, records, guid, model));
             _viewModel.IpodLinkedSongs = records.LinkedLibraryIds;   // read-only: warns before songs leave the library
             _recycler = new ShellFileRecycler();   // Recycle Bin only; not offered in the practice mode
             _viewModel.Recycler = _recycler;
@@ -275,7 +276,7 @@ public partial class App : Application
 #if DEBUG
         var root = Practice.FakeIpod.Create(_debugFolder!);
         Log.Info("Practice iPod for screenshots (nothing is written to any iPod)");
-        var access = new Practice.PracticeIpodAccess(Practice.FakeIpod.DevicesFolder, Practice.FakeIpod.ModelFor(PracticeOpen));
+        var access = new Practice.PracticeIpodAccess(library, Practice.FakeIpod.DevicesFolder, Practice.FakeIpod.ModelFor(PracticeOpen));
         var watcher = new Practice.FakeIpodWatcher(root);
         // Timing for screenshots runs: the page's background and UI steps, and any time the UI thread was stuck.
         // Songs copied from the practice iPod go to this run's temp folder, never to the real music folder.

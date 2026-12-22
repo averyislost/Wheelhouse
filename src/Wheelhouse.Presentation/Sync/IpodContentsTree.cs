@@ -32,7 +32,7 @@ public static class IpodContentsTree
         }).ToList();
 
     private static IpodOverviewNode Line(string id, string title, List<IpodOnlySong> songs, IReadOnlyList<IpodOverviewNode> children) =>
-        new(id, IpodPreviewKind.Add, title, TimeFormat.Count(songs.Count, "song", "songs"), TimeFormat.Size(songs.Sum(s => (long)s.Song.Size)), children);
+        new(id, IpodPreviewKind.Add, title, IpodPreview.Items(songs.Select(s => s.Song)), TimeFormat.Size(songs.Sum(s => (long)s.Song.Size)), children);
 
     private static IpodOverviewNode Song(IpodOnlySong s, string artist, bool ticked)
     {

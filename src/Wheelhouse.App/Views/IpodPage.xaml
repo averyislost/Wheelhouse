@@ -16,6 +16,7 @@
         </ResourceDictionary.MergedDictionaries>
         <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
         <conv:NotEmptyToVisibilityConverter x:Key="NotEmptyToVis" />
+        <conv:PickedConverter x:Key="Picked" />
         <conv:PickerColumnsConverter x:Key="PickerColumns" />
         <conv:HeaderButtonsBelowConverter x:Key="HeaderButtonsBelow" />
 
@@ -230,6 +231,12 @@
                         <Button Style="{StaticResource AccentButton}" Content="Import…" Command="{Binding Contents.ImportCommand}" MinWidth="96"
                                 ToolTip="{Binding Contents.ImportOffReason}" ToolTipService.ShowOnDisabled="True" AutomationProperties.HelpText="{Binding Contents.TickedText}" />
                     </StackPanel>
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding ShowsBackupsButtons, Converter={StaticResource BoolToVis}}">
+                        <Button Style="{StaticResource RaisedButton}" Content="Restore…" Command="{Binding Backups.RestoreCommand}" MinWidth="96" Margin="0,0,10,0"
+                                ToolTip="{Binding Backups.RestoreOffReason}" ToolTipService.ShowOnDisabled="True" />
+                        <Button Style="{StaticResource AccentButton}" Content="Back Up Now" Command="{Binding Backups.BackUpCommand}" MinWidth="96"
+                                ToolTip="{Binding Backups.BackUpOffReason}" ToolTipService.ShowOnDisabled="True" />
+                    </StackPanel>
                     <Button Style="{StaticResource RaisedButton}" Content="Stop" Command="{Binding StopCommand}" MinWidth="96"
                             ToolTip="Stop at the next safe point"
                             Visibility="{Binding IsSyncing, Converter={StaticResource BoolToVis}}" />
@@ -256,8 +263,10 @@
                         <TextBlock DockPanel.Dock="Right" Text="{Binding Contents.TickedText}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="12,0,2,0"
                                    TextTrimming="CharacterEllipsis" Visibility="{Binding ShowsContents, Converter={StaticResource BoolToVis}}" />
                         <StackPanel Orientation="Horizontal">
-                            <RadioButton Style="{StaticResource PageTab}" GroupName="IpodPageTabs" Content="Sync" IsChecked="{Binding ShowsSync}" />
-                            <RadioButton Style="{StaticResource PageTab}" GroupName="IpodPageTabs" Content="On This iPod" IsChecked="{Binding ShowsContents}" />
+                            <RadioButton Style="{StaticResource PageTab}" GroupName="IpodPageTabs" Content="Sync" IsChecked="{Binding ShowsSync, Converter={StaticResource Picked}}" />
+                            <RadioButton Style="{StaticResource PageTab}" GroupName="IpodPageTabs" Content="On This iPod" IsChecked="{Binding ShowsContents, Converter={StaticResource Picked}}" />
+                            <RadioButton Style="{StaticResource PageTab}" GroupName="IpodPageTabs" Content="Backups" IsChecked="{Binding ShowsBackups, Converter={StaticResource Picked}}"
+                                         Visibility="{Binding HasBackups, Converter={StaticResource BoolToVis}}" />
                         </StackPanel>
                     </DockPanel>
                 </Border>
@@ -274,7 +283,7 @@
                 </Border>
 
 
-                <!-- ================= After an import or removal, or a sync (On This iPod; the Sync tab shows it beside Sync music) ================= -->
+                <!-- ================= After an import or removal, or a sync (On This iPod and Backups; the Sync tab shows it beside Sync music) ================= -->
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ResultBlock}" Margin="0,12,0,0" Focusable="False">
                     <ContentControl.Style>
                         <Style TargetType="ContentControl">
@@ -283,7 +292,7 @@
                                 <MultiDataTrigger>
                                     <MultiDataTrigger.Conditions>
                                         <Condition Binding="{Binding ShowsResult}" Value="True" />
-                                        <Condition Binding="{Binding ShowsContents}" Value="True" />
+                                        <Condition Binding="{Binding ShowsSync}" Value="False" />
                                     </MultiDataTrigger.Conditions>
                                     <Setter Property="Visibility" Value="Visible" />
                                 </MultiDataTrigger>
@@ -305,6 +314,23 @@
                         </Style>
                     </v:IpodContentsView.Style>
                 </v:IpodContentsView>
+
+                <!-- ================= Backups ================= -->
+                <v:IpodBackupsView DataContext="{Binding Backups}" Margin="0,12,0,0"
+                                   Visibility="{Binding DataContext.ShowsBackups, RelativeSource={RelativeSource AncestorType=StackPanel}, Converter={StaticResource BoolToVis}}">
+                    <v:IpodBackupsView.Style>
+                        <Style TargetType="v:IpodBackupsView">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding DataContext.IsSyncing, RelativeSource={RelativeSource AncestorType=StackPanel}}" Value="True">
+                                    <Setter Property="IsEnabled" Value="False" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsWorking}" Value="True">
+                                    <Setter Property="IsEnabled" Value="False" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </v:IpodBackupsView.Style>
+                </v:IpodBackupsView>
 
                 <!-- ================= Sync ================= -->
                 <StackPanel Visibility="{Binding ShowsSync, Converter={StaticResource BoolToVis}}">

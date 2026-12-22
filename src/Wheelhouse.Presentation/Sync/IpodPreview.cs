@@ -65,12 +65,14 @@ public static class IpodPreview
     private static IpodPreviewAlbum AlbumOf(Track t) => new(t.EffectiveAlbumArtist.Trim(), t.Album.Trim(), t.Kind);
 
     private static IpodPreviewAlbum AlbumOf(IpodTrack p) =>
-        new((string.IsNullOrWhiteSpace(p.AlbumArtist) ? p.Artist ?? "" : p.AlbumArtist).Trim(), (p.Album ?? "").Trim(), p.Kind switch
-        {
-            IpodMediaKind.Podcast => MediaKind.Podcast,
-            IpodMediaKind.Audiobook => MediaKind.Audiobook,
-            _ => MediaKind.Music,
-        });
+        new((string.IsNullOrWhiteSpace(p.AlbumArtist) ? p.Artist ?? "" : p.AlbumArtist).Trim(), (p.Album ?? "").Trim(), KindOf(p));
+
+    private static MediaKind KindOf(IpodTrack p) => p.Kind switch
+    {
+        IpodMediaKind.Podcast => MediaKind.Podcast,
+        IpodMediaKind.Audiobook => MediaKind.Audiobook,
+        _ => MediaKind.Music,
+    };
 
     private static string Songs(int n) => TimeFormat.Count(n, "song", "songs");
 
@@ -82,18 +84,34 @@ public static class IpodPreview
     {
         var parts = lines.GroupBy(l => l.Album?.Media ?? MediaKind.Music).OrderBy(g => g.Key).Select(g =>
         {
-            var (one, many) = g.Key switch
-            {
-                MediaKind.Audiobook => ("audiobook file", "audiobook files"),
-                MediaKind.Podcast => ("podcast episode", "podcast episodes"),
-                _ => ("song", "songs"),
-            };
             var (ticked, total) = (g.Count(l => l.Ticked), g.Count());
-            var count = TimeFormat.Count(total, before + one, before + many);
+            var count = Count(g.Key, total, before);
             return ticked == total ? count : $"{ticked.ToString("N0", CultureInfo.CurrentCulture)} of {count}";
         }).ToList();
-        return parts.Count < 3 ? string.Join(" and ", parts) : $"{string.Join(", ", parts.SkipLast(1))} and {parts[^1]}";
+        return Join(parts);
     }
+
+    /// <summary>The same for what is on an iPod or in a backup: "12 songs and 1 podcast episode".</summary>
+    internal static string Items(IEnumerable<IpodTrack> tracks) => Join(Counts(tracks));
+
+    /// <summary>"12 songs", "1 podcast episode": one for each kind there is.</summary>
+    internal static IReadOnlyList<string> Counts(IEnumerable<IpodTrack> tracks) =>
+        tracks.GroupBy(KindOf).OrderBy(g => g.Key).Select(g => Count(g.Key, g.Count())).ToList();
+
+    internal static string Count(MediaKind kind, int n, string before = "")
+    {
+        var (one, many) = kind switch
+        {
+            MediaKind.Audiobook => ("audiobook file", "audiobook files"),
+            MediaKind.Podcast => ("podcast episode", "podcast episodes"),
+            _ => ("song", "songs"),
+        };
+        return TimeFormat.Count(n, before + one, before + many);
+    }
+
+    /// <summary>"a", "a and b", "a, b and c"</summary>
+    internal static string Join(IReadOnlyList<string> parts) =>
+        parts.Count < 3 ? string.Join(" and ", parts) : $"{string.Join(", ", parts.SkipLast(1))} and {parts[^1]}";
 
     /// <summary>The song's plan when it needs converting, else null.</summary>
     private static IpodPlan? Conversion(IpodSyncPlan plan, Track song) =>

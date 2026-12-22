@@ -29,6 +29,7 @@ public static class FakeIpod
     /// "ipod-overview" opens the Sync Overview, "ipod-overview-open" with its first line and album open; "ipod-sync" goes through it and starts the scripted sync.
     /// "ipod-unsupported" shows the practice iPod as an iPod (2nd generation), so Sync is off with its reason.
     /// "ipod-contents" opens the On This iPod tab; removing and importing there really happen, on the temp iPod and into the temp folder.
+    /// "ipod-backups" opens the Backups tab with made-up backups (deleting and restoring really happen, in the temp folder), "ipod-restore" also its Restore window.
     /// "cd" adds a practice CD (<c>PracticeCd</c> in Presentation) and shows the page that plays it; "cd-play" also plays
     /// it, muted; "cd-import" imports it, into the temp folder; "cd-cover" opens its Look Up Cover window (made-up covers).
     /// "about" is "music" with About Wheelhouse open; "get-info" is "music" with Get Info open on the first three songs of
@@ -36,7 +37,7 @@ public static class FakeIpod
     /// "music" with the Equalizer window open (its changes go to the run's temp settings only); "mini" is "music" with a
     /// song of the library copy playing muted (only read, never written) and the mini player shown instead of the window.
     /// Every practice mode starts in the full window, whatever the real settings say (the switch is saved to the temp ones only).</summary>
-    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-overview", "ipod-overview-open", "ipod-unsupported", "ipod-contents", "music", "recent", "artists", "albums", "genres", "audiobooks", "podcasts", "cd", "cd-play", "cd-import", "cd-cover", "about", "get-info", "equalizer", "mini"];
+    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-overview", "ipod-overview-open", "ipod-unsupported", "ipod-contents", "ipod-backups", "ipod-restore", "music", "recent", "artists", "albums", "genres", "audiobooks", "podcasts", "cd", "cd-play", "cd-import", "cd-cover", "about", "get-info", "equalizer", "mini"];
 
     /// <summary>The practice CD's converter: the usual one, else the copy in the project's tools\ffmpeg (build.cmd puts
     /// it beside the app, a Debug build doesn't). Null when neither is there: Import is then off with its reason.</summary>
@@ -96,6 +97,30 @@ public static class FakeIpod
             if (file.StartsWith(Root, StringComparison.OrdinalIgnoreCase) && file.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)) WriteSilence(file);
         }
         return Root;
+    }
+
+    /// <summary>Made-up backups of the practice iPod in <paramref name="folder"/>: a dozen of its own (the oldest with a few songs fewer and two podcast episodes) and one from who knows where.</summary>
+    internal static void MakeBackups(string folder, IpodModelResult model)
+    {
+        var guid = Convert.FromHexString(Guid);
+        var identity = IpodIdentity.For(Guid, null)!;
+        for (var i = 1; i <= 14; i++)
+        {
+            var made = DateTime.Today.AddDays(-i * 3).AddHours(9 + i % 9).AddMinutes(i * 7 % 60);
+            var backup = IpodBackup.Create(IpodDevice.TryOpen(Root)!, folder, made);
+            var list = IpodSongList.PathOn(backup);
+            if (i == 14)
+            {
+                var document = ITunesDbDocument.Load(File.ReadAllBytes(list));
+                // Two podcast episodes; the first one's file is gone from the iPod.
+                document.UpdateTracks([new IpodTrackUpdate(4) { Kind = IpodMediaKind.Podcast }, new IpodTrackUpdate(5) { Kind = IpodMediaKind.Podcast }]);
+                File.Delete(IpodDevice.LocationToPath(Root, ITunesDbReader.Read(File.ReadAllBytes(list)).Tracks.Single(x => x.TrackId == 4).Location!));
+                document.RemoveTracks([1u, 2u, 3u]);
+                File.WriteAllBytes(list, document.Write(guid));
+            }
+            if (i == 9) File.WriteAllBytes(list, ITunesDbDocument.Load(File.ReadAllBytes(list)).Write(new byte[8]));    // signed for no known iPod
+            else IpodBackupStore.LabelNew(backup, identity, model.DisplayName, i % 5 == 0 ? IpodBackupReason.Manual : i % 4 == 0 ? IpodBackupReason.Removal : IpodBackupReason.Sync);
+        }
     }
 
     private static void WriteSilence(string path)
@@ -178,15 +203,17 @@ public sealed class PracticeIpodAccess : IIpodAccess
     private readonly IpodAccess _inner;
 
     /// <param name="model">The model the page is told this is (<see cref="FakeIpod.ModelFor"/>).</param>
-    public PracticeIpodAccess(string devicesFolder, IpodModelResult model)
+    public PracticeIpodAccess(Wheelhouse.Core.Library.MusicLibrary library, string devicesFolder, IpodModelResult model)
     {
+        var backups = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(devicesFolder))!, "backups");
+        if (App.PracticeOpen is "ipod-backups" or "ipod-restore") FakeIpod.MakeBackups(backups, model);
+        IpodGuid Guid(string _) => new(FakeIpod.Guid, "practice", GuidCheck.Unchecked);
         var records = new IpodDeviceRecordStore(devicesFolder);
         _inner = new IpodAccess(records, new NoRunner(),
-            _ => new IpodGuid(FakeIpod.Guid, "practice", GuidCheck.Unchecked),
+            Guid,
             _ => model,
             _ => Ejected,
-            new IpodPlaylistRemover(records, _ => new IpodGuid(FakeIpod.Guid, "practice", GuidCheck.Unchecked), _ => model,
-                Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(devicesFolder))!, "backups")));
+            new IpodPlaylistRemover(records, Guid, _ => model, backups), new IpodBackups(library, records, Guid, _ => model, backups));
     }
 
     public const string Ejected = "This is a practice iPod for screenshots, so there's nothing to eject.";
@@ -237,6 +264,7 @@ public sealed class PracticeIpodAccess : IIpodAccess
 
     public IpodWorkResult RemoveFromIpod(string root, string identity, IReadOnlyList<IpodPlaylistToRemove> playlists, IReadOnlyList<IpodSongToRemove> songs,
         IProgress<IpodSyncProgress>? progress, CancellationToken ct) => _inner.RemoveFromIpod(root, identity, playlists, songs, progress, ct);
+    public IIpodBackups? Backups => _inner.Backups;
     public bool AllowPlaylist(string identity, long libraryPlaylistId) => _inner.AllowPlaylist(identity, libraryPlaylistId);
     public bool SaveImported(string identity, IpodImportNotes notes) => _inner.SaveImported(identity, notes);
 

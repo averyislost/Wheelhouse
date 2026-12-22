@@ -113,10 +113,11 @@ public sealed partial class IpodPageViewModel
         }
     }
 
-    private bool _resultIsOfContents;
-    /// <summary>The result and its problems are on the tab in front. What an import or removal says is only on On This iPod;
-    /// the rest is on both, as Sync… and Eject are above the tabs.</summary>
-    public bool ShowsResult => !string.IsNullOrEmpty(_resultText) && (_showsContents || !_resultIsOfContents);
+    /// <summary>The one tab the result belongs to; null = every tab.</summary>
+    private IpodPageTab? _resultTab;
+    /// <summary>The result and its problems are on the tab in front. What an import or removal says is only on On This iPod, what a backup or
+    /// restore says only on Backups; the rest is on all, as Sync… and Eject are above the tabs.</summary>
+    public bool ShowsResult => !string.IsNullOrEmpty(_resultText) && (_resultTab is null || _resultTab == _tab);
 
     private bool _resultIsProblem;
     /// <summary>The result line reports a failure (the sync didn't happen, crashed, needs Start fresh) or an "updated,
@@ -129,9 +130,9 @@ public sealed partial class IpodPageViewModel
     public bool LastSyncFailed { get => _lastSyncFailed; private set => Set(ref _lastSyncFailed, value); }
 
     /// <summary>Sets the result line and whether it reports a problem, together.</summary>
-    private void ShowResult(string? text, bool problem, bool ofContents = false)
+    private void ShowResult(string? text, bool problem, IpodPageTab? only = null)
     {
-        _resultIsOfContents = ofContents;
+        _resultTab = only;
         ResultText = text;
         ResultIsProblem = problem;
         OnPropertyChanged(nameof(ShowsResult));   // also when the same words now belong to another tab
@@ -253,10 +254,16 @@ public sealed partial class IpodPageViewModel
             Finished?.Invoke(this, EventArgs.Empty);
             return;
         }
-        if (eject && load is not null)
+        if (outcome.Result is { Synced: true } && load is not null)
         {
+            // Before ejecting: which backups are this iPod's is known from the iPod.
             await load.ConfigureAwait(true);
             if (_disposed) return;
+            await CleanUpAfterSyncAsync().ConfigureAwait(true);
+            if (_disposed) return;
+        }
+        if (eject && load is not null)
+        {
             // A newer load (or another sync) can still be running: don't eject under it, and say so.
             if (CanEject) await EjectAsync().ConfigureAwait(true);
             else ResultText = ResultText is { Length: > 0 } line ? line + " " + IpodPageText.EjectSkipped : IpodPageText.EjectSkipped;

@@ -17,13 +17,20 @@ public sealed class IpodAccess : IIpodAccess
     private readonly IpodPlaylistRemover? _remover;
     private readonly object _choicesLock = new();
 
+    public IIpodBackups? Backups { get; }
+
     /// <param name="resolveGuid">Usually root => IpodDevice.TryOpen(root)?.ResolveFirewireGuid() (the same one the runner gets).</param>
     /// <param name="identifyModel">Usually root => IpodDevice.TryOpen(root)?.IdentifyModel() (the same one the runner gets).</param>
     /// <param name="eject">The App's DriveEject.Eject; tests pass a fake.</param>
+    /// <param name="backups">The Backups tab's work; null = not offered.</param>
     /// <param name="remover">Takes playlists off the iPod; null = not offered (it answers so).</param>
     public IpodAccess(IpodDeviceRecordStore records, IIpodSyncRunner runner,
-        Func<string, IpodGuid?> resolveGuid, Func<string, IpodModelResult> identifyModel, Func<string, string?> eject, IpodPlaylistRemover? remover = null)
+        Func<string, IpodGuid?> resolveGuid, Func<string, IpodModelResult> identifyModel, Func<string, string?> eject, IpodPlaylistRemover? remover = null,
+        IpodBackups? backups = null)
     {
+        Backups = backups;
+        // A restore changes the notes, so it waits its turn like a sync.
+        if (backups is not null) backups.OneAtATime = work => WithChoicesLock(work);
         _remover = remover;
         _records = records;
         _runner = runner;

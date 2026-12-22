@@ -18,6 +18,13 @@ public sealed class BoolToVisibilityConverter : IValueConverter
         value is Visibility v && v == Visibility.Visible;
 }
 
+/// <summary>For a group of radio buttons: only choosing one is passed on. The one that loses its mark says nothing, or it could undo the choice.</summary>
+public sealed class PickedConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value is true;
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => value is true ? true : Binding.DoNothing;
+}
+
 /// <summary>Null or empty → Collapsed.</summary>
 public sealed class NotEmptyToVisibilityConverter : IValueConverter
 {

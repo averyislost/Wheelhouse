@@ -6,7 +6,9 @@ namespace Wheelhouse.Presentation.ViewModels;
 
 /// <summary>What keeps an iPod's page busy.</summary>
 /// <remarks><see cref="Remove"/>: playlists and/or songs taken off the iPod.</remarks>
-public enum IpodWork { Sync, Import, Remove }
+public enum IpodWork { Sync, Import, Remove, BackUp, Restore }
+
+public enum IpodPageTab { Sync, Contents, Backups }
 
 /// <summary>
 /// The On This iPod tab: when its lists are made again, and running what it starts (importing songs and playlists, removing
@@ -21,34 +23,37 @@ public sealed partial class IpodPageViewModel
     /// <summary>The On This iPod tab.</summary>
     public IpodContentsViewModel Contents { get; }
 
-    private bool _showsContents;
-    /// <summary>The On This iPod tab is in front.</summary>
+    private IpodPageTab _tab;
+
+    private void Show(IpodPageTab tab)
+    {
+        if (_tab == tab) return;
+        _tab = tab;
+        foreach (var name in new[] { nameof(ShowsSync), nameof(ShowsContents), nameof(ShowsBackups), nameof(ShowsResult), nameof(ShowsSyncButton),
+            nameof(ShowsContentsButtons), nameof(ShowsBackupsButtons) }) OnPropertyChanged(name);
+        if (ShowsContents && _contentsStale) ScheduleContents();
+        if (ShowsBackups && _backupsStale) ScheduleBackups();
+    }
+
+    /// <summary>The On This iPod tab is in front. (The tab buttons set false when another is chosen, before or after that one is set.)</summary>
     public bool ShowsContents
     {
-        get => _showsContents;
-        set
-        {
-            if (!Set(ref _showsContents, value)) return;
-            OnPropertyChanged(nameof(ShowsSync));
-            OnPropertyChanged(nameof(ShowsResult));
-            OnPropertyChanged(nameof(ShowsSyncButton));
-            OnPropertyChanged(nameof(ShowsContentsButtons));
-            if (value && _contentsStale) ScheduleContents();
-        }
+        get => _tab == IpodPageTab.Contents;
+        set { if (value) Show(IpodPageTab.Contents); else if (ShowsContents) Show(IpodPageTab.Sync); }
     }
 
     /// <summary>The Sync tab is in front.</summary>
-    public bool ShowsSync { get => !_showsContents; set => ShowsContents = !value; }
+    public bool ShowsSync { get => _tab == IpodPageTab.Sync; set { if (value) Show(IpodPageTab.Sync); } }
 
     /// <summary>The header shows Sync… (only on the Sync tab; Stop takes its place while anything runs).</summary>
-    public bool ShowsSyncButton => !_showsContents && !IsSyncing;
+    public bool ShowsSyncButton => ShowsSync && !IsSyncing;
     /// <summary>The header shows Remove from iPod… and Import… (only on the On This iPod tab, and not while anything runs).</summary>
-    public bool ShowsContentsButtons => _showsContents && !IsSyncing;
+    public bool ShowsContentsButtons => ShowsContents && !IsSyncing;
 
     /// <summary>Compares the iPod with the library again, in the background; later, if the tab can't be seen now.</summary>
     private void ScheduleContents()
     {
-        if (!_showsContents || !IsActive || IsSyncing || IsLoading || _look is not { } look)
+        if (!ShowsContents || !IsActive || IsSyncing || IsLoading || _look is not { } look)
         {
             _contentsStale = true;
             return;
@@ -175,12 +180,12 @@ public sealed partial class IpodPageViewModel
         Track(allow);
         await allow.ConfigureAwait(true);
         if (_disposed || IsSyncing) return;   // a sync started meanwhile reads the record itself, and the reload after it
-        ShowResult(error ?? IpodPageText.Allowed(playlist.Name), problem: error is not null, ofContents: true);
+        ShowResult(error ?? IpodPageText.Allowed(playlist.Name), problem: error is not null, only: IpodPageTab.Contents);
         Problems = [];
         await LoadAsync().ConfigureAwait(true);
     }
 
-    /// <summary>Runs one import or removal like a sync, shows how it ended and reads the iPod again.</summary>
+    /// <summary>Runs one import, removal, backup or restore like a sync, shows how it ended and reads the iPod again.</summary>
     private async Task RunWorkAsync(IpodWork kind, string step, Func<IProgress<IpodSyncProgress>, CancellationToken, IpodWorkResult> work, Action? whenDone = null)
     {
         if (WhyNotRead() is not null) return;
@@ -205,10 +210,10 @@ public sealed partial class IpodPageViewModel
             {
                 var failed = !result.Done && !cts.IsCancellationRequested;
                 LastSyncFailed = failed;
-                ShowResult(result.Message, problem: failed, ofContents: true);
+                ShowResult(result.Message, problem: failed, only: kind is IpodWork.BackUp or IpodWork.Restore ? IpodPageTab.Backups : IpodPageTab.Contents);
                 Problems = result.Problems;
                 whenDone?.Invoke();
-                _contentsStale = true;
+                (_contentsStale, _backupsStale) = (true, true);
                 if (!IsUnplugged) load = LoadAsync();
             }
             IsSyncing = false;

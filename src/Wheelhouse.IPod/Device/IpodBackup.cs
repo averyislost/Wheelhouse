@@ -31,6 +31,7 @@ public static class IpodBackup
         }
         // Only a complete copy gets the final name, so a half-finished backup is never mistaken for a good one.
         Directory.Move(partial, target);
+        IpodBackupStore.NoteMade(target);
         return target;
     }
 

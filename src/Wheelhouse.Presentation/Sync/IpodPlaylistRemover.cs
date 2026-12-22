@@ -36,7 +36,7 @@ public sealed class IpodPlaylistRemover(IpodDeviceRecordStore records, Func<stri
         IProgress<IpodSyncProgress>? progress = null, CancellationToken ct = default, IReadOnlyList<IpodSongToRemove>? songs = null)
     {
         songs ??= [];
-        using var session = new IpodWriteSession(root, records, resolveGuid, identifyModel, backupRoot, progress);
+        using var session = new IpodWriteSession(root, records, resolveGuid, identifyModel, backupRoot, progress, IpodBackupReason.Removal);
         var saved = false;
         try
         {

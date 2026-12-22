@@ -53,4 +53,6 @@ public interface IIpodAccess
     string? CoverHash(Track track);
     /// <summary>Whether the iPod is still there (its iPod_Control folder exists).</summary>
     bool IsPresent(string root);
+    /// <summary>The backups on this PC (the Backups tab); null = not offered.</summary>
+    IIpodBackups? Backups => null;
 }

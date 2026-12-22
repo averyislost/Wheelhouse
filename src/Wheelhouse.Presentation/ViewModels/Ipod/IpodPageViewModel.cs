@@ -103,6 +103,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         TickAllCommand = new RelayCommand(p => SetListTicked(p, true), p => CanSetListTicked(p, true));
         UntickAllCommand = new RelayCommand(p => SetListTicked(p, false), p => CanSetListTicked(p, false));
         Contents = new IpodContentsViewModel(this);
+        Backups = new IpodBackupsViewModel(this);
         PropertyChanged += OnOwnPropertyChanged;
         _library.Changed += OnLibraryChanged;
         _access.AlbumsAdded += OnAlbumsAdded;
@@ -326,6 +327,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         ScheduleTotal();
         ScheduleReplan();
         ScheduleContents();
+        ScheduleBackups();
     }
 
     private bool _isLoading;
@@ -425,6 +427,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(CanSync));
             OnPropertyChanged(nameof(ShowsSyncButton));
             OnPropertyChanged(nameof(ShowsContentsButtons));
+            OnPropertyChanged(nameof(ShowsBackupsButtons));
             RaiseListTickCommands();
             if (!value) CatchUp();
         }
@@ -453,6 +456,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         }
         if (_previewStale) ScheduleReplan();
         if (_contentsStale) ScheduleContents();
+        if (_backupsStale) ScheduleBackups();
     }
 
     // ---------- Notices ----------

@@ -241,6 +241,9 @@ public sealed partial class MainViewModel
             if (work.Contains(IpodWork.Remove)
                 && !_ui.Confirm("Stop removing from your iPod?", "Wheelhouse is removing playlists or songs from your iPod. Stop at the next safe point and close Wheelhouse? Nothing half-written is left on the iPod."))
                 return false;
+            if (work.Contains(IpodWork.Restore)
+                && !_ui.Confirm("Stop the restore?", "Wheelhouse is restoring your iPod's song list. Stop at the next safe point and close Wheelhouse? Nothing half-written is left on the iPod."))
+                return false;
             if (work.Contains(IpodWork.Import)
                 && !_ui.Confirm("Stop the import?", "Wheelhouse is importing from your iPod. Stop and close Wheelhouse? Songs already copied stay in your library."))
                 return false;

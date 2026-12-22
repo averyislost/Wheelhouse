@@ -1,20 +1,22 @@
+using Wheelhouse.IPod.Device;
 using Wheelhouse.Presentation.Mvvm;
 using Wheelhouse.Presentation.Sync;
 
 namespace Wheelhouse.Presentation.ViewModels;
 
 /// <summary>
-/// The window that Import… and Remove from iPod… on the On This iPod tab open, like the Sync Overview: what will be imported or
+/// The window that Import… and Remove from iPod… on the On This iPod tab and Restore… on the Backups tab open, like the Sync Overview: what will be imported or
 /// removed, each line opening to what it holds. Nothing happens until Import now or Remove now. The ticks are on the tab, so the
 /// lines here have none. UI thread only.
 /// </summary>
 public sealed class IpodContentsActionViewModel : IpodLinesViewModel
 {
     private IpodContentsActionViewModel(bool isRemove, string title, string question, IReadOnlyList<IpodOverviewNode> lines,
-        IReadOnlyList<string> notes, string? warning)
+        IReadOnlyList<string> notes, IReadOnlyList<string> warnings, string? confirm = null)
     {
         (IsRemove, Title, Question, Notes) = (isRemove, title, question, notes);
-        Warnings = warning is null ? [] : [warning];
+        Warnings = warnings;
+        ConfirmText = confirm ?? (isRemove ? "Remove now" : "Import now");
         ConfirmCommand = new RelayCommand(Confirm, () => !IsClosed);
         ShowLines(lines);
     }
@@ -23,11 +25,17 @@ public sealed class IpodContentsActionViewModel : IpodLinesViewModel
     public static IpodContentsActionViewModel ForImport(string ipodName, IReadOnlyList<IpodListedPlaylist> playlists, IReadOnlyList<IpodOnlySong> songs,
         int forPlaylists, string? folder, string? lacking) =>
         new(false, "Import from " + ipodName, IpodPageText.ImportQuestion(playlists.Count, songs),
-            IpodContentsPreview.Lines(playlists, songs, forPlaylists, IpodPreviewKind.Add), IpodPageText.ImportNotes(songs.Count, folder, lacking), null);
+            IpodContentsPreview.Lines(playlists, songs, forPlaylists, IpodPreviewKind.Add), IpodPageText.ImportNotes(songs.Count, folder, lacking), []);
 
     public static IpodContentsActionViewModel ForRemove(string ipodName, IReadOnlyList<IpodListedPlaylist> playlists, IReadOnlyList<IpodOnlySong> songs) =>
         new(true, "Remove from " + ipodName, IpodPageText.RemoveTitle(playlists, songs),
-            IpodContentsPreview.Lines(playlists, songs, 0, IpodPreviewKind.Remove), IpodPageText.RemoveNotes(playlists, songs), IpodPageText.RemoveWarning(songs.Count));
+            IpodContentsPreview.Lines(playlists, songs, 0, IpodPreviewKind.Remove), IpodPageText.RemoveNotes(playlists, songs),
+            IpodPageText.RemoveWarning(songs.Count) is { } warning ? [warning] : []);
+
+    /// <summary>Restore… on the Backups tab.</summary>
+    public static IpodContentsActionViewModel ForRestore(string ipodName, IpodBackupInfo backup, IpodRestorePlan plan, IReadOnlySet<ulong> filesDeleted, bool entireLibrary) =>
+        new(false, "Restore " + ipodName, IpodBackupText.RestoreQuestion(backup, plan), IpodBackupText.RestoreLines(plan, filesDeleted),
+            IpodBackupText.RestoreNotes(entireLibrary), IpodBackupText.RestoreWarnings(plan, filesDeleted), "Restore now");
 
     /// <summary>A removal, else an import.</summary>
     public bool IsRemove { get; }
@@ -37,10 +45,10 @@ public sealed class IpodContentsActionViewModel : IpodLinesViewModel
     public IReadOnlyList<string> Notes { get; }
     /// <summary>Said in the notice box: songs that will be gone for good.</summary>
     public IReadOnlyList<string> Warnings { get; }
-    public string ConfirmText => IsRemove ? "Remove now" : "Import now";
+    public string ConfirmText { get; }
 
     public RelayCommand ConfirmCommand { get; }
-    /// <summary>Import now or Remove now was pressed; false = Cancel.</summary>
+    /// <summary>Import now, Remove now or Restore now was pressed; false = Cancel.</summary>
     public bool Accepted { get; private set; }
 
     public bool IsClosed { get; private set; }
