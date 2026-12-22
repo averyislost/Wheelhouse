@@ -171,6 +171,7 @@ public static class IpodTests
         IpodModelSyncTests.Run(t, dir);
         IpodDescriptionTests.Run(t);
         IpodPictureTests.Run(t);
+        IpodFinishTests.Run(t);          // the picture in the iPod's own colour
         ConversionRuleTests.Run(t);
         IpodFormatRulesTests.Run(t);
         ConversionQueueTests.Run(t);

@@ -165,7 +165,8 @@
 
                 <!-- iPod picture for this model (Controls/IpodPicture.xaml). -->
                 <!-- Row 0 only: spanning the empty second row would give that row height (a gap) in the wide layout. -->
-                <ContentControl Style="{StaticResource IpodPictureStyle}" Content="{Binding PictureShape}" VerticalAlignment="Top" />
+                <ContentControl Style="{StaticResource IpodPictureStyle}" Content="{Binding PictureShape}" VerticalAlignment="Top"
+                                c:IpodPaint.Colors="{Binding PictureColors}" />
 
                 <StackPanel Grid.Column="1" Margin="20,2,16,0" VerticalAlignment="Top">
                     <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />

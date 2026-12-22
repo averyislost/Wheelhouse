@@ -165,6 +165,7 @@ public static class IpodPageLoadTests
         t.True("page: an unrecognised iPod has no model line and Sync stays off", page.ModelLine == "" && !page.CanSync
             && page.SyncOffReason == "Wheelhouse doesn't recognise this iPod, so it won't change anything on it.", page.SyncOffReason);
         t.Equal("page: an unrecognised iPod gets the generic picture", IpodPictureShape.Generic, page.PictureShape);
+        t.True("page: an unrecognised iPod keeps the usual greys", page.PictureColors is null);
 
         access.ChangeLook = null;
         await TestPage.LoadAsync(page);
@@ -172,6 +173,7 @@ public static class IpodPageLoadTests
         t.True("page: an iPod classic may sync", page.CanSync && page.SyncOffReason is null && page.Notices.All(n => n.StartsWith("First time with"))
             && page.ModelLine.StartsWith("iPod classic"), page.SyncOffReason);
         t.Equal("page: an iPod classic gets the classic picture", IpodPictureShape.Classic, page.PictureShape);
+        t.True("page: an iPod classic is painted in its own colour", page.PictureColors is not null);
     }
 
     /// <summary>A record that is busy at first never gets its saved choices overwritten, and isn't shown as a new iPod.</summary>
