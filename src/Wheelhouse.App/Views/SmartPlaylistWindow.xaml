@@ -112,7 +112,7 @@
                                             <Border.Effect>
                                                 <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.22" Color="Black" />
                                             </Border.Effect>
-                                            <ListBox ItemsSource="{Binding Suggestions}" SelectedItem="{Binding SelectedSuggestion}" Focusable="False"
+                                            <ListBox VirtualizingPanel.ScrollUnit="{DynamicResource ListScrollUnit}" ItemsSource="{Binding Suggestions}" SelectedItem="{Binding SelectedSuggestion}" Focusable="False"
                                                      Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}"
                                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                      ItemContainerStyle="{StaticResource SuggestionItem}" PreviewMouseLeftButtonUp="OnSuggestionClick" />

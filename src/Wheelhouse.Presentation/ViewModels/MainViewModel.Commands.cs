@@ -95,6 +95,7 @@ public sealed partial class MainViewModel
     public RelayCommand PlayPauseCommand { get; private set; } = null!;
     public RelayCommand PlaybackSettingsCommand { get; private set; } = null!;
     public RelayCommand ToggleVisualizerCommand { get; private set; } = null!;
+    public RelayCommand ToggleSmoothScrollingCommand { get; private set; } = null!;
     public RelayCommand NewSmartPlaylistCommand { get; private set; } = null!;
     public RelayCommand EditSmartPlaylistCommand { get; private set; } = null!;
     public RelayCommand NextCommand { get; private set; } = null!;
@@ -133,6 +134,7 @@ public sealed partial class MainViewModel
         PlayPauseCommand = new RelayCommand(PlayPause);
         PlaybackSettingsCommand = new RelayCommand(OpenPlaybackSettings);
         ToggleVisualizerCommand = new RelayCommand(() => ShowVisualizer = !ShowVisualizer);
+        ToggleSmoothScrollingCommand = new RelayCommand(() => SmoothScrolling = !SmoothScrolling);
         NextCommand = new RelayCommand(Next);
         PreviousCommand = new RelayCommand(Previous);
         ToggleShuffleCommand = new RelayCommand(() => Shuffle = !Shuffle);

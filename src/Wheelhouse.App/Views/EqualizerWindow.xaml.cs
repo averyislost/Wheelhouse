@@ -11,7 +11,7 @@ using Wheelhouse.Presentation.ViewModels;
 namespace Wheelhouse.App.Views;
 
 /// <summary>
-/// The Equalizer window (View ▸ Equalizer…, Ctrl+Alt+E). Not modal; <see cref="Services.WpfUiServices.ShowEqualizer"/>
+/// The Equalizer window (Edit ▸ Equalizer…, Ctrl+Alt+E). Not modal; <see cref="Services.WpfUiServices.ShowEqualizer"/>
 /// keeps one. View wiring only: the rules (the drop-down's lines, where it opens, saving) are the view model's.
 /// </summary>
 public partial class EqualizerWindow : Window

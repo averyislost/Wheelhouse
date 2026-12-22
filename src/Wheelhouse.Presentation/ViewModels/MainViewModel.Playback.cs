@@ -60,6 +60,19 @@ public sealed partial class MainViewModel
         }
     }
 
+    /// <summary>View ▸ Smooth Scrolling: the mouse wheel glides (the App's <c>SmoothScrolling</c> follows this).</summary>
+    public bool SmoothScrolling
+    {
+        get => _settings.SmoothScrolling;
+        set
+        {
+            if (_settings.SmoothScrolling == value) return;
+            _settings.SmoothScrolling = value;
+            OnPropertyChanged();
+            SaveSettings();
+        }
+    }
+
     public bool IsPlaying
     {
         get => _isPlaying;

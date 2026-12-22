@@ -133,6 +133,11 @@ public partial class App : Application
         _viewModel = new MainViewModel(_library, scanner, editor, _player, ui, settings, settingsStore);
         _viewModel.ThemeChanged += (_, theme) => ApplyTheme(theme);
         _viewModel.AccentChanged += (_, accent) => ApplyAccent(accent);
+        Controls.SmoothScrolling.Start(settings.SmoothScrolling);
+        _viewModel.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(MainViewModel.SmoothScrolling)) Controls.SmoothScrolling.Set(_viewModel.SmoothScrolling);
+        };
 
         // iPods: the sidebar's DEVICES list and the sync page. Nothing here touches an iPod until one is plugged in,
         // and the app starts the same without one.

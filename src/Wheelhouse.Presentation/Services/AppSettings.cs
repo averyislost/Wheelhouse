@@ -34,6 +34,8 @@ public sealed class AppSettings
     public bool ShowUpNext { get; set; } = true;
     /// <summary>Now Playing shows the visualizer (true) or the song's audio format (false).</summary>
     public bool ShowVisualizer { get; set; } = true;
+    /// <summary>The mouse wheel glides instead of jumping (View ▸ Smooth Scrolling). Older settings files don't have it: on.</summary>
+    public bool SmoothScrolling { get; set; } = true;
     /// <summary>What the clickable time in Now Playing shows (see <see cref="NowPlayingDisplay"/>).</summary>
     public NowPlayingTimeMode NowPlayingTime { get; set; } = NowPlayingTimeMode.Remaining;
     /// <summary>What Now Playing's second line shows.</summary>

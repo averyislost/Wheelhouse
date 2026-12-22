@@ -70,6 +70,7 @@
                 </MenuItem>
                 <MenuItem Header="Remove from _Library…" Command="{Binding RemoveFromLibraryCommand}" IsEnabled="{Binding ShowsSongs}" />
                 <Separator />
+                <MenuItem Header="_Equalizer…" Command="{Binding EqualizerCommand}" InputGestureText="Ctrl+Alt+E" />
                 <MenuItem Header="Playback _Settings…" Command="{Binding PlaybackSettingsCommand}" InputGestureText="Ctrl+," />
             </MenuItem>
             <MenuItem Header="_View">
@@ -101,8 +102,8 @@
                         </DataTemplate>
                     </MenuItem.ItemTemplate>
                 </MenuItem>
+                <MenuItem Header="Smoo_th Scrolling" Command="{Binding ToggleSmoothScrollingCommand}" IsChecked="{Binding SmoothScrolling, Mode=OneWay}" />
                 <Separator />
-                <MenuItem Header="_Equalizer…" Command="{Binding EqualizerCommand}" InputGestureText="Ctrl+Alt+E" />
                 <MenuItem Header="_Mini Player" Command="{Binding ShowMiniPlayerCommand}" InputGestureText="Ctrl+Shift+M" />
             </MenuItem>
             <MenuItem Header="_Controls">
@@ -795,7 +796,7 @@
                                Text="Drag to reorder, or drag songs here. Right-click songs in your library for Play Next or Add to Up Next." />
 
                     <Grid>
-                        <ListBox x:Name="UpNextList" ItemsSource="{Binding UpNext}" Background="Transparent" BorderThickness="0" Margin="6,0"
+                        <ListBox x:Name="UpNextList" VirtualizingPanel.ScrollUnit="{DynamicResource ListScrollUnit}" ItemsSource="{Binding UpNext}" Background="Transparent" BorderThickness="0" Margin="6,0"
                                  Foreground="{DynamicResource TextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  AllowDrop="True" PreviewMouseLeftButtonDown="OnUpNextMouseDown" PreviewMouseMove="OnUpNextMouseMove"
                                  DragOver="OnUpNextDragOver" DragLeave="OnUpNextDragLeave" Drop="OnUpNextDrop"

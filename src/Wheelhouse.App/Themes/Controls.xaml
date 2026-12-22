@@ -8,6 +8,8 @@
     <FontFamily x:Key="UiFont">Segoe UI</FontFamily>
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
     <sys:Boolean x:Key="True">True</sys:Boolean>
+    <!-- Lists scroll by whole rows, or by pixels with View ▸ Smooth Scrolling on (Controls/SmoothScrolling sets it). -->
+    <ScrollUnit x:Key="ListScrollUnit">Item</ScrollUnit>
 
     <!-- Icon shapes (24x24 grid), drawn with strokes or fills -->
     <Geometry x:Key="IconPrevious">M5,5 H7.5 V19 H5 Z M20,5 V19 L9,12 Z</Geometry>
@@ -1338,6 +1340,7 @@
         <Setter Property="Padding" Value="2" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.ScrollUnit" Value="{DynamicResource ListScrollUnit}" />
         <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
         <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
@@ -1494,6 +1497,7 @@
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.ScrollUnit" Value="{DynamicResource ListScrollUnit}" />
         <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
         <!-- Typing jumps through MainWindow's "type to jump" (sort keys), not WPF's own text search -->
@@ -1557,6 +1561,7 @@
         <Setter Property="EnableRowVirtualization" Value="True" />
         <Setter Property="EnableColumnVirtualization" Value="True" />
         <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.ScrollUnit" Value="{DynamicResource ListScrollUnit}" />
         <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
         <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
         <Setter Property="ColumnHeaderStyle">

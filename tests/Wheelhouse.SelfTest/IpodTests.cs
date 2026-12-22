@@ -150,6 +150,7 @@ public static class IpodTests
         PaneLayoutTests.Run(t);   // not iPod, but part of the everyday `-- --ipod` run
         PracticeModeTests.Run(t);
         MenuStateTests.Run(t);
+        SmoothScrollingTests.Run(t);
         ToolbarLayoutTests.Run(t);
         MediaControlsTests.Run(t);    // Windows' media controls: the song, the buttons, the position
         MiniPlayerTests.Run(t);       // the mini player: where it opens, its keys, the switch
