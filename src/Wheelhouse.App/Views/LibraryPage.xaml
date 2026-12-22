@@ -124,11 +124,7 @@
         </Grid.RowDefinitions>
 
         <Border Padding="20,16,20,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-            <StackPanel Orientation="Horizontal">
-                <Button Style="{StaticResource LinkButton}" Content="‹ Genres" Command="{Binding BackCommand}" Margin="0,0,14,0" VerticalAlignment="Center"
-                        Visibility="{Binding IsInGenre, Converter={StaticResource BoolToVis}}" />
-                <TextBlock Text="{Binding Title}" FontSize="22" FontWeight="Bold" />
-            </StackPanel>
+            <TextBlock Text="{Binding Title}" FontSize="22" FontWeight="Bold" />
         </Border>
 
         <ScrollViewer x:Name="Scroller" Grid.Row="1" CanContentScroll="True" Focusable="False"

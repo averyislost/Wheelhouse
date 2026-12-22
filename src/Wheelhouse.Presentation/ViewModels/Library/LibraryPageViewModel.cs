@@ -11,7 +11,7 @@ public enum PageMove { Left, Right, Up, Down }
 /// <summary>New rows for the view. On <see cref="RowSlideKind.Open"/> the slide's rows are in <paramref name="Rows"/>; on
 /// <see cref="RowSlideKind.Close"/> they are in the rows shown until now.</summary>
 /// <param name="Anchor">The tile that must not move on screen; null = keep the scroll position as it is.</param>
-/// <param name="ScrollTo">Go to this position instead (a genre opened or left).</param>
+/// <param name="ScrollTo">Go to this position instead (a tile opened at the top).</param>
 public sealed record RowsUpdate(IReadOnlyList<PageRow> Rows, LibraryTile? Anchor, RowSlideKind Slide = RowSlideKind.None,
     int SlideFirst = -1, int SlideCount = 0, double? ScrollTo = null);
 
@@ -22,29 +22,26 @@ public sealed class LibraryPageViewModel : ObservableObject
     private readonly Action<IReadOnlyList<Track>, int, string> _play;
     private readonly HashSet<long> _selected = [];
     private IReadOnlyList<LibraryTile> _all = [];
-    private LibraryTile? _genre, _open, _openAlbum, _cursorTile;
+    private LibraryTile? _open, _openAlbum, _cursorTile;
     private SongRow? _cursorSong;
     private string _status = "";
     private long _selectFrom;
     private int _column;
-    private double _width = 1000, _genresOffset;
+    private double _width = 1000;
 
     /// <param name="play">Plays a list from a place in it, under a name.</param>
     public LibraryPageViewModel(LibraryPageKind kind, string title, Func<Track, TrackRowViewModel> row, Action<IReadOnlyList<Track>, int, string> play)
     {
         Kind = kind;
-        PageTitle = title;
+        Title = title;
         _row = row;
         _play = play;
-        BackCommand = new RelayCommand(() => Back());
     }
 
     public LibraryPageKind Kind { get; }
-    public string PageTitle { get; }
-    public RelayCommand BackCommand { get; }
+    public string Title { get; }
 
-    /// <summary>The tiles shown: the page's, or the open genre's albums.</summary>
-    public IReadOnlyList<LibraryTile> Tiles => _genre?.AlbumTiles ?? _all;
+    public IReadOnlyList<LibraryTile> Tiles => _all;
     public IReadOnlyList<PageRow> Rows { get; private set; } = [];
     public LibraryTile? Open => _open;
     /// <summary>The tile the keyboard is on, if any.</summary>
@@ -53,10 +50,6 @@ public sealed class LibraryPageViewModel : ObservableObject
     public IReadOnlyList<SongRow> SelectedSongRows => Rows.OfType<SongRow>().Where(r => r.IsSelected).ToList();
     /// <summary>The album whose songs are listed, if any.</summary>
     public LibraryTile? OpenAlbum => _open?.Album is not null ? _open : _openAlbum;
-    /// <summary>The genre whose albums replace the page; null = the genres themselves.</summary>
-    public LibraryTile? Genre => _genre;
-    public string Title => _genre?.Title ?? PageTitle;
-    public bool IsInGenre => _genre is not null;
     public bool IsEmpty => Tiles.Count == 0;
     public string EmptyText => Kind == LibraryPageKind.Audiobooks
         ? "No audiobooks to show.\n\nFiles ending in .m4b and files with the genre Audiobook appear here by themselves. For others, choose Audiobook as the media kind in Get Info."
@@ -64,12 +57,10 @@ public sealed class LibraryPageViewModel : ObservableObject
     /// <summary>Where the page is scrolled to; the view keeps it up to date.</summary>
     public double ScrollOffset { get; set; }
 
-    public string StatusText => _genre is { } g ? $"{g.Title}: {LibraryPageData.Counts(g.Groups.Count, g.Groups.Sum(a => a.TrackCount))}" : _status;
+    public string StatusText => _status;
 
     public event EventHandler<RowsUpdate>? RowsChanged;
     public event EventHandler? SelectionChanged;
-    /// <summary>The status line changed without a refresh (a genre opened or left).</summary>
-    public event EventHandler? StatusChanged;
     /// <summary>Scroll this row into view.</summary>
     public event EventHandler<int>? ShowRowRequested;
 
@@ -81,17 +72,15 @@ public sealed class LibraryPageViewModel : ObservableObject
         LibraryTile? Again(LibraryTile? old, IReadOnlyList<LibraryTile> among) => old is null ? null : among.FirstOrDefault(n => n.Key == old.Key);
         _all = data.Tiles;
         _status = data.Status;
-        var hadGenre = _genre is not null;
-        _genre = Again(_genre, _all);
-        var lostGenre = hadGenre && _genre is null;
-        _open = lostGenre ? null : Again(_open, Tiles);
-        _openAlbum = _open is { Album: null } artist ? Again(_openAlbum, artist.AlbumTiles) : null;
+        _open = Again(_open, Tiles);
+        _openAlbum = _open is { Album: null } group ? Again(_openAlbum, group.AlbumTiles) : null;
         if (_open is not null) _open.IsOpen = true;
         if (_openAlbum is not null) _openAlbum.IsOpen = true;
-        _cursorTile = lostGenre ? null : Again(_cursorTile, Tiles) ?? Again(_cursorTile, _open is { Album: null } ? _open.AlbumTiles : []);
+        _cursorTile = Again(_cursorTile, Tiles) ?? Again(_cursorTile, _open is { Album: null } ? _open.AlbumTiles : []);
         if (_cursorTile is not null) _cursorTile.IsCursor = true;
-        Rebuild(_open, RowSlideKind.None, null, lostGenre ? _genresOffset : null);
-        RaisePage();
+        Rebuild(_open, RowSlideKind.None, null);
+        OnPropertyChanged(nameof(Tiles));
+        OnPropertyChanged(nameof(IsEmpty));
     }
 
     public void SetWidth(double width)
@@ -101,27 +90,12 @@ public sealed class LibraryPageViewModel : ObservableObject
         Rebuild(_open ?? _cursorTile, RowSlideKind.None, null);
     }
 
-    private void RaisePage()
-    {
-        OnPropertyChanged(nameof(Tiles));
-        OnPropertyChanged(nameof(Title));
-        OnPropertyChanged(nameof(IsInGenre));
-        OnPropertyChanged(nameof(IsEmpty));
-        StatusChanged?.Invoke(this, EventArgs.Empty);
-    }
-
     // ---------- Opening ----------
 
     public void Toggle(LibraryTile tile)
     {
         SetCursor(tile);
-        if (tile.Kind == TileKind.Genre)
-        {
-            _genresOffset = ScrollOffset;
-            ChangeGenre(tile, 0);
-            return;
-        }
-        var inside = _open is { Album: null } artist && artist.AlbumTiles.Contains(tile);
+        var inside = _open is { Album: null } group && group.AlbumTiles.Contains(tile);
         var old = inside ? _openAlbum : _open;
         if (old is not null) old.IsOpen = false;
         if (!inside && _openAlbum is not null) (_openAlbum.IsOpen, _openAlbum) = (false, null);
@@ -144,35 +118,15 @@ public sealed class LibraryPageViewModel : ObservableObject
         RowsChanged?.Invoke(this, new RowsUpdate(Rows, null, ScrollTo: top));
     }
 
-    /// <summary>From a genre's albums to the genres, at the same spot. False when there is nothing to go back to.</summary>
-    public bool Back()
-    {
-        if (_genre is not { } left) return false;
-        ChangeGenre(null, _genresOffset);
-        SetCursor(left);
-        return true;
-    }
-
-    private void ChangeGenre(LibraryTile? genre, double scrollTo)
-    {
-        if (_open is not null) (_open.IsOpen, _open) = (false, null);
-        if (_openAlbum is not null) (_openAlbum.IsOpen, _openAlbum) = (false, null);
-        _genre = genre;
-        SetCursor(null);
-        ClearSelection();
-        Rebuild(null, RowSlideKind.None, null, scrollTo);
-        RaisePage();
-    }
-
-    /// <summary>Esc: closes the innermost panel, else leaves the genre. False when there was nothing to do.</summary>
+    /// <summary>Esc: closes the innermost panel. False when there was nothing to do.</summary>
     public bool Escape()
     {
-        if ((_openAlbum ?? _open) is not { } tile) return Back();
+        if ((_openAlbum ?? _open) is not { } tile) return false;
         Toggle(tile);
         return true;
     }
 
-    private void Rebuild(LibraryTile? anchor, RowSlideKind slide, LibraryTile? panel, double? scrollTo = null)
+    private void Rebuild(LibraryTile? anchor, RowSlideKind slide, LibraryTile? panel)
     {
         var before = Rows;
         Rows = TileRows.Build(Tiles, _width, _open, _openAlbum, _row);
@@ -187,7 +141,7 @@ public sealed class LibraryPageViewModel : ObservableObject
         var (first, count) = panel is null ? (-1, 0) : TileRows.PanelOf(slide == RowSlideKind.Close ? before : Rows, panel);
         if (count == 0) slide = RowSlideKind.None;
         OnPropertyChanged(nameof(Rows));
-        RowsChanged?.Invoke(this, new RowsUpdate(Rows, anchor, slide, first, count, scrollTo));
+        RowsChanged?.Invoke(this, new RowsUpdate(Rows, anchor, slide, first, count));
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -252,7 +206,7 @@ public sealed class LibraryPageViewModel : ObservableObject
     public void PlayWhatIsHere()
     {
         if (Rows.OfType<SongRow>().FirstOrDefault(r => r.IsSelected) is { } song) PlaySong(song);
-        else if ((OpenAlbum ?? _open ?? _genre ?? Tiles.FirstOrDefault()) is { } tile) PlayTile(tile);
+        else if ((OpenAlbum ?? _open ?? Tiles.FirstOrDefault()) is { } tile) PlayTile(tile);
     }
 
     // ---------- Keys ----------

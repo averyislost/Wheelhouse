@@ -13,7 +13,7 @@ public abstract class PageRow(string key, double height) : ObservableObject
     public double Height { get; } = height;
 }
 
-/// <summary>Tiles next to each other. Level 0 = the page's, 1 = albums inside an artist's panel.</summary>
+/// <summary>Tiles next to each other. Level 0 = the page's, 1 = albums inside an artist's or genre's panel.</summary>
 public sealed class TileRow(string key, int level, int first, IReadOnlyList<LibraryTile> tiles, TileLayout layout)
     : PageRow(key, TileRows.TileTop + layout.TileWidth + TileRows.TileText + TileRows.TileGap)
 {

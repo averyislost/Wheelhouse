@@ -27,12 +27,6 @@ public partial class LibraryPage : UserControl
         Rows.PreviewMouseMove += OnMove;
         Rows.PreviewMouseLeftButtonUp += OnRelease;
         ContextMenuOpening += OnContextMenuOpening;
-        PreviewMouseDown += (_, e) =>
-        {
-            if (e.ChangedButton != MouseButton.XButton1 || _page is null) return;
-            _page.Back();
-            e.Handled = true;
-        };
         PreviewKeyDown += OnKeyDown;
         PreviewTextInput += OnTextInput;
     }

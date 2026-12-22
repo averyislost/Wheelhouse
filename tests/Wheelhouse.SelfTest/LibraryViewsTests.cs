@@ -510,18 +510,20 @@ public static class LibraryViewsTests
         var page = new LibraryPageViewModel(LibraryPageKind.Genres, "Genres", s => new TrackRowViewModel(s), (_, _, _) => { });
         RowsUpdate? last = null;
         page.RowsChanged += (_, u) => last = u;
+        page.SetWidth(1000);
         page.Show(data);
-        page.ScrollOffset = 320;
         page.Toggle(page.Tiles[0]);
-        t.True("genres: a click shows that genre's albums from the top", page is { IsInGenre: true, Title: "Jazz", Tiles.Count: 2 } && last!.ScrollTo == 0);
-        t.Equal("genres: … and its counts", "Jazz: 2 albums, 4 songs", page.StatusText);
-        page.Toggle(page.Tiles[0]);
-        t.True("genres: an album opens there", page.OpenAlbum?.Title == "Tie");
-        t.True("genres: Esc closes the album, then goes back", page.Escape() && page is { IsInGenre: true, Open: null } && page.Escape() && !page.IsInGenre);
-        t.True("genres: … to the same spot", last!.ScrollTo == 320 && page.Title == "Genres" && page.Tiles[0].IsCursor);
+        t.True("genres: a click slides a panel open under the genre, which stays put",
+            page.Open == page.Tiles[0] && page.Tiles.Count == 3 && last is { Slide: RowSlideKind.Open, SlideFirst: 1, SlideCount: 3, ScrollTo: null } && last.Anchor == page.Tiles[0]);
+        t.Equal("genres: … with its albums", "T0x3 [ T1x2 ]", Shape(page.Rows));
+        page.Toggle(page.Tiles[0].AlbumTiles[0]);
+        t.True("genres: an album slides open inside it", page.OpenAlbum?.Title == "Tie" && last!.Slide == RowSlideKind.Open);
+        t.Equal("genres: … with its songs", "T0x3 [ T1x2 [ s s ] ]", Shape(page.Rows));
+        t.True("genres: Esc closes the album, then the genre, both sliding", page.Escape() && page is { OpenAlbum: null, Open: not null } && last!.Slide == RowSlideKind.Close
+            && page.Escape() && page.Open is null && last!.Slide == RowSlideKind.Close && !page.Escape());
         page.Toggle(page.Tiles[2]);
         page.Show(LibraryPageData.Build(LibraryPageKind.Genres, songs.Take(5).ToList(), ""));
-        t.True("genres: a genre that is gone shows the genres again", !page.IsInGenre && page.Tiles.Count == 2);
+        t.True("genres: a genre that is gone closes", page.Open is null && page.Tiles.Count == 2);
     }
 
     private static void Newest(Check t)

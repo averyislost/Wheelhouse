@@ -108,7 +108,6 @@ public sealed partial class MainViewModel
         {
             var page = new LibraryPageViewModel(kind, title, Row, PlayFrom);
             page.SelectionChanged += (_, _) => { if (ReferenceEquals(page, CurrentTilePage)) SelectedRows = page.SelectedSongs.ToList(); };
-            page.StatusChanged += (_, _) => { if (ReferenceEquals(page, CurrentTilePage)) UpdateStatus(); };
             return page;
         }
     }
