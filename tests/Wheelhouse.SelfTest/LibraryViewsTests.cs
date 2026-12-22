@@ -208,6 +208,29 @@ public static class LibraryViewsTests
         await vm.WhenRefreshed;
         t.Equal("opening: also when another refresh takes over", "Gamma of 3", Opened());
 
+        // Cover Flow opens on the playing album, whichever one was in the middle before; a refresh then leaves it alone.
+        vm.ShowCoverFlowCommand.Execute(null);
+        await vm.WhenRefreshed;
+        Center("First");
+        vm.Refresh();
+        await vm.WhenRefreshed;
+        t.Equal("opening: a refresh keeps the album in the middle", "First", vm.CenterAlbum?.Title);
+        vm.ShowBrowserCommand.Execute(null);
+        await vm.WhenRefreshed;
+        opened.Clear();
+        vm.ShowCoverFlowCommand.Execute(null);
+        await vm.WhenRefreshed;
+        t.Equal("opening: Cover Flow opens on the playing album", "Last, Gamma of 2", $"{vm.CenterAlbum?.Title}, {Opened()}");
+        vm.SearchText = "Alpha";
+        vm.ShowBrowserCommand.Execute(null);
+        await vm.WhenRefreshed;
+        vm.ShowCoverFlowCommand.Execute(null);
+        await vm.WhenRefreshed;
+        t.Equal("opening: … unless the search leaves it out", "First", vm.CenterAlbum?.Title);
+        vm.SearchText = "";
+        vm.Refresh();
+        await vm.WhenRefreshed;
+
         await rig.Show(SourceKind.RecentlyAdded);
         opened.Clear();
         vm.ShowCoverFlowCommand.Execute(null);

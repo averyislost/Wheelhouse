@@ -104,6 +104,13 @@ public sealed class CoverFlowView : FrameworkElement
         if (Count == 0) return;
         index = Math.Clamp(index, 0, Count - 1);
         if (Math.Abs(index - _target) < 0.001) return;
+        if (!IsVisible)   // about to be shown: it opens on that album instead of sliding there
+        {
+            StopAnimation();
+            _position = _target = index;
+            Layout();
+            return;
+        }
         // Big jumps (e.g. dragging the scrubber across hundreds of albums) skip most of the travel.
         if (Math.Abs(index - _position) > 12) _position = index - Math.Sign(index - _position) * 6;
         _target = index;

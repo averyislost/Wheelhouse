@@ -462,8 +462,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             Albums = result.Albums.Select(a => new AlbumViewModel(a)).ToList();
             OnPropertyChanged(nameof(MaxCoverFlowIndex));
-            var idx = previousAlbumKey is null ? -1 : Albums.ToList().FindIndex(a => a.Key == previousAlbumKey);
-            if (idx < 0 && NowPlayingTrack is not null) idx = Albums.ToList().FindIndex(a => a.Key == NowPlayingTrack.AlbumKey);
+            // Cover Flow opens on the playing album; a refresh keeps the album that is in the middle.
+            int Find(string? key) => key is null ? -1 : _albums.ToList().FindIndex(a => a.Key == key);
+            var (first, second) = opening ? (NowPlayingTrack?.AlbumKey, previousAlbumKey) : (previousAlbumKey, NowPlayingTrack?.AlbumKey);
+            var idx = Find(first);
+            if (idx < 0) idx = Find(second);
             _coverFlowIndex = -1; // force change notification
             CoverFlowIndex = idx >= 0 ? idx : 0;
             ShowCenterAlbumTracks();
