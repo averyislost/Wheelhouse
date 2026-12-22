@@ -310,9 +310,9 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <!-- The bars, the small porthole or the song's audio format (Spot): a click switches or opens the big porthole. -->
+                            <!-- The bars, the small porthole or the song's audio format (Spot): a click goes on to the next. -->
                             <Border Width="70" Height="54" VerticalAlignment="Center" Background="Transparent" Cursor="Hand"
-                                    ToolTip="{Binding SpotToolTip}">
+                                    ToolTip="Click to switch between the bars, the porthole and the audio format">
                                 <Border.ContextMenu>
                                     <ContextMenu>
                                         <MenuItem Header="_Bars" Command="{Binding SetSpotCommand}" CommandParameter="Bars" IsChecked="{Binding SpotIsBars, Mode=OneWay}" />

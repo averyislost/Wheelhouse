@@ -115,12 +115,13 @@ public static class PortholeTests
             using (var vm = View(folder))
             {
                 vm.ClickSpotCommand.Execute(null);
-                t.True("click: bars → format", vm.SpotIsFormat && !vm.SpotIsBars && !vm.IsPortholeOpen);
+                t.True("click: bars → porthole", vm.SpotIsPorthole && !vm.SpotIsBars && !vm.IsPortholeOpen);
+                vm.ClickSpotCommand.Execute(null);
+                t.True("click: porthole → format; the big one stays closed", vm.SpotIsFormat && !vm.SpotIsPorthole && !vm.IsPortholeOpen);
                 vm.ClickSpotCommand.Execute(null);
                 t.True("click: format → bars", vm.SpotIsBars);
                 vm.SetSpotCommand.Execute("Porthole");
-                vm.ClickSpotCommand.Execute(null);
-                t.True("click: the small porthole opens the big one and stays", vm.SpotIsPorthole && vm.IsPortholeOpen);
+                vm.IsPortholeOpen = true;
                 vm.SetSpotCommand.Execute("nonsense");
                 t.True("menu: exactly one is ticked", vm.SpotIsPorthole && !vm.SpotIsBars && !vm.SpotIsFormat);
             }

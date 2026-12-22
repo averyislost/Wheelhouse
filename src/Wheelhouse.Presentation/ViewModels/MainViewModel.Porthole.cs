@@ -15,10 +15,12 @@ public sealed partial class MainViewModel
 
     private void CreatePortholeCommands()
     {
-        ClickSpotCommand = new RelayCommand(() =>
+        // Round in the menu's order. The big porthole opens only from View ▸ Porthole (averyislost).
+        ClickSpotCommand = new RelayCommand(() => Spot = Spot switch
         {
-            if (Spot == NowPlayingSpot.Porthole) IsPortholeOpen = true;
-            else Spot = Spot == NowPlayingSpot.Bars ? NowPlayingSpot.Format : NowPlayingSpot.Bars;
+            NowPlayingSpot.Bars => NowPlayingSpot.Porthole,
+            NowPlayingSpot.Porthole => NowPlayingSpot.Format,
+            _ => NowPlayingSpot.Bars,
         });
         SetSpotCommand = new RelayCommand(p => { if (Enum.TryParse<NowPlayingSpot>(p as string, out var spot)) Spot = spot; });
         TogglePortholeCommand = new RelayCommand(() => IsPortholeOpen = !IsPortholeOpen);
@@ -34,7 +36,7 @@ public sealed partial class MainViewModel
             if (!Enum.IsDefined(value) || Spot == value) return;
             _settings.NowPlayingShows = value.ToString();
             _settings.ShowVisualizer = value != NowPlayingSpot.Format;   // for an older Wheelhouse
-            foreach (var name in new[] { nameof(Spot), nameof(SpotIsBars), nameof(SpotIsPorthole), nameof(SpotIsFormat), nameof(SpotToolTip) }) OnPropertyChanged(name);
+            foreach (var name in new[] { nameof(Spot), nameof(SpotIsBars), nameof(SpotIsPorthole), nameof(SpotIsFormat) }) OnPropertyChanged(name);
             SaveSettings();
         }
     }
@@ -42,7 +44,6 @@ public sealed partial class MainViewModel
     public bool SpotIsBars => Spot == NowPlayingSpot.Bars;
     public bool SpotIsPorthole => Spot == NowPlayingSpot.Porthole;
     public bool SpotIsFormat => Spot == NowPlayingSpot.Format;
-    public string SpotToolTip => SpotIsPorthole ? "Click to open the big porthole" : "Click to switch between the visualizer and the audio format";
 
     private bool _isPortholeOpen;
     /// <summary>The big porthole covers the page. Not remembered; whatever shows a page closes it.</summary>
