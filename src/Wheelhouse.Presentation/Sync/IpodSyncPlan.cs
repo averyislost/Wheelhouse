@@ -122,6 +122,6 @@ public sealed record IpodSyncPlan
     public string SnapshotFingerprint { get; init; } = "";
     /// <summary>A plain-English warning for the page to show (for example when most synced songs have left the library), or null.</summary>
     public string? Warning { get; init; }
-    /// <summary>Space always left free on the iPod (docs/DECISIONS.md).</summary>
+    /// <summary>Space always left free on the iPod.</summary>
     public const long SpaceReserve = 100L * 1024 * 1024;
 }

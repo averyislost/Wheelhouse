@@ -55,7 +55,12 @@ Your library and settings stay on your PC, in `%LOCALAPPDATA%\Wheelhouse`. There
 | `src/Wheelhouse.App` | The WPF app |
 | `tests/Wheelhouse.SelfTest` | The checks: `dotnet run --project tests/Wheelhouse.SelfTest -- --ipod` needs no media files |
 
-What's next is in [docs/ROADMAP.md](docs/ROADMAP.md).
+## What's next
+
+- An installer
+- Importing ratings, play counts and playlists from MediaMonkey and iTunes
+- Looking up missing or messy song details
+- A "Repair this iPod" check
 
 ## Licence and credits
 

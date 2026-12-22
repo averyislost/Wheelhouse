@@ -2,7 +2,6 @@
 # Builds Wheelhouse's own small ffmpeg.exe: FFmpeg + LAME with only the parts Wheelhouse uses.
 # Run it with build-ffmpeg.cmd (it needs MSYS2 in C:\msys64, UCRT64 environment). It downloads nothing: the two source
 # archives below must already be in tools/ffmpeg/source/. The result is tools/ffmpeg/ffmpeg-small.exe + BUILDINFO.txt.
-# Design: docs/superpowers/specs/2026-12-11-small-ffmpeg-design.md
 set -euo pipefail
 
 FFMPEG_VERSION=9.1

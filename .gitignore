@@ -9,3 +9,6 @@ build-log.txt
 tools/ffmpeg/*
 !tools/ffmpeg/build-ffmpeg.sh
 !tools/ffmpeg/README.txt
+# Working notes: kept on this PC only, not in git.
+/docs/
+/CLAUDE.md

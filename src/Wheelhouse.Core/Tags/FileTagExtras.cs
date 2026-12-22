@@ -6,7 +6,7 @@ namespace Wheelhouse.Core.Tags;
 
 /// <summary>
 /// Tag values beyond the basic fields: ReplayGain / iTunNORM text, lyrics fingerprint, and the star rating
-/// stored in the file. Rating convention (see docs/DECISIONS.md): ID3v2 POPM (0-255, owner
+/// stored in the file. Rating convention: ID3v2 POPM (0-255, owner
 /// "Windows Media Player 9 Series", star steps 1/64/128/196/255), MP4 and Xiph comments a 0-100 RATING text.
 /// </summary>
 public static class FileTagExtras

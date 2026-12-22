@@ -7,7 +7,8 @@ rem Rarely needed: only when FFmpeg or LAME is updated, or Wheelhouse needs anot
 
 if not exist "C:\msys64\msys2_shell.cmd" (
     echo  MSYS2 isn't installed in C:\msys64. It's free from https://www.msys2.org
-    echo  Ask Claude to set it up again ^(Task 1 in docs\superpowers\plans\2026-12-11-small-ffmpeg.md^).
+    echo  After installing it, open "MSYS2 UCRT64" and run:
+    echo    pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-pkgconf make diffutils tar xz
     pause
     exit /b 1
 )
