@@ -36,6 +36,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private BrowserItem? _selectedGenre, _selectedArtist, _selectedAlbumItem;
     private bool _suppressBrowserRefresh;
     private int _refreshVersion;
+    private bool _viewModeUnannounced;   // the view was switched, but the window still shows the old one
+    private bool _openingView;   // Cover Flow or the browser was chosen: its list, once there, starts at the playing song
     private string _statusText = "";
     private string? _activity;
     private bool _isScanning;
@@ -139,14 +141,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void SetViewMode(LibraryViewMode mode)
     {
-        if (_selectedSource?.Kind != SourceKind.Music) SelectedSource = MusicSource;
+        var switching = IsMusicSource;   // from the one view to the other, not from a playlist or page
+        if (!switching) SelectedSource = MusicSource;
         if (_settings.ViewMode == mode) return;
         _settings.ViewMode = mode;
+        // The window keeps the old view until the new one's songs are ready, so it changes once instead of first showing
+        // the new view with the old view's songs.
+        _viewModeUnannounced = true;
+        if (!switching) AnnounceViewMode();
+        Refresh();
+    }
+
+    /// <summary>Tells the window of a view switch, if it hasn't been told yet.</summary>
+    private void AnnounceViewMode()
+    {
+        if (!_viewModeUnannounced) return;
+        _viewModeUnannounced = false;
         OnPropertyChanged(nameof(IsCoverFlowMode));
         OnPropertyChanged(nameof(IsBrowserMode));
         OnPropertyChanged(nameof(ShowCoverFlow));
         OnPropertyChanged(nameof(ShowBrowser));
-        Refresh();
     }
 
     // ================= Search =================
@@ -211,15 +225,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             if (_albums.Count == 0) value = 0;
             else value = Math.Clamp(value, 0, _albums.Count - 1);
+            var stepped = _coverFlowIndex >= 0;   // -1 = a refresh is putting it back (see RefreshCore)
             if (!Set(ref _coverFlowIndex, value)) return;
             OnPropertyChanged(nameof(CenterAlbum));
-            if (ShowCoverFlow) ShowCenterAlbumTracks();
+            if (!ShowCoverFlow) return;
+            ShowCenterAlbumTracks();
+            if (stepped) RaiseListOpened();
         }
     }
 
     public AlbumViewModel? CenterAlbum => _albums.Count > 0 && _coverFlowIndex < _albums.Count ? _albums[_coverFlowIndex] : null;
 
     public int MaxCoverFlowIndex => Math.Max(0, _albums.Count - 1);
+
+    /// <summary>The list just shown starts at the playing song if it has it, else at its top (not where the last list was).</summary>
+    private void RaiseListOpened() =>
+        ListOpened?.Invoke(this, _nowPlaying is { } playing && _tracks.Any(r => r.Id == playing.Id) ? playing.Id : null);
 
     private void ShowCenterAlbumTracks()
     {
@@ -368,7 +389,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            if (version == _refreshVersion) done.TrySetResult();
+            if (version == _refreshVersion)
+            {
+                AnnounceViewMode();   // normally done with the songs; here if there was nothing to list or it failed
+                done.TrySetResult();
+            }
         }
     }
 
@@ -430,6 +455,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (version != _refreshVersion) return; // a newer refresh is on its way
 
+        var opening = _openingView;
+        _openingView = false;
         RaiseLibraryEmptyChanged();
         if (result.Albums is not null)
         {
@@ -440,6 +467,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _coverFlowIndex = -1; // force change notification
             CoverFlowIndex = idx >= 0 ? idx : 0;
             ShowCenterAlbumTracks();
+            AnnounceViewMode();
+            if (opening) RaiseListOpened();
         }
         else
         {
@@ -461,6 +490,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _tracksSortAscending = ascending;
             Tracks = result.Tracks.Select(Row).ToList();
             UpdateStatus();
+            AnnounceViewMode();
+            if (opening && result.Columns is not null) RaiseListOpened();
         }
     }
 

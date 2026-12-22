@@ -88,6 +88,7 @@ public partial class MainWindow : Window
         _tick.Start();
 
         _vm.NowPlayingFocusRequested += (_, id) => ScrollToTrack(id);
+        _vm.ListOpened += (_, id) => OpenListAt(id);
         _vm.PropertyChanged += OnViewModelPropertyChanged;
 
         SourceInitialized += (_, _) =>
@@ -656,6 +657,18 @@ public partial class MainWindow : Window
                 ? (_vm.SortAscending ? ListSortDirection.Ascending : ListSortDirection.Descending)
                 : null;
         }
+    }
+
+    /// <summary>Goes to a song (null = the top) of the list that was just set, before it is painted, so the list doesn't show
+    /// another part first. The grid itself keeps the last list's position.</summary>
+    private void OpenListAt(long? id)
+    {
+        FindDescendant<ScrollViewer>(SongGrid)?.ScrollToTop();
+        if (id is null || _vm.Tracks.FirstOrDefault(r => r.Id == id) is not { } row) return;
+        SongGrid.SelectedItem = row;
+        SongGrid.UpdateLayout();   // ScrollIntoView waits until after painting unless the list has its rows
+        SongGrid.ScrollIntoView(row);
+        SongGrid.UpdateLayout();
     }
 
     private void ScrollToTrack(long id)

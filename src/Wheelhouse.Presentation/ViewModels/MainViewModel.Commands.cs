@@ -138,8 +138,16 @@ public sealed partial class MainViewModel
         ToggleShuffleCommand = new RelayCommand(() => Shuffle = !Shuffle);
         CycleRepeatCommand = new RelayCommand(() => Repeat = Repeat switch { RepeatMode.Off => RepeatMode.All, RepeatMode.All => RepeatMode.One, _ => RepeatMode.Off });
         ToggleUpNextCommand = new RelayCommand(() => ShowUpNext = !ShowUpNext);
-        ShowCoverFlowCommand = new RelayCommand(() => SetViewMode(LibraryViewMode.CoverFlow));
-        ShowBrowserCommand = new RelayCommand(() => SetViewMode(LibraryViewMode.Browser));
+        ShowCoverFlowCommand = new RelayCommand(() =>
+        {
+            if (!ShowCoverFlow) _openingView = true;
+            SetViewMode(LibraryViewMode.CoverFlow);
+        });
+        ShowBrowserCommand = new RelayCommand(() =>
+        {
+            if (!ShowBrowser) _openingView = true;
+            SetViewMode(LibraryViewMode.Browser);
+        });
         PlayRowCommand = new RelayCommand(p => PlayRow(p as TrackRowViewModel));
         PlayAlbumCommand = new RelayCommand(p => PlayAlbum(p as AlbumViewModel ?? CenterAlbum));
         PlaySelectedCommand = new RelayCommand(() =>
@@ -225,6 +233,10 @@ public sealed partial class MainViewModel
 
     /// <summary>Asks the view to scroll the list to a song.</summary>
     public event EventHandler<long>? NowPlayingFocusRequested;
+
+    /// <summary>Another list was just opened (Cover Flow, one of its albums, or the browser) and is in <see cref="Tracks"/>:
+    /// the view goes to this song, or to the top if null, at once, before the list is painted.</summary>
+    public event EventHandler<long?>? ListOpened;
 
     private void QueueSelection(bool next) => QueueTracks(SelectedTrackList(), next);
 

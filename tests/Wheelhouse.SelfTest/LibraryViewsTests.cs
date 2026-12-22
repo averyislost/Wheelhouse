@@ -12,7 +12,7 @@ public static class LibraryViewsTests
 {
     private static readonly DateTime Day = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    public static void Run(Check t) => RunAsync(t).GetAwaiter().GetResult();
+    public static void Run(Check t) => OneThread.Run(() => RunAsync(t));
 
     private static async Task RunAsync(Check t)
     {
@@ -20,6 +20,7 @@ public static class LibraryViewsTests
         FirstGenre(t);
         Newest(t);
         await RecentInViewModel(t);
+        await OpeningLists(t);
         AlbumTiles(t);
         Layout(t);
         Rows(t);
@@ -154,6 +155,82 @@ public static class LibraryViewsTests
         t.Equal("recent: search looks within it", "Beta,Alpha", Titles());
         vm.ShowCoverFlowCommand.Execute(null);
         t.True("recent: the Cover Flow button goes to Music", vm.IsMusicSource);
+    }
+
+    /// <summary>Cover Flow, its albums and the browser open at the playing song if they have it, else at the top.</summary>
+    private static async Task OpeningLists(Check t)
+    {
+        using var rig = new Rig([
+            Song(0, "Amy", "First", 1, "Alpha", genre: "Jazz"), Song(0, "Zed", "Last", 1, "Beta", genre: "Rock"), Song(0, "Zed", "Last", 2, "Gamma", genre: "Rock")]);
+        var vm = rig.Vm;
+        // Where each opened list starts (a title, or "top"), with the number of songs already in it.
+        var opened = new List<string>();
+        vm.ListOpened += (_, id) => opened.Add($"{(id is null ? "top" : vm.Tracks.Single(r => r.Id == id).Title)} of {vm.Tracks.Count}");
+        string Opened() { var all = string.Join(",", opened); opened.Clear(); return all; }
+        void Center(string album) => vm.CoverFlowIndex = vm.Albums.ToList().FindIndex(a => a.Title == album);
+        await vm.WhenRefreshed;
+        opened.Clear();
+
+        vm.ShowBrowserCommand.Execute(null);
+        await vm.WhenRefreshed;
+        t.Equal("opening: with nothing playing the browser starts at the top", "top of 3", Opened());
+        vm.ShowCoverFlowCommand.Execute(null);
+        await vm.WhenRefreshed;
+        Center("First");
+        opened.Clear();
+
+        vm.PlayAlbumCommand.Execute(vm.Albums.Single(a => a.Title == "Last"));
+        vm.NextCommand.Execute(null);
+        t.Equal("opening: a new song leaves the list where it is", "", Opened());
+        Center("Last");
+        t.Equal("opening: the playing album starts at the playing song", "Gamma of 2", Opened());
+        Center("First");
+        t.Equal("opening: another album starts at its top", "top of 1", Opened());
+        Center("Last");
+        opened.Clear();
+
+        vm.ShowBrowserCommand.Execute(null);
+        await vm.WhenRefreshed;
+        t.Equal("opening: the browser starts at the playing song, in the full list", "Gamma of 3", Opened());
+        vm.Refresh();
+        await vm.WhenRefreshed;
+        vm.ShowBrowserCommand.Execute(null);
+        await vm.WhenRefreshed;
+        t.Equal("opening: a later refresh leaves the browser's list where it is", "", Opened());
+        vm.ShowCoverFlowCommand.Execute(null);
+        await vm.WhenRefreshed;
+        t.Equal("opening: Cover Flow starts at the playing song", "Gamma of 2", Opened());
+        vm.Refresh();
+        await vm.WhenRefreshed;
+        t.Equal("opening: a later refresh leaves Cover Flow's list where it is", "", Opened());
+        vm.ShowBrowserCommand.Execute(null);
+        vm.Refresh();   // a newer refresh takes over before the switch's own is shown
+        await vm.WhenRefreshed;
+        t.Equal("opening: also when another refresh takes over", "Gamma of 3", Opened());
+
+        await rig.Show(SourceKind.RecentlyAdded);
+        opened.Clear();
+        vm.ShowCoverFlowCommand.Execute(null);
+        await vm.WhenRefreshed;
+        t.Equal("opening: Cover Flow from another page too", "Gamma of 2", Opened());
+        vm.ShowBrowserCommand.Execute(null);
+        await vm.WhenRefreshed;
+
+        // The window changes once: it isn't told of the new view until that view's songs are there.
+        var songsWhenTold = new List<string>();
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.ShowBrowser)) songsWhenTold.Add($"{vm.ShowBrowser} {vm.Tracks.Count}"); };
+        vm.ShowCoverFlowCommand.Execute(null);
+        await vm.WhenRefreshed;
+        t.Equal("switching: Cover Flow appears with its album's songs", "False 2", string.Join(",", songsWhenTold));
+        songsWhenTold.Clear();
+        vm.ShowBrowserCommand.Execute(null);
+        await vm.WhenRefreshed;
+        t.Equal("switching: the browser appears with the full list", "True 3", string.Join(",", songsWhenTold));
+        songsWhenTold.Clear();
+        vm.ShowCoverFlowCommand.Execute(null);
+        vm.SelectedSource = rig.Source(SourceKind.Albums);   // left before the switch was shown
+        await vm.WhenRefreshed;
+        t.True("switching: leaving Music meanwhile still tells of the mode", songsWhenTold.Count > 0 && vm.IsCoverFlowMode && !vm.ShowBrowser);
     }
 
     private static void AlbumTiles(Check t)
