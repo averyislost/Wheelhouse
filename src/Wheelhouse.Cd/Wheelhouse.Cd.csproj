@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Audio CD reading and checking: TOC, disc ids, careful reading, AccurateRip, file names.
+  <!-- Audio CD reading and checking: TOC, disc ids, careful reading, CUETools Database checksums, file names.
        Pure logic plus one Windows drive class (Windows/) behind ICdDrive; Windows-only at run time, like Playback. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>

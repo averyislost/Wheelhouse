@@ -68,9 +68,8 @@ internal static class CdCommands
             output.WriteLine("This disc has no audio tracks, so it has no disc ids.");
             return;
         }
-        var (id1, id2, songs) = DiscIds.AccurateRip(toc);
         output.WriteLine($"MusicBrainz disc id: {DiscIds.MusicBrainz(toc)}");
         output.WriteLine($"CDDB id: {DiscIds.Cddb(toc):x8}");
-        output.WriteLine($"AccurateRip: {songs} songs, ids {id1:x8} {id2:x8}");
+        output.WriteLine($"CUETools Database: {DiscIds.CtdbUrl(toc)}");
     }
 }

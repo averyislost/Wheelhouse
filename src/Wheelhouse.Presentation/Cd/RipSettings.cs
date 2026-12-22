@@ -45,7 +45,7 @@ public static class RipSettings
 
     /// <summary>
     /// A disc gave this offset for the drive. With nothing saved yet it is saved at once. A saved one is replaced only
-    /// when two different discs agree on the new one: AccurateRip may know a shifted pressing of a disc but not the disc's
+    /// when two different discs agree on the new one: the CUETools Database may know a shifted pressing of a disc but not the disc's
     /// own, and one such disc would replace a right offset. Until then the new one is only noted; the import that found it
     /// used it for that disc.
     /// </summary>
@@ -63,7 +63,7 @@ public static class RipSettings
         else if (noted?.Offset != offset) (s.DriveOffsetDoubts ??= new())[driveKey] = new DoubtedOffset(offset, discId);
     }
 
-    /// <summary>A song matched AccurateRip at the saved offset: what another disc said against it no longer counts.</summary>
+    /// <summary>A song matched the CUETools Database at the saved offset: what another disc said against it no longer counts.</summary>
     public static void OffsetConfirmed(AppSettings s, string driveKey) => s.DriveOffsetDoubts?.Remove(driveKey);
 
     public static bool IsUsable(int offset) => Math.Abs(offset) <= OffsetFinder.MaxOffset;

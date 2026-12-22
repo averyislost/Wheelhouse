@@ -298,7 +298,7 @@ public partial class App : Application
     }
 
 #if DEBUG
-    /// <summary>Debug builds only: the practice CD beside the practice iPod. Its names, cover and AccurateRip answer are
+    /// <summary>Debug builds only: the practice CD beside the practice iPod. Its names, cover and CUETools Database answer are
     /// made up and no real drive is opened; the songs go to this run's temp folder (and the library's temp copy).</summary>
     private void AttachPracticeCd(MusicLibrary library, IIpodAccess access, IUiServices ui, AppSettings settings, Action saveSettings, CdPlaybackDrives cdPlayback)
     {

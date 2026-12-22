@@ -51,14 +51,14 @@ public sealed class CdImportServices : IDisposable
         handler ??= NewHandler();
         var releases = new MusicBrainzClient(handler);
         var covers = new CoverArtClient(handler);
-        var accurateRip = new AccurateRipClient(handler);
+        var ctdb = new CtdbClient(handler);
         var wikimedia = new WikimediaClient(handler);
         return new CdImportServices
         {
             Releases = releases,
             Covers = covers,
             CoverSearch = new CoverSearch(releases, covers),
-            Ripper = new CdRipper(library, accurateRip, encoder, ipods) { FileReplaced = fileReplaced },
+            Ripper = new CdRipper(library, ctdb, encoder, ipods) { FileReplaced = fileReplaced },
             OpenDrive = openDrive,
             Settings = settings,
             SaveSettings = saveSettings,
@@ -67,7 +67,7 @@ public sealed class CdImportServices : IDisposable
             OnError = onError,
             Playback = playback ?? new(),
             ArtistPhotos = new ArtistPhotoFinder(releases, wikimedia),
-            _owned = [releases, covers, accurateRip, wikimedia, handler],
+            _owned = [releases, covers, ctdb, wikimedia, handler],
         };
     }
 

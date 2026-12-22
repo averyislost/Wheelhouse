@@ -48,7 +48,7 @@ in `%LOCALAPPDATA%\Wheelhouse\ArtistPhotos`; "Use Album Art" deletes it.
 |---|---|---|
 | MusicBrainz (<https://musicbrainz.org>) | Album, artist and song names; finding an album by name for "Look Up Cover…" and "Look Up Album Art…"; finding an artist for a photo | The core data is CC0 (public domain); genres come from its users' tags, which MusicBrainz offers under CC BY-NC-SA 3.0 |
 | Cover Art Archive (<https://coverartarchive.org>) | The front cover | The covers belong to their copyright holders; used under the Cover Art Archive's terms |
-| AccurateRip (<http://www.accuraterip.com>) | Checksums that tell whether a song was read perfectly | Only the look-up service is used; the checksum code is Wheelhouse's own |
+| CUETools Database (<http://db.cuetools.net>) | Checksums that tell whether a song was read perfectly | Its contents are public domain. It is only asked, never sent results; the checksum code is Wheelhouse's own, written after the rules in CUETools' published source |
 | Wikidata (<https://www.wikidata.org>) | Which picture shows an artist | CC0 (public domain) |
 | Apple's podcast directory (the public search at `itunes.apple.com`) | Finding a podcast, only when you search in "Add Podcast". It gets the words you type; the small covers in the list come from Apple's servers | Apple's terms for its search service; the shows and their covers belong to their makers |
 | The podcasts you subscribe to (each show's own server) | The show's feed, its cover and the episodes: when you subscribe, check or download, and by itself only for shows with "Download new episodes" on | Belong to their makers |

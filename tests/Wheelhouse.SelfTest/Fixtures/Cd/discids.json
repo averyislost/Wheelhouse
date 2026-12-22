@@ -38,9 +38,7 @@
       "leadout": 95312,
       "musicbrainz": "49HHV7Eb8UKF3aQiNmu1GR8vKTY-",
       "cddb": "3404f606",
-      "accuraterip_id1": "000513be",
-      "accuraterip_id2": "001b2231",
-      "accuraterip_count": 6
+      "ctdb_toc": "0:15213:32164:46442:63264:80339:95312"
     },
     {
       "name": "enhanced",
@@ -74,9 +72,7 @@
       "leadout": 120000,
       "musicbrainz": "T2sw5uvX9vJ.ER0lc9GJkfS9C.0-",
       "cddb": "39064005",
-      "accuraterip_id1": "000370dc",
-      "accuraterip_id2": "000e7cfd",
-      "accuraterip_count": 4
+      "ctdb_toc": "0:18000:36500:51000:-81000:120000"
     },
     {
       "name": "single",
@@ -90,9 +86,7 @@
       "leadout": 2000,
       "musicbrainz": "0G8w4DsodtyL6TpmZjlMkrqLcQ4-",
       "cddb": "02001a01",
-      "accuraterip_id1": "000007d0",
-      "accuraterip_id2": "00000fa1",
-      "accuraterip_count": 1
+      "ctdb_toc": "0:2000"
     },
     {
       "name": "mixed",
@@ -121,9 +115,7 @@
       "leadout": 70000,
       "musicbrainz": "C2LdIDubOQghUhRhXv683CmwPyk-",
       "cddb": "3103a504",
-      "accuraterip_id1": "0002ce25",
-      "accuraterip_id2": "0009f650",
-      "accuraterip_count": 3
+      "ctdb_toc": "-0:21000:40500:52345:70000"
     }
   ]
 }

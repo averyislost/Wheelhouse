@@ -179,7 +179,7 @@ public static class IpodTests
         IpodFormatRulesTests.Run(t);
         ConversionQueueTests.Run(t);
         IpodWatcherTests.RunAsync(t).GetAwaiter().GetResult();
-        CdTests.Run(t);                   // CD ripping: TOC, disc ids, AccurateRip, careful reading, names
+        CdTests.Run(t);                   // CD ripping: TOC, disc ids, CUETools Database, careful reading, names
         CdRipperTests.Run(t);             // CD ripping: the whole import, on a fake drive and a fake converter
         CdDriveTests.Run(t);              // CD ripping: the Windows drive's byte parsing, error mapping and --cd-toc
         CdWatcherTests.RunAsync(t).GetAwaiter().GetResult();    // CD ripping: discs arriving and leaving

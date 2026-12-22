@@ -2,15 +2,16 @@ namespace Wheelhouse.Presentation.Cd;
 
 public enum RipStatusKind
 {
-    /// <summary>AccurateRip confirms the copy (with its confidence), however hard it was to read.</summary>
+    /// <summary>The CUETools Database confirms the copy (with its confidence), however hard it was to read.</summary>
     Accurate,
     /// <summary>Some sectors disagreed and were settled by re-reading; nothing could confirm the result.</summary>
     Fixed,
-    /// <summary>AccurateRip doesn't know this disc (or this track).</summary>
-    NotInAccurateRip,
-    /// <summary>Not checked: Fast only, offline, drive offset not known yet / not findable from this disc.</summary>
+    /// <summary>The CUETools Database doesn't know this disc (or this track).</summary>
+    NotInDatabase,
+    /// <summary>Not checked: Fast only, offline, drive offset not known yet / not findable from this disc, or it
+    /// differs only from copies that nobody else has confirmed.</summary>
     NotChecked,
-    /// <summary>Unsure or unreadable sectors that AccurateRip doesn't confirm, or it knows the song and this copy doesn't match.</summary>
+    /// <summary>Unsure or unreadable sectors that the CUETools Database doesn't confirm, or it knows the song and this copy doesn't match.</summary>
     CouldNotReadCleanly,
     /// <summary>Nothing of the song could be read, or it couldn't be converted or saved (it isn't in the library).</summary>
     Failed,
@@ -24,9 +25,11 @@ public sealed record RipStatus(RipStatusKind Kind, int Confidence = 0, string? R
     public const string OffsetNotKnownYet = "drive offset not known yet";
     public const string OffsetNotFound = "the drive offset couldn't be found from this disc";
 
+    public const string TooFewCopies = "too few copies to compare with";
+
     public static RipStatus Accurate(int confidence) => new(RipStatusKind.Accurate, confidence);
     public static RipStatus Fixed { get; } = new(RipStatusKind.Fixed);
-    public static RipStatus NotInAccurateRip { get; } = new(RipStatusKind.NotInAccurateRip);
+    public static RipStatus NotInDatabase { get; } = new(RipStatusKind.NotInDatabase);
     public static RipStatus NotChecked(string reason) => new(RipStatusKind.NotChecked, 0, reason);
     public static RipStatus CouldNotReadCleanly(string? reason = null) => new(RipStatusKind.CouldNotReadCleanly, 0, reason);
     public static RipStatus Failed(string reason) => new(RipStatusKind.Failed, 0, reason);
@@ -35,7 +38,7 @@ public sealed record RipStatus(RipStatusKind Kind, int Confidence = 0, string? R
     {
         RipStatusKind.Accurate => $"Accurate (confidence {Confidence})",
         RipStatusKind.Fixed => "Fixed (re-read)",
-        RipStatusKind.NotInAccurateRip => "Not in AccurateRip",
+        RipStatusKind.NotInDatabase => "Not in CUETools Database",
         RipStatusKind.NotChecked when Reason == Offline => "Couldn't check (offline)",
         RipStatusKind.NotChecked => "Not checked: " + Reason,
         RipStatusKind.CouldNotReadCleanly => Reason is null ? "Couldn't read cleanly" : $"Couldn't read cleanly ({Reason})",
@@ -58,7 +61,7 @@ public sealed record RipUpdate(int Track, string Step, double Fraction, RipTrack
 /// Stop, or the disc/drive went away (with a <see cref="Message"/>): finished songs are kept, the song being worked on
 /// is discarded. <see cref="FoundOffset"/> = the drive offset this import found and is sure of (already handed to
 /// <see cref="RipRequest.OnOffsetFound"/>); null when the saved one was right, none was found, or more than one fits.
-/// <see cref="SavedOffsetFits"/> = a song matched AccurateRip at the saved offset.
+/// <see cref="SavedOffsetFits"/> = a song matched the CUETools Database at the saved offset.
 /// </summary>
 public sealed record RipResult(IReadOnlyList<RipTrackResult> Tracks, bool Stopped, string? Message, int? FoundOffset = null, bool Refused = false,
     int IpodsUpdated = 0, bool Ejected = false, bool SavedOffsetFits = false)

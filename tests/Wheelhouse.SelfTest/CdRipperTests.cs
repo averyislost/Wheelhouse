@@ -11,7 +11,7 @@ namespace Wheelhouse.SelfTest;
 
 /// <summary>
 /// CD ripping, Task 6: the whole import (<see cref="CdRipper"/>) on a fake drive with a planted read offset, a fake
-/// AccurateRip and a fake converter that writes silent MP3s (tagged for real). Everything is in a temp folder; no
+/// CUETools Database and a fake converter that writes silent MP3s (tagged for real). Everything is in a temp folder; no
 /// drive, network, ffmpeg or real library. Order is checked with gates (events), never by sleeping; the only timed
 /// waits are short ones that check that something does not happen.
 /// </summary>
@@ -22,7 +22,7 @@ internal static class CdRipperTests
 
     public static void Run(Check t)
     {
-        Console.WriteLine("CD import (fake drive, fake AccurateRip, fake converter):");
+        Console.WriteLine("CD import (fake drive, fake CUETools Database, fake converter):");
         WholeImport(t);
         Pipeline(t);
         OffsetFound(t);
@@ -36,7 +36,7 @@ internal static class CdRipperTests
         BadSectorsInTheMargin(t);
         MixedModeDisc(t);
         Stopping(t);
-        StoppingBeforeAccurateRipAnswers(t);
+        StoppingBeforeTheDatabaseAnswers(t);
         StoppingWhileWaitingForTheOffset(t);
         DiscGone(t);
         UnknownDriveErrors(t);
@@ -105,13 +105,13 @@ internal static class CdRipperTests
         public int FirstSectorOf(int track) => Math.Max(Toc.Track(track).StartLba - SecureReader.MarginSectors, 0);
     }
 
-    internal sealed class FakeAccurateRip(ArLookupResult result) : IAccurateRipLookup
+    internal sealed class FakeCtdb(CtdbLookupResult result) : ICtdbLookup
     {
         public int Asked;
-        public ArLookupResult Result = result;
+        public CtdbLookupResult Result = result;
         public Exception? Throw;
-        public Task<ArLookupResult>? Pending;                        // an answer still on its way
-        public Task<ArLookupResult> LookupAsync(CdToc toc, CancellationToken ct)
+        public Task<CtdbLookupResult>? Pending;                        // an answer still on its way
+        public Task<CtdbLookupResult> LookupAsync(CdToc toc, CancellationToken ct)
         {
             Interlocked.Increment(ref Asked);
             if (Pending is not null) return Pending;
@@ -169,7 +169,7 @@ internal static class CdRipperTests
         public readonly DiscDrive Drive;
         public readonly List<string> Log = new();
         public readonly FakeEncoder Encoder;
-        public readonly FakeAccurateRip AccurateRip;
+        public readonly FakeCtdb Database;
         public readonly MusicLibrary Library = new(null);
         public readonly IpodDeviceRecordStore Ipods;
         public readonly ScriptedRunner SyncRunner = new();
@@ -185,30 +185,28 @@ internal static class CdRipperTests
             Disc = new CdTests.OffsetDisc(sectors ?? []);
             Drive = new DiscDrive(Disc, driveOffset, dataTracks);
             Encoder = new FakeEncoder(Log);
-            AccurateRip = new FakeAccurateRip(Dbar());
+            Database = new FakeCtdb(Known());
             Ipods = new IpodDeviceRecordStore(Path.Combine(Root, "Devices"));
             Access = new IpodAccess(Ipods, SyncRunner, _ => null, _ => Wheelhouse.IPod.Models.IpodModelResult.Unknown, _ => null);
         }
 
-        /// <summary>One pressing with every audio track's real v1 checksum at confidence 7; <paramref name="change"/>
-        /// edits an entry (0-based among the audio tracks).</summary>
-        public ArLookupResult Dbar(Func<int, uint, uint>? change = null)
+        /// <summary>One entry with every audio track's real checksum at confidence 7; <paramref name="change"/>
+        /// edits one (0-based among the audio tracks).</summary>
+        public CtdbLookupResult Known(Func<int, uint, uint>? change = null)
         {
-            var audio = Drive.Toc.AudioTracks;
-            var tracks = audio.Select((a, i) =>
+            var crcs = Drive.Toc.AudioTracks.Select((a, i) =>
             {
-                var crc = Wheelhouse.Cd.AccurateRip.Crc(Disc.TrueTrack(a.Number - 1), i, audio.Count).V1;
-                return ((byte)7, change?.Invoke(i, crc) ?? crc, 0u);
+                var crc = Ctdb.Crc(Disc.TrueTrack(a.Number - 1), Ctdb.PlaceOf(Drive.Toc, i));
+                return change?.Invoke(i, crc) ?? crc;
             }).ToArray();
-            return new ArLookupResult(ArLookupStatus.Found, Wheelhouse.Cd.AccurateRip.ParseDbar(CdTests.Dbar((1, 2, 3, tracks))));
+            return new CtdbLookupResult(CtdbLookupStatus.Found, CdTests.Answer((7, crcs)));
         }
 
         /// <summary>Several pressings of this disc: the same audio, each shifted by some samples, with one confidence
-        /// for all its songs. <paramref name="change"/> edits an entry (pressing, then song, both 0-based).</summary>
-        public ArLookupResult Pressings((byte Confidence, int Shift)[] pressings, Func<int, int, uint, uint>? change = null)
+        /// for all its songs. <paramref name="change"/> edits a checksum (pressing, then song, both 0-based).</summary>
+        public CtdbLookupResult Pressings((byte Confidence, int Shift)[] pressings, Func<int, int, uint, uint>? change = null)
         {
-            var count = Disc.Sectors.Length;
-            uint V1(int song, int shift)
+            uint Crc(int song, int shift)
             {
                 var pcm = new byte[Disc.Sectors[song] * 2352];
                 for (var i = 0; i < pcm.Length / 4; i++)
@@ -216,14 +214,14 @@ internal static class CdRipperTests
                     var k = Disc.StartSector[song] * 588 + i + shift;
                     BitConverter.TryWriteBytes(pcm.AsSpan(i * 4), k >= 0 && k < Disc.Samples.Length ? Disc.Samples[k] : 0);
                 }
-                return Wheelhouse.Cd.AccurateRip.Crc(pcm, song, count).V1;
+                return Ctdb.Crc(pcm, Disc.Place(song));
             }
-            return new ArLookupResult(ArLookupStatus.Found, Wheelhouse.Cd.AccurateRip.ParseDbar(CdTests.Dbar(pressings.Select((p, at) =>
-                (1u, 2u, 3u, Enumerable.Range(0, count).Select(s =>
+            return new CtdbLookupResult(CtdbLookupStatus.Found, CdTests.Answer(pressings.Select((p, at) =>
+                ((int)p.Confidence, Enumerable.Range(0, Disc.Sectors.Length).Select(s =>
                 {
-                    var crc = V1(s, p.Shift);
-                    return (p.Confidence, change?.Invoke(at, s, crc) ?? crc, 0u);
-                }).ToArray())).ToArray())));
+                    var crc = Crc(s, p.Shift);
+                    return change?.Invoke(at, s, crc) ?? crc;
+                }).ToArray())).ToArray()));
         }
 
         public RipRequest Request(RipAccuracy accuracy = RipAccuracy.FastChecked, int? known = 0, params int[] songs)
@@ -234,7 +232,7 @@ internal static class CdRipperTests
                 OnOffsetFound: (key, o) => OffsetsFound.Add((key, o)));
         }
 
-        public CdRipper Ripper(IRipEncoder? encoder = null) => new(Library, AccurateRip, encoder ?? Encoder, Access, Temp);
+        public CdRipper Ripper(IRipEncoder? encoder = null) => new(Library, Database, encoder ?? Encoder, Access, Temp);
 
         public Task<RipResult> Start(RipRequest request, CancellationToken ct = default, CdRipper? ripper = null) =>
             (ripper ?? Ripper()).RunAsync(request, Updates = new Updates(OnUpdate), ct);
@@ -423,11 +421,11 @@ internal static class CdRipperTests
     private static void OffsetNeverFound(Check t)
     {
         using var rig = NewRig(driveOffset: 30);
-        rig.AccurateRip.Result = rig.Dbar((i, crc) => i == 2 ? 0 : crc ^ 0x1234);   // two unknown pressings' checksums, none for song 3
+        rig.Database.Result = rig.Known((i, crc) => i == 2 ? 0 : crc ^ 0x1234);   // two unknown pressings' checksums, none for song 3
         var r = rig.Rip(rig.Request(known: null));
         t.True("offset not found: the songs are saved, not checked, with the reason",
             r.Tracks.Count == 3 && r.Tracks.Take(2).All(x => x.Status is { Kind: RipStatusKind.NotChecked, Reason: RipStatus.OffsetNotFound }) && rig.Files.Count == 3, Show(r));
-        t.Equal("offset not found: a song AccurateRip has nothing for is Not in AccurateRip", RipStatusKind.NotInAccurateRip, r.Tracks[2].Status.Kind);
+        t.Equal("offset not found: a song the database has nothing for is Not in CUETools Database", RipStatusKind.NotInDatabase, r.Tracks[2].Status.Kind);
         t.True("offset not found: … as the drive read them", rig.IsUncut(1) && rig.IsUncut(2) && rig.IsUncut(3));
         t.True("offset not found: nothing is saved for the drive", r.FoundOffset is null && rig.OffsetsFound.Count == 0);
         t.True("offset not found: the temp folder is empty", rig.TempIsEmpty);
@@ -447,7 +445,7 @@ internal static class CdRipperTests
     {
         using (var rig = NewRig(driveOffset: Real, sectors: [20, 25, 22, 21]))
         {
-            rig.AccurateRip.Result = rig.Pressings([(5, 0), (200, 100)]);
+            rig.Database.Result = rig.Pressings([(5, 0), (200, 100)]);
             var r = rig.Rip(rig.Request(known: null));
             t.True("two pressings: every song is Accurate", All(r, 4, x => x.Status.Kind == RipStatusKind.Accurate), Show(r));
             t.True("two pressings: two offsets fit, so none is saved", r.FoundOffset is null && rig.OffsetsFound.Count == 0, $"{r.FoundOffset} {string.Join(", ", rig.OffsetsFound)}");
@@ -455,7 +453,7 @@ internal static class CdRipperTests
         using (var rig = NewRig(driveOffset: Real, sectors: [20, 25, 22, 21]))
         {
             // The other pressing only has songs 3 and 4: the first two songs agree on one offset, and the doubt comes later.
-            rig.AccurateRip.Result = rig.Pressings([(5, 0), (200, 100)], (p, s, crc) => p == 1 && s < 2 ? 0 : crc);
+            rig.Database.Result = rig.Pressings([(5, 0), (200, 100)], (p, s, crc) => p == 1 && s < 2 ? 0 : crc);
             var r = rig.Rip(rig.Request(known: null));
             t.True("two pressings: the songs read after the offset is in use still count", r.FoundOffset is null && rig.OffsetsFound.Count == 0
                 && All(r, 4, x => x.Status.Kind == RipStatusKind.Accurate), Show(r));
@@ -489,7 +487,7 @@ internal static class CdRipperTests
         }
         using (var rig = NewRig(driveOffset: Real, sectors: [20, 25, 22, 21]))
         {
-            rig.AccurateRip.Result = rig.Pressings([(5, 0), (200, 100)]);
+            rig.Database.Result = rig.Pressings([(5, 0), (200, 100)]);
             var r = rig.Rip(rig.Request(known: -300));
             t.True("wrong saved offset, two others fit: this disc is right, the saved one stays", All(r, 4, x => x.Status.Kind == RipStatusKind.Accurate)
                 && r.FoundOffset is null && rig.OffsetsFound.Count == 0, Show(r));
@@ -506,25 +504,25 @@ internal static class CdRipperTests
 
     private static void RightSavedOffset(Check t)
     {
-        var mismatch = RipStatus.CouldNotReadCleanly("it doesn't match AccurateRip");
+        var mismatch = RipStatus.CouldNotReadCleanly("it doesn't match the CUETools Database");
         using (var rig = NewRig(driveOffset: Real, sectors: [20, 25, 22, 21]))
         {
             // Songs 1 and 2 only match the shifted pressing; song 3 matches this disc's own at the saved offset.
-            rig.AccurateRip.Result = rig.Pressings([(5, 0), (200, 100)], (p, s, crc) => p == 0 && s < 2 ? crc ^ 1 : crc);
+            rig.Database.Result = rig.Pressings([(5, 0), (200, 100)], (p, s, crc) => p == 0 && s < 2 ? crc ^ 1 : crc);
             var r = rig.Rip(rig.Request(known: Real));
             t.True("right saved offset: a shifted pressing doesn't replace it once a song matches it", r.FoundOffset is null && rig.OffsetsFound.Count == 0, Show(r));
             t.True("right saved offset: … and from then on it is used again", All(r, 4, x => x.Status.Kind == RipStatusKind.Accurate) && rig.IsTrue(3) && rig.IsTrue(4), Show(r));
         }
         using (var rig = NewRig(driveOffset: Real, sectors: [20, 25, 22, 21]))
         {
-            rig.AccurateRip.Result = rig.Pressings([(5, 0), (200, 100)], (p, s, crc) => p == 0 && s > 0 ? crc ^ 1 : crc);
+            rig.Database.Result = rig.Pressings([(5, 0), (200, 100)], (p, s, crc) => p == 0 && s > 0 ? crc ^ 1 : crc);
             var r = rig.Rip(rig.Request(known: Real));
-            t.True("right saved offset: song 1 matches it, so the others are told as they are", r.Tracks[0].Status.Kind == RipStatusKind.Accurate
-                && r.Tracks.Skip(1).All(x => x.Status == mismatch) && Enumerable.Range(1, 4).All(rig.IsTrue) && rig.OffsetsFound.Count == 0, Show(r));
+            t.True("right saved offset: song 1 matches it, so it stays, and songs that match a shifted pressing are Accurate too", r.Tracks[0].Status.Kind == RipStatusKind.Accurate
+                && r.Tracks.Skip(1).All(x => x.Status == RipStatus.Accurate(200)) && Enumerable.Range(1, 4).All(rig.IsTrue) && rig.OffsetsFound.Count == 0, Show(r));
         }
         using (var rig = NewRig(driveOffset: Real, sectors: [20, 25, 22, 21]))
         {
-            rig.AccurateRip.Result = rig.Dbar((i, crc) => i == 0 ? crc ^ 1 : crc);   // song 1's copy differs: damaged
+            rig.Database.Result = rig.Known((i, crc) => i == 0 ? crc ^ 1 : crc);   // song 1's copy differs: damaged
             var r = rig.Rip(rig.Request(known: Real));
             t.True("right saved offset, a damaged song: only that song says so", All(r, 4, x => x.Number == 1 ? x.Status == mismatch : x.Status.Kind == RipStatusKind.Accurate)
                 && rig.IsTrue(1) && r.FoundOffset is null && rig.OffsetsFound.Count == 0, Show(r));
@@ -534,14 +532,14 @@ internal static class CdRipperTests
         }
         using (var rig = NewRig(driveOffset: Real, sectors: [20, 25, 22, 21]))
         {
-            rig.AccurateRip.Result = rig.Dbar((_, crc) => crc ^ 1);
+            rig.Database.Result = rig.Known((_, crc) => crc ^ 1);
             var r = rig.Rip(rig.Request(known: Real));
             t.True("saved offset, nothing matches anywhere: finished at the saved offset as mismatches", All(r, 4, x => x.Status == mismatch && x.LibraryId is not null)
                 && Enumerable.Range(1, 4).All(rig.IsTrue) && r.FoundOffset is null && rig.TempIsEmpty, Show(r));
         }
         using (var rig = NewRig(driveOffset: Real, sectors: [20, 25, 22, 21]))
         {
-            rig.AccurateRip.Result = rig.Dbar((_, crc) => crc ^ 1);
+            rig.Database.Result = rig.Known((_, crc) => crc ^ 1);
             using var stop = new CancellationTokenSource();
             rig.Drive.Before = lba => { if (lba == rig.Drive.FirstSectorOf(4)) stop.Cancel(); };
             var r = rig.Rip(rig.Request(known: Real), stop.Token);
@@ -554,24 +552,24 @@ internal static class CdRipperTests
     {
         foreach (var (status, kind, reason) in new[]
                  {
-                     (ArLookupStatus.NotInDatabase, RipStatusKind.NotInAccurateRip, (string?)null),
-                     (ArLookupStatus.Unavailable, RipStatusKind.NotChecked, RipStatus.Offline),
+                     (CtdbLookupStatus.NotInDatabase, RipStatusKind.NotInDatabase, (string?)null),
+                     (CtdbLookupStatus.Unavailable, RipStatusKind.NotChecked, RipStatus.Offline),
                  })
         {
             using var rig = NewRig(driveOffset: 30);
-            rig.AccurateRip.Result = new ArLookupResult(status);
+            rig.Database.Result = new CtdbLookupResult(status);
             var r = rig.Rip(rig.Request(known: null));
-            t.True($"offset unknown, AccurateRip {status}: the songs are saved with that status", All(r, 3, x => x.Status.Kind == kind && x.Status.Reason == reason && x.LibraryId is not null), Show(r));
-            t.True($"offset unknown, AccurateRip {status}: no song is kept waiting", rig.Updates.All.All(u => u.Finished?.Status.Reason != RipStatus.OffsetNotKnownYet));
+            t.True($"offset unknown, database {status}: the songs are saved with that status", All(r, 3, x => x.Status.Kind == kind && x.Status.Reason == reason && x.LibraryId is not null), Show(r));
+            t.True($"offset unknown, database {status}: no song is kept waiting", rig.Updates.All.All(u => u.Finished?.Status.Reason != RipStatus.OffsetNotKnownYet));
         }
 
         using var fast = NewRig(driveOffset: 30);
         var f = fast.Rip(fast.Request(RipAccuracy.Fast, known: null));
         t.True("Fast only: Not checked (Fast only), no offset search", All(f, 3, x => x.Status is { Kind: RipStatusKind.NotChecked, Reason: RipStatus.FastOnly }) && f.FoundOffset is null, Show(f));
-        t.Equal("Fast only: AccurateRip isn't asked", 0, fast.AccurateRip.Asked);
+        t.Equal("Fast only: the database isn't asked", 0, fast.Database.Asked);
 
         using var broken = NewRig();
-        broken.AccurateRip.Throw = new InvalidOperationException("boom");
+        broken.Database.Throw = new InvalidOperationException("boom");
         var b = broken.Rip(broken.Request());
         t.True("a look-up that breaks counts as offline", All(b, 3, x => x.Status.Reason == RipStatus.Offline), Show(b));
     }
@@ -580,13 +578,13 @@ internal static class CdRipperTests
     {
         foreach (var (name, accuracy, status) in new[]
                  {
-                     ("Fast only", RipAccuracy.Fast, ArLookupStatus.Found),
-                     ("offline", RipAccuracy.FastChecked, ArLookupStatus.Unavailable),
-                     ("not in AccurateRip", RipAccuracy.FastChecked, ArLookupStatus.NotInDatabase),
+                     ("Fast only", RipAccuracy.Fast, CtdbLookupStatus.Found),
+                     ("offline", RipAccuracy.FastChecked, CtdbLookupStatus.Unavailable),
+                     ("not in the database", RipAccuracy.FastChecked, CtdbLookupStatus.NotInDatabase),
                  })
         {
             using var rig = NewRig(driveOffset: -1164);
-            if (status != ArLookupStatus.Found) rig.AccurateRip.Result = new ArLookupResult(status);
+            if (status != CtdbLookupStatus.Found) rig.Database.Result = new CtdbLookupResult(status);
             rig.Rip(rig.Request(accuracy, known: -1164));
             t.True($"saved offset: applied when {name}", rig.IsTrue(1) && rig.IsTrue(2) && rig.IsTrue(3));
         }
@@ -605,21 +603,21 @@ internal static class CdRipperTests
         }
         string One(Action<Rig> set) => Careful(set).Tracks.Single().Status.Text;
 
-        t.Equal("status: Fixed and confirmed by AccurateRip = Accurate", "Accurate (confidence 7)", One(r => r.Drive.BadOnce.Add(35)));
-        t.Equal("status: Fixed on a disc AccurateRip doesn't know = Fixed", "Fixed (re-read)",
-            One(r => { r.Drive.BadOnce.Add(35); r.AccurateRip.Result = new ArLookupResult(ArLookupStatus.NotInDatabase); }));
+        t.Equal("status: Fixed and confirmed by the database = Accurate", "Accurate (confidence 7)", One(r => r.Drive.BadOnce.Add(35)));
+        t.Equal("status: Fixed on a disc the database doesn't know = Fixed", "Fixed (re-read)",
+            One(r => { r.Drive.BadOnce.Add(35); r.Database.Result = new CtdbLookupResult(CtdbLookupStatus.NotInDatabase); }));
         t.Equal("status: Fixed while offline = Fixed", "Fixed (re-read)",
-            One(r => { r.Drive.BadOnce.Add(35); r.AccurateRip.Result = new ArLookupResult(ArLookupStatus.Unavailable); }));
+            One(r => { r.Drive.BadOnce.Add(35); r.Database.Result = new CtdbLookupResult(CtdbLookupStatus.Unavailable); }));
         t.Equal("status: an Unsure sector that spoils the checksum = Couldn't read cleanly","Couldn't read cleanly (1 bad sector)", One(r => r.Drive.Random.Add(35)));
         t.Equal("status: … also offline", "Couldn't read cleanly (1 bad sector)",
-            One(r => { r.Drive.Random.Add(35); r.AccurateRip.Result = new ArLookupResult(ArLookupStatus.Unavailable); }));
-        t.Equal("status: a checksum that doesn't match = Couldn't read cleanly", "Couldn't read cleanly (it doesn't match AccurateRip)",
-            One(r => r.AccurateRip.Result = r.Dbar((_, crc) => crc ^ 1)));
-        t.Equal("status: no entry for this song = Not in AccurateRip", "Not in AccurateRip", One(r => r.AccurateRip.Result = r.Dbar((i, crc) => i == 1 ? 0 : crc)));
-        t.Equal("status: offline", "Couldn't check (offline)", One(r => r.AccurateRip.Result = new ArLookupResult(ArLookupStatus.Unavailable)));
+            One(r => { r.Drive.Random.Add(35); r.Database.Result = new CtdbLookupResult(CtdbLookupStatus.Unavailable); }));
+        t.Equal("status: a checksum that doesn't match = Couldn't read cleanly", "Couldn't read cleanly (it doesn't match the CUETools Database)",
+            One(r => r.Database.Result = r.Known((_, crc) => crc ^ 1)));
+        t.Equal("status: no entry for this song = Not in CUETools Database", "Not in CUETools Database", One(r => r.Database.Result = r.Known((i, crc) => i == 1 ? 0 : crc)));
+        t.Equal("status: offline", "Couldn't check (offline)", One(r => r.Database.Result = new CtdbLookupResult(CtdbLookupStatus.Unavailable)));
 
-        // A sector that stays Unsure, but whose kept value is right. AccurateRip's match confirms it, except where it
-        // doesn't look: the first 5 sectors (less a sample) of the first song and the last 5 of the last one.
+        // A sector that stays Unsure, but whose kept value is right. The database's match confirms it, except where it
+        // doesn't look: the first 10 sectors of the first song and the last 17 of the last one (67 sectors in all).
         // Songs: 0–19, 20–44, 45–66. With a read offset of +667 they sit 1.13 sectors later.
         const string accurate = "Accurate (confidence 7)", bad = "Couldn't read cleanly (1 bad sector)";
         foreach (var (name, song, offset, sector, expected) in new[]
@@ -628,15 +626,15 @@ internal static class CdRipperTests
                      ("at a middle song's start", 2, 0, 22, accurate),
                      ("at a middle song's end", 2, 0, 42, accurate),
                      ("in the first song's unchecked start", 1, 0, 2, bad),
-                     ("at the end of the first song's unchecked start", 1, 0, 4, bad),
-                     ("just after the first song's unchecked start", 1, 0, 5, accurate),
-                     ("in the first song's unchecked start, offset +667", 1, 667, 6, bad),
-                     ("just after the first song's unchecked start, offset +667", 1, 667, 7, accurate),
+                     ("at the end of the first song's unchecked start", 1, 0, 9, bad),
+                     ("just after the first song's unchecked start", 1, 0, 10, accurate),
+                     ("in the first song's unchecked start, offset +667", 1, 667, 11, bad),
+                     ("just after the first song's unchecked start, offset +667", 1, 667, 12, accurate),
                      ("before the first song's first sample, offset +667", 1, 667, 0, accurate),
                      ("in the last song's unchecked end", 3, 0, 64, bad),
-                     ("at the start of the last song's unchecked end", 3, 0, 62, bad),
-                     ("just before the last song's unchecked end", 3, 0, 61, accurate),
-                     ("just before the last song's unchecked end, offset +667", 3, 667, 62, accurate),
+                     ("at the start of the last song's unchecked end", 3, 0, 50, bad),
+                     ("just before the last song's unchecked end", 3, 0, 49, accurate),
+                     ("just before the last song's unchecked end, offset +667", 3, 667, 50, accurate),
                  })
         {
             using var rig = NewRig(driveOffset: offset);
@@ -645,12 +643,30 @@ internal static class CdRipperTests
         }
         foreach (var (name, set) in new (string, Action<Rig>)[]
                  {
-                     ("no match", r => r.AccurateRip.Result = r.Dbar((_, crc) => crc ^ 1)),
-                     ("no entry for the song", r => r.AccurateRip.Result = r.Dbar((i, crc) => i == 1 ? 0 : crc)),
-                     ("disc not known", r => r.AccurateRip.Result = new ArLookupResult(ArLookupStatus.NotInDatabase)),
-                     ("offline", r => r.AccurateRip.Result = new ArLookupResult(ArLookupStatus.Unavailable)),
+                     ("no match", r => r.Database.Result = r.Known((_, crc) => crc ^ 1)),
+                     ("no entry for the song", r => r.Database.Result = r.Known((i, crc) => i == 1 ? 0 : crc)),
+                     ("disc not known", r => r.Database.Result = new CtdbLookupResult(CtdbLookupStatus.NotInDatabase)),
+                     ("offline", r => r.Database.Result = new CtdbLookupResult(CtdbLookupStatus.Unavailable)),
                  })
             t.Equal($"status: an Unsure sector, {name}", bad, One(r => { r.Drive.Doubtful.Add(35); set(r); }));
+
+        // Only a shifted pressing is known (its audio 700 samples later), as when CTDB counts all copies in one entry.
+        t.Equal("status: a song that only matches a shifted pressing = Accurate", "Accurate (confidence 9)", One(r => r.Database.Result = r.Pressings([(9, 700)])));
+        t.Equal("status: … entries that match at the same place count together", "Accurate (confidence 12)", One(r => r.Database.Result = r.Pressings([(9, 700), (3, 700), (5, -40)])));
+        t.Equal("status: … a bad sector that the match covers is no trouble", "Accurate (confidence 9)", One(r => { r.Drive.Doubtful.Add(35); r.Database.Result = r.Pressings([(9, 700)]); }));
+        t.Equal("status: … one before the matching part is", bad, One(r => { r.Drive.Doubtful.Add(20); r.Database.Result = r.Pressings([(9, 700)]); }));
+        t.Equal("status: … and one after it, for a pressing shifted the other way", bad, One(r => { r.Drive.Doubtful.Add(44); r.Database.Result = r.Pressings([(9, -700)]); }));
+        // It differs from the only other copy: that says nothing about which one is damaged. Two that agree do.
+        CtdbLookupResult Others(Rig r, params int[] copies) => new(CtdbLookupStatus.Found, CdTests.Answer(copies.Select((c, i) => (c, new uint[] { 1, 2u + (uint)(i / 2), 3 })).ToArray()));
+        t.Equal("status: differs from the only other copy = Not checked", "Not checked: too few copies to compare with", One(r => r.Database.Result = Others(r, 1)));
+        t.Equal("status: … a bad sector still says so", bad, One(r => { r.Drive.Doubtful.Add(35); r.Database.Result = Others(r, 1); }));
+        t.Equal("status: … two copies that agree against it", "Couldn't read cleanly (it doesn't match the CUETools Database)", One(r => r.Database.Result = Others(r, 1, 1)));
+        using (var shifted = NewRig())
+        {
+            shifted.Database.Result = shifted.Pressings([(9, 700)]);
+            shifted.Rip(shifted.Request(RipAccuracy.CarefulChecked, 0, 2));
+            t.True("status: … and the song is saved at the drive's own offset", shifted.IsTrue(2) && shifted.OffsetsFound.Count == 0);
+        }
 
         using var dead = NewRig();
         dead.Drive.Dead.UnionWith([35, 36]);
@@ -661,7 +677,7 @@ internal static class CdRipperTests
 
     private static void MixedModeDisc(Check t)
     {
-        // Track 1 is data, so CD track 3 is AccurateRip's second song.
+        // Track 1 is data, so CD track 3 is the database's second song.
         using var rig = NewRig(driveOffset: 102, sectors: [30, 20, 25, 22], dataTracks: 1);
         var r = rig.Rip(rig.Request(RipAccuracy.FastChecked, 102, 3));
         t.True("mixed-mode disc: CD track 3 is checked as the second song", r.Tracks.Single() is { Number: 3, Status.Kind: RipStatusKind.Accurate }, Show(r));
@@ -707,10 +723,10 @@ internal static class CdRipperTests
                 && r.Tracks.Skip(2).All(x => x.Status.Kind == RipStatusKind.Accurate), Show(r));
         }
         using var fixedOne = NewRig(sectors: [20, 25, 22]);
-        fixedOne.AccurateRip.Result = new ArLookupResult(ArLookupStatus.NotInDatabase);
+        fixedOne.Database.Result = new CtdbLookupResult(CtdbLookupStatus.NotInDatabase);
         fixedOne.Drive.BadOnce.Add(25);
         var f = fixedOne.Rip(fixedOne.Request(RipAccuracy.CarefulChecked, 0, 1));
-        t.Equal("a re-read sector next to a song doesn't make it Fixed", RipStatusKind.NotInAccurateRip, f.Tracks.Single().Status.Kind);
+        t.Equal("a re-read sector next to a song doesn't make it Fixed", RipStatusKind.NotInDatabase, f.Tracks.Single().Status.Kind);
     }
 
     // ---- stopping ----------------------------------------------------------------------------------------------
@@ -749,16 +765,16 @@ internal static class CdRipperTests
         }
     }
 
-    private static void StoppingBeforeAccurateRipAnswers(Check t)
+    private static void StoppingBeforeTheDatabaseAnswers(Check t)
     {
         foreach (var known in new int?[] { null, 30 })
         {
             using var rig = NewRig(driveOffset: 30);
-            rig.AccurateRip.Pending = new TaskCompletionSource<ArLookupResult>().Task;   // it never answers
+            rig.Database.Pending = new TaskCompletionSource<CtdbLookupResult>().Task;   // it never answers
             using var stop = new CancellationTokenSource();
             rig.Drive.Before = lba => { if (lba == rig.Drive.FirstSectorOf(2)) stop.Cancel(); };   // song 1 is read and waits for the answer
             var r = rig.Rip(rig.Request(known: known) with { EjectWhenDone = true }, stop.Token);
-            t.True($"stop while AccurateRip hasn't answered (offset {known?.ToString() ?? "unknown"}): it stops at once and leaves nothing",
+            t.True($"stop while the database hasn't answered (offset {known?.ToString() ?? "unknown"}): it stops at once and leaves nothing",
                 r is { Stopped: true, Message: null, FoundOffset: null } && r.Tracks.Count == 0 && rig.Files.Count == 0 && rig.TempIsEmpty && rig.Library.Count == 0 && rig.Drive.Ejects == 0, Show(r));
         }
     }
@@ -827,7 +843,7 @@ internal static class CdRipperTests
     private static void StoppingWhileWaitingForTheOffset(Check t)
     {
         using var rig = NewRig(driveOffset: 30, sectors: [20, 25, 22, 21]);
-        rig.AccurateRip.Result = rig.Dbar((_, crc) => crc ^ 0x1234);
+        rig.Database.Result = rig.Known((_, crc) => crc ^ 0x1234);
         using var stop = new CancellationTokenSource();
         rig.Drive.Before = lba => { if (lba == rig.Drive.FirstSectorOf(4)) stop.Cancel(); };
         var r = rig.Rip(rig.Request(known: null) with { EjectWhenDone = true }, stop.Token);
@@ -839,7 +855,7 @@ internal static class CdRipperTests
 
         // The same when the disc goes away, with the message.
         using var gone = NewRig(driveOffset: 30, sectors: [20, 25, 22, 21]);
-        gone.AccurateRip.Result = gone.Dbar((_, crc) => crc ^ 0x1234);
+        gone.Database.Result = gone.Known((_, crc) => crc ^ 0x1234);
         gone.Drive.Before = lba => { if (lba == gone.Drive.FirstSectorOf(4)) throw new CdReadException(lba, "gone", CdReadErrorKind.NoDisc); };
         var g = gone.Rip(gone.Request(known: null));
         t.True("disc taken out while waiting for the offset: the songs already read are saved too", g.Stopped && g.Message == CdRipper.DiscRemoved
@@ -997,7 +1013,7 @@ internal static class CdRipperTests
         using var two = NewRig(driveOffset: 0);
         one.Encoder.OnEncode = (call, _) =>
         {
-            if (call == 1) new CdRipper(two.Library, two.AccurateRip, two.Encoder, null, one.Temp).RunAsync(two.Request(), null, CancellationToken.None).WaitAsync(Patience).GetAwaiter().GetResult();
+            if (call == 1) new CdRipper(two.Library, two.Database, two.Encoder, null, one.Temp).RunAsync(two.Request(), null, CancellationToken.None).WaitAsync(Patience).GetAwaiter().GetResult();
         };
         var both = one.Rip(one.Request());
         t.True("temp folders: an import that starts during another doesn't disturb it", All(both, 3, x => x.LibraryId is not null) && two.Library.Count == 3 && one.TempIsEmpty, Show(both));
@@ -1006,11 +1022,11 @@ internal static class CdRipperTests
     private static void Refusals(Check t)
     {
         using var rig = NewRig();
-        var noConverter = new CdRipper(rig.Library, rig.AccurateRip, null, rig.Access, rig.Temp);
+        var noConverter = new CdRipper(rig.Library, rig.Database, null, rig.Access, rig.Temp);
         var r = rig.Rip(rig.Request(), ripper: noConverter);
         t.True("ffmpeg missing: refused with the reason", r is { Refused: true, Stopped: false } && r.Message == CdRipper.ConverterMissing && r.Tracks.Count == 0);
         t.True("ffmpeg missing: the iPod page's wording", CdRipper.ConverterMissing.Split(", so ")[0] == IpodPageText.ConverterMissing.Split(", so ")[0]);
-        t.True("ffmpeg missing: nothing is read or asked", rig.Drive.Reads.Count == 0 && rig.Drive.TocReads == 0 && rig.AccurateRip.Asked == 0);
+        t.True("ffmpeg missing: nothing is read or asked", rig.Drive.Reads.Count == 0 && rig.Drive.TocReads == 0 && rig.Database.Asked == 0);
 
         var aFile = Path.Combine(rig.Root, "a file");
         File.WriteAllText(aFile, "x");

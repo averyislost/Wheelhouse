@@ -5,93 +5,93 @@
     {
       "name": "a",
       "seed": 1,
-      "sectors": 12,
+      "sectors": 32,
       "crcs": [
         {
           "index": 0,
           "count": 3,
-          "v1": "e86aa9ac",
-          "v2": "e9053339"
+          "disc_sectors": 96,
+          "crc": "bae78db6"
         },
         {
           "index": 1,
           "count": 3,
-          "v1": "ca99e960",
-          "v2": "cb555e5d"
+          "disc_sectors": 96,
+          "crc": "651e3ffb"
         },
         {
           "index": 2,
           "count": 3,
-          "v1": "137920d0",
-          "v2": "13b8f0af"
+          "disc_sectors": 96,
+          "crc": "da08989e"
         },
         {
           "index": 0,
           "count": 1,
-          "v1": "3149e11c",
-          "v2": "3168c58b"
+          "disc_sectors": 32,
+          "crc": "3acbe6a9"
         }
       ]
     },
     {
       "name": "b",
       "seed": 2,
-      "sectors": 9,
+      "sectors": 29,
       "crcs": [
         {
           "index": 0,
           "count": 3,
-          "v1": "a1ab2ba0",
-          "v2": "a1f63609"
+          "disc_sectors": 96,
+          "crc": "0bced79c"
         },
         {
           "index": 1,
           "count": 3,
-          "v1": "2a06ac86",
-          "v2": "2a726cda"
+          "disc_sectors": 96,
+          "crc": "5663f5be"
         },
         {
           "index": 2,
           "count": 3,
-          "v1": "42351a58",
-          "v2": "424a600d"
+          "disc_sectors": 96,
+          "crc": "3f3a49fc"
         },
         {
           "index": 0,
           "count": 1,
-          "v1": "00000000",
-          "v2": "00000000"
+          "disc_sectors": 29,
+          "crc": "00000000"
         }
       ]
     },
     {
       "name": "c",
       "seed": 3,
-      "sectors": 15,
+      "sectors": 35,
       "crcs": [
         {
           "index": 0,
           "count": 3,
-          "v1": "35c2556c",
-          "v2": "36c8e5d8"
+          "disc_sectors": 96,
+          "crc": "193baad8"
         },
         {
           "index": 1,
           "count": 3,
-          "v1": "644a1784",
-          "v2": "6570b9f9"
+          "disc_sectors": 96,
+          "crc": "f492a0f3"
         },
         {
           "index": 2,
           "count": 3,
-          "v1": "bf96d848",
-          "v2": "c0198adb"
+          "disc_sectors": 96,
+          "crc": "5f8380bf"
         },
         {
           "index": 0,
           "count": 1,
-          "v1": "910f1630",
-          "v2": "9171b6ba"
+          "disc_sectors": 35,
+          "crc": "8bfdd657"
         }
       ]
     }

@@ -8,7 +8,7 @@ namespace Wheelhouse.Presentation.ViewModels;
 public enum CdRowTone
 {
     Plain,
-    /// <summary>AccurateRip confirms the copy.</summary>
+    /// <summary>The CUETools Database confirms the copy.</summary>
     Good,
     /// <summary>Imported, but it couldn't be read cleanly.</summary>
     Warning,

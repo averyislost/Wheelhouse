@@ -9,9 +9,9 @@ namespace Wheelhouse.Presentation.Cd;
 
 /// <summary>
 /// A made-up CD of five generated tones, for the App's practice mode (Debug builds, WHEELHOUSE_DEBUG_OPEN=cd) and the
-/// self-test's media check. Nothing here opens a drive or uses the network: the names, the cover and the AccurateRip
+/// self-test's media check. Nothing here opens a drive or uses the network: the names, the cover and the CUETools Database's
 /// answer are made up too. The answer is made so that the songs' results differ: two Accurate, one Fixed, one with a
-/// sector that can't be read, and one AccurateRip doesn't know.
+/// sector that can't be read, and one the database doesn't know.
 /// </summary>
 /// <param name="blockDelay">How long one read takes (so that an import can be watched).</param>
 /// <param name="lookupDelay">How long each look-up takes.</param>
@@ -187,15 +187,15 @@ public sealed class PracticeCd(TimeSpan blockDelay, TimeSpan lookupDelay, bool c
         }
     }
 
-    private sealed class Checksums(Lazy<uint[]> samples, TimeSpan delay) : IAccurateRipLookup
+    private sealed class Checksums(Lazy<uint[]> samples, TimeSpan delay) : ICtdbLookup
     {
-        public async Task<ArLookupResult> LookupAsync(CdToc toc, CancellationToken ct)
+        public async Task<CtdbLookupResult> LookupAsync(CdToc toc, CancellationToken ct)
         {
             await Task.Delay(delay, ct).ConfigureAwait(false);
             var tracks = SongSectors.Select((_, i) => i + 1 is FixedSong or UnknownSong
-                ? new DbarTrack(0, 0, 0)
-                : new DbarTrack(12 + 7 * i, AccurateRip.Crc(Song(samples.Value, i), i, SongSectors.Length).V1, 0)).ToList();   // v1: the offset finder needs it
-            return new ArLookupResult(ArLookupStatus.Found, new DbarResponse([new DbarPressing(1, 2, 3, tracks)]));
+                ? 0
+                : Ctdb.Crc(Song(samples.Value, i), Ctdb.PlaceOf(Toc, i))).ToList();
+            return new CtdbLookupResult(CtdbLookupStatus.Found, new CtdbResponse([new CtdbEntry(12, tracks)]));
         }
     }
 

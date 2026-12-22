@@ -118,7 +118,7 @@ internal static class CdPageTests
                 Releases = Releases,
                 Covers = Covers,
                 CoverSearch = CoverSearch,
-                Ripper = new CdRipper(Cd.Library, Cd.AccurateRip, converter ? Cd.Encoder : null, Cd.Access, Cd.Temp),
+                Ripper = new CdRipper(Cd.Library, Cd.Database, converter ? Cd.Encoder : null, Cd.Access, Cd.Temp),
                 OpenDrive = _ =>
                 {
                     Interlocked.Increment(ref Opened);
@@ -653,7 +653,7 @@ internal static class CdPageTests
         // A mix: one can't be read cleanly, one can't be converted.
         using var mixed = new PageRig();
         await mixed.LoadedAsync();
-        mixed.Cd.AccurateRip.Result = mixed.Cd.Dbar((i, crc) => i == 0 ? crc ^ 1 : crc);
+        mixed.Cd.Database.Result = mixed.Cd.Known((i, crc) => i == 0 ? crc ^ 1 : crc);
         mixed.Cd.Encoder.Fail = n => n == 2 ? new RipEncodeException("the disk is full") : null;
         await mixed.ImportAsync();
         t.True("import: rows show trouble in colour", mixed.Page.Songs.Select(s => s.Tone).SequenceEqual([CdRowTone.Warning, CdRowTone.Bad, CdRowTone.Good]), mixed.Statuses);
@@ -712,14 +712,14 @@ internal static class CdPageTests
         t.True("again: all of them are there, so \"only the others\" isn't offered", ui.ExistingSongs[^1] is { Others: null } q && q.Message.StartsWith("All 3 ticked songs are", StringComparison.Ordinal), ui.ExistingSongs[^1].Message);
 
         // A copy that can't be read cleanly doesn't replace a file; a file in use stays.
-        r.Cd.AccurateRip.Result = r.Cd.Dbar((i, crc) => i == 0 ? crc ^ 1 : crc);
+        r.Cd.Database.Result = r.Cd.Known((i, crc) => i == 0 ? crc ^ 1 : crc);
         p.Genre = "Worse";
         p.AllTicked = true;
         using (new FileStream(Full(1), FileMode.Open, FileAccess.Read, FileShare.Read)) await r.ImportAsync();
         t.True("again, overwrite: a copy that couldn't be read cleanly doesn't replace the file", Core.Tags.TagReader.Read(Full(0)).Genre == "Polka" && p.Songs[0].StatusText.Contains(CdRipper.KeptExisting), r.Statuses);
         t.True("again, overwrite: a file in use stays, and the song says why", Core.Tags.TagReader.Read(Full(1)).Genre == "Polka" && p.Songs[1].StatusText.Contains(CdRipper.CouldNotReplace), r.Statuses);
         t.True("again, overwrite: … the rest is replaced and nothing is left lying about", Core.Tags.TagReader.Read(Full(2)).Genre == "Worse" && r.Cd.Files.SequenceEqual(files) && r.Cd.TempIsEmpty, string.Join(", ", r.Cd.Files));
-        r.Cd.AccurateRip.Result = r.Cd.Dbar();
+        r.Cd.Database.Result = r.Cd.Known();
 
         // Another quality: added next to them.
         r.Settings.RipBitrate = 320;
@@ -824,7 +824,7 @@ internal static class CdPageTests
 
         using var late = await new PageRig().LoadedAsync();
         // One song is in; then the library throws on the UI's side of the import.
-        late.Cd.AccurateRip.Throw = null;
+        late.Cd.Database.Throw = null;
         late.Cd.Encoder.OnEncode = (n, _) => { if (n == 2) throw new OutOfMemoryException("made up"); };
         await late.ImportAsync();
         t.True("crash halfway: what was imported stays, in the library and in the list", late.Cd.Library.Count == 1 && late.Page.Songs[0].Tone == CdRowTone.Good

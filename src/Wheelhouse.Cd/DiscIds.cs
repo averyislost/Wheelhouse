@@ -10,8 +10,8 @@ namespace Wheelhouse.Cd;
 /// <list type="bullet">
 /// <item>MusicBrainz: a trailing data track (enhanced CD) is left out and the lead-out is its start − 11400; a
 /// leading data track (mixed mode) stays in (as libdiscid).</item>
-/// <item>CDDB (as in AccurateRip's file names): every track, data included, and the real lead-out.</item>
-/// <item>AccurateRip: audio tracks only, but the real lead-out (the data track still sets it).</item>
+/// <item>CDDB: every track, data included, and the real lead-out.</item>
+/// <item>The CUETools Database: every track, data tracks marked with a minus sign, and the real lead-out.</item>
 /// </list>
 /// </summary>
 public static class DiscIds
@@ -47,7 +47,7 @@ public static class DiscIds
         return string.Join(' ', parts);
     }
 
-    /// <summary>The CDDB-style disc id as AccurateRip uses it in its file names (the full TOC: every track, data
+    /// <summary>The CDDB-style disc id (the full TOC: every track, data
     /// included, and the real lead-out): (digit sums of the tracks' start seconds mod 255) &lt;&lt; 24 | disc length in
     /// seconds &lt;&lt; 8 | track count. This is not libdiscid's freedb id, which on an enhanced CD leaves the data
     /// track out.</summary>
@@ -67,32 +67,16 @@ public static class DiscIds
         return sum;
     }
 
-    /// <summary>AccurateRip's two disc ids and its audio track count. id1 = sum of the audio tracks' LBAs + lead-out;
-    /// id2 = sum of max(LBA, 1) × track number + lead-out × (audio track count + 1). The lead-out is the real one.</summary>
-    public static (uint Id1, uint Id2, int AudioCount) AccurateRip(CdToc toc)
+    /// <summary>The table of contents as the CUETools Database takes it: every track's start (a data track's with a minus
+    /// sign) and the real lead-out, as sectors counted from LBA 0.</summary>
+    public static string CtdbToc(CdToc toc)
     {
-        uint id1 = 0, id2 = 0;
-        var count = 0;
-        unchecked
-        {
-            foreach (var t in toc.Tracks)
-            {
-                if (!t.IsAudio) continue;
-                count++;
-                id1 += (uint)t.StartLba;
-                id2 += (uint)Math.Max(t.StartLba, 1) * (uint)t.Number;
-            }
-            id1 += (uint)toc.LeadOutLba;
-            id2 += (uint)Math.Max(toc.LeadOutLba, 1) * (uint)(count + 1);
-        }
-        return (id1, id2, count);
+        if (toc.AudioTracks.Count == 0) throw new ArgumentException("The disc has no audio tracks.", nameof(toc));
+        return string.Join(':', toc.Tracks.Select(t => (t.IsAudio ? "" : "-") + t.StartLba).Append(toc.LeadOutLba.ToString()));
     }
 
-    /// <summary>Where AccurateRip keeps this disc's results (a 404 there means "not in AccurateRip").</summary>
-    public static string AccurateRipUrl(CdToc toc)
-    {
-        var (id1, id2, count) = AccurateRip(toc);
-        return $"http://www.accuraterip.com/accuraterip/{id1 & 0xF:x}/{id1 >> 4 & 0xF:x}/{id1 >> 8 & 0xF:x}/" +
-               $"dBAR-{count:000}-{id1:x8}-{id2:x8}-{Cddb(toc):x8}.bin";
-    }
+    /// <summary>Where the CUETools Database is asked about this disc (a 404 there means it doesn't know it). Plain http: the
+    /// server has no certificate for its name.</summary>
+    public static string CtdbUrl(CdToc toc) =>
+        "http://db.cuetools.net/lookup2.php?version=3&ctdb=1&fuzzy=0&metadata=none&toc=" + CtdbToc(toc);
 }

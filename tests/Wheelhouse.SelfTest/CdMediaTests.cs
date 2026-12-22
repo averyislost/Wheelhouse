@@ -108,7 +108,7 @@ internal static class CdMediaTests
             t.Equal($"{name}: 5 songs imported", 5, library.Snapshot().Count);
             t.Equal($"{name}: the result says so", true, page.ResultText?.StartsWith("5 songs imported.", StringComparison.Ordinal) == true && !page.ResultIsProblem);
             t.Equal($"{name}: the statuses are a mix",
-                "Accurate (confidence 12) | Accurate (confidence 19) | Fixed (re-read) | Couldn't read cleanly (1 bad sector) | Not in AccurateRip",
+                "Accurate (confidence 12) | Accurate (confidence 12) | Fixed (re-read) | Couldn't read cleanly (1 bad sector) | Not in CUETools Database",
                 string.Join(" | ", page.Songs.Select(s => s.StatusText)));
             t.Equal($"{name}: the drive's offset was found and saved", PracticeCd.DriveOffset, settings.DriveOffsets?.Values.SingleOrDefault());
 

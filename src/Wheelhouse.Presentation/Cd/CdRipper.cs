@@ -18,12 +18,12 @@ public static class RipSteps
 }
 
 /// <summary>
-/// Imports songs from a CD: reads each ticked song, corrects the drive's read offset, checks it against AccurateRip,
+/// Imports songs from a CD: reads each ticked song, corrects the drive's read offset, checks it against the CUETools Database,
 /// converts and tags it, puts it in the music folder and adds it to the library.
 /// <para><b>Pipeline.</b> One task reads the disc while this run's thread converts the songs already read. Reading stays
 /// at most <see cref="SongsAhead"/> songs ahead of writing them to temp files, which keeps memory to a few songs' samples
 /// (careful reading compares two copies of a song, and finishing a song that waited loads it once more).</para>
-/// <para><b>Drive offset.</b> When it isn't known and AccurateRip knows the disc, it is looked for in the songs as they
+/// <para><b>Drive offset.</b> When it isn't known and the CUETools Database knows the disc, it is looked for in the songs as they
 /// are read. Until two songs agree on it, the samples wait in temp files; then they are cut at the offset and finished
 /// without reading the disc again. If it can't be found, they are saved as the drive read them, "Not checked". A saved
 /// offset is in doubt until a song matches at it: songs that don't match wait in the same way. If two of them agree on
@@ -36,7 +36,7 @@ public static class RipSteps
 /// part. An offset already certain is still handed over.</para>
 /// <para>One import per drive at a time; the caller sees to that.</para>
 /// </summary>
-public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRip, IRipEncoder? encoder,
+public sealed class CdRipper(MusicLibrary library, ICtdbLookup ctdb, IRipEncoder? encoder,
     IIpodAccess? ipods = null, string? tempRoot = null)
 {
     public const string ConverterMissing = "The converter (ffmpeg) isn't included in this copy of Wheelhouse, so CDs can't be imported.";
@@ -167,37 +167,50 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
     }
 
     /// <summary>
-    /// A song's result from how it was read and what AccurateRip says. A match is Accurate, even with sectors that were
+    /// A song's result from how it was read and what the CUETools Database says. A match is Accurate, even with sectors that were
     /// hard to read or couldn't be read for certain: the checksum confirms the audio. It says nothing about the start of
-    /// the disc's first song and the end of its last one (<see cref="AccurateRip.CountedRange"/>), so a bad sector there
-    /// still counts. Without a match, bad sectors count first. Where nothing could confirm the copy, "Fixed" is shown
-    /// rather than "Not in AccurateRip" or "Not checked", because it is about this song. Only sectors that the song's
+    /// the disc's first song and the end of its last one (<see cref="Ctdb.CountedRange"/>), so a bad sector there
+    /// still counts. A song that only matches some samples earlier or later is Accurate too: the database counts shifted
+    /// pressings of a disc in one entry, so that is the same audio. Without a match, bad sectors count first. Where nothing could confirm the copy, "Fixed" is shown
+    /// rather than "Not in CUETools Database" or "Not checked", because it is about this song. Only sectors that the song's
     /// own samples come from count, not the others read around it.
     /// </summary>
     /// <param name="pcm">The song cut at <paramref name="offset"/> (at 0 when it isn't known).</param>
     /// <param name="noOffset">Why there is no offset, for <see cref="RipStatus.NotChecked"/>.</param>
-    internal static RipStatus StatusOf(TrackAudio audio, ReadOnlySpan<byte> pcm, int index, int count, RipAccuracy accuracy,
-        ArLookupResult lookup, int? offset, string noOffset)
+    internal static RipStatus StatusOf(TrackAudio audio, ReadOnlySpan<byte> pcm, TrackPlace place, RipAccuracy accuracy,
+        CtdbLookupResult lookup, int? offset, string noOffset)
     {
         static RipStatus Bad(int sectors) => RipStatus.CouldNotReadCleanly(sectors == 1 ? "1 bad sector" : $"{sectors} bad sectors");
         var cut = offset ?? 0;
         RipStatus unconfirmed;
         if (!accuracy.IsChecked()) unconfirmed = RipStatus.NotChecked(RipStatus.FastOnly);
-        else if (lookup.Status == ArLookupStatus.Unavailable) unconfirmed = RipStatus.NotChecked(RipStatus.Offline);
-        else if (lookup is not { Status: ArLookupStatus.Found, Response: { } dbar } || !dbar.Pressings.Any(p => index < p.Tracks.Count && p.Tracks[index].Crc != 0))
-            unconfirmed = RipStatus.NotInAccurateRip;
+        else if (lookup.Status == CtdbLookupStatus.Unavailable) unconfirmed = RipStatus.NotChecked(RipStatus.Offline);
+        else if (lookup is not { Status: CtdbLookupStatus.Found, Response: { } known } || !known.Knows(place.Index))
+            unconfirmed = RipStatus.NotInDatabase;
         else if (offset is null) unconfirmed = RipStatus.NotChecked(noOffset);
-        else if (AccurateRip.Match(AccurateRip.Crc(pcm, index, count), dbar, index) is { } match)
+        else if (Confirm(audio, pcm, place, known, cut) is { } match)
         {
-            var (from, to) = AccurateRip.CountedRange(audio.TrackSamples, index, count);   // 1-based, both counted
-            var unseen = audio.FlawsIn(cut, 0, from - 1).Concat(audio.FlawsIn(cut, to)).Where(f => f.IsBad).Distinct().Count();
+            var (from, to) = Ctdb.CountedRange(audio.TrackSamples, place);   // 1-based, both counted
+            var unseen = audio.FlawsIn(cut, 0, from - 1 + match.Shift).Concat(audio.FlawsIn(cut, Math.Max(0, to + match.Shift))).Where(f => f.IsBad).Distinct().Count();
             return unseen == 0 ? RipStatus.Accurate(match.Confidence) : Bad(unseen);
         }
-        else unconfirmed = RipStatus.CouldNotReadCleanly("it doesn't match AccurateRip");
+        // One copy that differs says nothing about which of the two is damaged.
+        else if (!known.IsSureOf(place.Index)) unconfirmed = RipStatus.NotChecked(RipStatus.TooFewCopies);
+        else unconfirmed = RipStatus.CouldNotReadCleanly("it doesn't match the CUETools Database");
 
         var flaws = audio.FlawsIn(cut);
         if (flaws.Count(f => f.IsBad) is > 0 and var bad) return Bad(bad);
         return flaws.Count > 0 && unconfirmed.Kind != RipStatusKind.CouldNotReadCleanly ? RipStatus.Fixed : unconfirmed;
+    }
+
+    /// <summary>How many copies in the database are the same as this one, and how many samples later than
+    /// <paramref name="cut"/> they match: 0 if they can, else where most of them do. Null when they match nowhere.</summary>
+    private static (int Confidence, int Shift)? Confirm(TrackAudio audio, ReadOnlySpan<byte> pcm, TrackPlace place, CtdbResponse known, int cut)
+    {
+        if (Ctdb.Match(Ctdb.Crc(pcm, place), known, place.Index) is { } confidence) return (confidence, 0);
+        return OffsetFinder.Search(audio, place, known).GroupBy(c => c.Offset)
+            .Select(g => ((int Confidence, int Shift)?)(g.Sum(c => c.Confidence), g.Key - cut))
+            .OrderByDescending(m => m!.Value.Confidence).ThenBy(m => Math.Abs(m!.Value.Shift)).FirstOrDefault();
     }
 
     /// <summary>A file name the library scanner ignores (its ending isn't a music file's).</summary>
@@ -328,7 +341,7 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
         private readonly List<RipTrackResult> _results = [];
         private readonly List<HeldSong> _held = [];
         private readonly OffsetVotes _votes = new();
-        private ArLookupResult? _lookup;
+        private CtdbLookupResult? _lookup;
         private readonly int? _saved;                        // the offset saved for the drive
         private int? _offset;                                // the one in use
         private bool _savedFits;                             // a song of this disc matched at _saved
@@ -350,7 +363,7 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
 
         public RipResult Run()
         {
-            var lookup = _request.Accuracy.IsChecked() ? LookUpAsync() : Task.FromResult(new ArLookupResult(ArLookupStatus.Unavailable));
+            var lookup = _request.Accuracy.IsChecked() ? LookUpAsync() : Task.FromResult(new CtdbLookupResult(CtdbLookupStatus.Unavailable));
             var reader = Task.Run(ReadAll, CancellationToken.None);
             try
             {
@@ -392,10 +405,10 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
             return offset;
         }
 
-        private async Task<ArLookupResult> LookUpAsync()
+        private async Task<CtdbLookupResult> LookUpAsync()
         {
-            try { return await _ripper.AccurateRipLookup.LookupAsync(_request.Toc, _stop.Token).ConfigureAwait(false); }
-            catch (Exception) { return new ArLookupResult(ArLookupStatus.Unavailable); }   // a stopped import doesn't use it
+            try { return await _ripper.Database.LookupAsync(_request.Toc, _stop.Token).ConfigureAwait(false); }
+            catch (Exception) { return new CtdbLookupResult(CtdbLookupStatus.Unavailable); }   // a stopped import doesn't use it
         }
 
         // ---- reading (its own task) ----
@@ -428,7 +441,7 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
 
         // ---- the rest (this run's thread) ----
 
-        private void Process(ReadSong read, Task<ArLookupResult> lookup)
+        private void Process(ReadSong read, Task<CtdbLookupResult> lookup)
         {
             string? wav = null;
             RipStatus? status = null;
@@ -449,7 +462,7 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
                     if (!_stop.IsCancellationRequested) Add(new RipTrackResult(song.Number, null, RipStatus.Failed(NothingReadable)));
                     return;
                 }
-                if (_voting && !_savedFits) Vote(audio, IndexOf(song.Number));
+                if (_voting && !_savedFits) Vote(audio, PlaceOf(song.Number));
                 if (InDoubt) Hold(song, audio);
                 else if (_stop.IsCancellationRequested) return;
                 else (wav, status) = WriteWav(song, audio, RipStatus.OffsetNotFound);
@@ -470,23 +483,23 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
         /// <summary>What a song says about the offset. A checksum that matches is evidence whatever the read was like, so
         /// songs with bad sectors vote too. A match at the saved offset settles it: that one is right, also when another
         /// was used until now.</summary>
-        private void Vote(TrackAudio audio, int index)
+        private void Vote(TrackAudio audio, TrackPlace place)
         {
-            var dbar = _lookup!.Response!;
-            if (_saved is { } saved && AccurateRip.Match(AccurateRip.Crc(audio.Cut(saved), index, _audioTracks.Count), dbar, index) is not null)
+            var known = _lookup!.Response!;
+            if (_saved is { } saved && Ctdb.Match(Ctdb.Crc(audio.Cut(saved), place), known, place.Index) is not null)
             {
                 _savedFits = true;
                 _offset = saved;
             }
-            else _votes.Add(index, OffsetFinder.Search(audio, index, _audioTracks.Count, dbar));
+            else _votes.Add(place.Index, OffsetFinder.Search(audio, place, known));
         }
 
-        /// <summary>Two ticked songs must agree on the offset within one pressing. When AccurateRip's results for this
+        /// <summary>Two ticked songs must agree on the offset within one entry. When the CUETools Database's results for this
         /// disc can't give that, nothing is kept waiting.</summary>
         private bool CanFindOffset() =>
-            _lookup is { Status: ArLookupStatus.Found, Response: { } dbar }
-            && dbar.Pressings.Any(p => _songs.Select(s => IndexOf(s.Number)).Count(i => i < p.Tracks.Count && p.Tracks[i].Crc != 0
-                && p.Tracks[i].Confidence >= OffsetVotes.MinConfidence) >= OffsetVotes.TracksNeeded);
+            _lookup is { Status: CtdbLookupStatus.Found, Response: { } known }
+            && known.Entries.Any(e => e.Confidence >= OffsetVotes.MinConfidence
+                && _songs.Select(s => PlaceOf(s.Number).Index).Count(i => i < e.TrackCrcs.Count && e.TrackCrcs[i] != 0) >= OffsetVotes.TracksNeeded);
 
         private void Hold(RipSong song, TrackAudio audio)
         {
@@ -521,7 +534,7 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
         private (string Wav, RipStatus Status) WriteWav(RipSong song, TrackAudio audio, string noOffset)
         {
             var pcm = audio.Cut(_offset ?? 0);
-            var status = StatusOf(audio, pcm, IndexOf(song.Number), _audioTracks.Count, _request.Accuracy, _lookup!, _offset, noOffset);
+            var status = StatusOf(audio, pcm, PlaceOf(song.Number), _request.Accuracy, _lookup!, _offset, noOffset);
             var wav = Path.Combine(_work, $"{song.Number:00}.wav");
             try { WavFile.Write(wav, pcm); }
             catch { TryDelete(wav); throw; }
@@ -647,10 +660,10 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
         /// <summary>A problem with one song doesn't end the import, unless it is the page's callback that broke.</summary>
         private bool CanCarryOn(Exception e) => !_meter.Broken && e is not OutOfMemoryException;
 
-        /// <summary>The song's place among the disc's audio tracks, as AccurateRip counts (0-based).</summary>
-        private int IndexOf(int number)
+        /// <summary>The song's place among the disc's audio tracks.</summary>
+        private TrackPlace PlaceOf(int number)
         {
-            for (var i = 0; i < _audioTracks.Count; i++) if (_audioTracks[i].Number == number) return i;
+            for (var i = 0; i < _audioTracks.Count; i++) if (_audioTracks[i].Number == number) return Ctdb.PlaceOf(_request.Toc, i);
             throw new ArgumentOutOfRangeException(nameof(number));
         }
 
@@ -682,6 +695,6 @@ public sealed class CdRipper(MusicLibrary library, IAccurateRipLookup accurateRi
     }
 
     private MusicLibrary Library => library;
-    private IAccurateRipLookup AccurateRipLookup => accurateRip;
+    private ICtdbLookup Database => ctdb;
     internal IIpodAccess? Ipods => ipods;
 }

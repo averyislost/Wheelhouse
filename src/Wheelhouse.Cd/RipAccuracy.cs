@@ -1,11 +1,11 @@
 namespace Wheelhouse.Cd;
 
-/// <summary>How carefully a CD is read and whether AccurateRip checks it (the page's Accuracy choice).</summary>
+/// <summary>How carefully a CD is read and whether the CUETools Database checks it (the page's Accuracy choice).</summary>
 public enum RipAccuracy
 {
-    /// <summary>Read every block twice (re-reading disagreements), then check with AccurateRip. The default.</summary>
+    /// <summary>Read every block twice (re-reading disagreements), then check with the CUETools Database. The default.</summary>
     CarefulChecked,
-    /// <summary>Read once, then check with AccurateRip.</summary>
+    /// <summary>Read once, then check with the CUETools Database.</summary>
     FastChecked,
     /// <summary>Read once, no check.</summary>
     Fast,

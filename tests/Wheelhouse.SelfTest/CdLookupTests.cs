@@ -5,7 +5,7 @@ using Wheelhouse.Presentation.Cd;
 namespace Wheelhouse.SelfTest;
 
 /// <summary>
-/// CD ripping, Task 5: the MusicBrainz, Cover Art Archive and AccurateRip clients, against a fake HTTP handler and a
+/// CD ripping, Task 5: the MusicBrainz, Cover Art Archive and CUETools Database clients, against a fake HTTP handler and a
 /// fake clock (no network). The JSON below is written by hand in the shape of MusicBrainz's documented discid answer.
 /// </summary>
 internal static class CdLookupTests
@@ -19,14 +19,14 @@ internal static class CdLookupTests
 
     public static void Run(Check t)
     {
-        Console.WriteLine("CD look-ups (MusicBrainz, Cover Art Archive, AccurateRip; fake HTTP):");
+        Console.WriteLine("CD look-ups (MusicBrainz, Cover Art Archive, CUETools Database; fake HTTP):");
         t.Equal("musicbrainz: the example's disc id (sanity)", ExampleId, DiscIds.MusicBrainz(Example));
         t.Equal("musicbrainz: the fuzzy toc text", "1 6 95462 150 15363 32314 46592 63414 80489", DiscIds.MusicBrainzToc(Example));
         MusicBrainzChecks(t);
         PacingAndFailureChecks(t);
         CoverChecks(t);
         CoverSearchChecks(t);
-        AccurateRipChecks(t);
+        CtdbChecks(t);
     }
 
     internal sealed class FakeClock
@@ -400,39 +400,30 @@ internal static class CdLookupTests
             t.True("cover: offline → no cover, no exception", art.FrontCoverAsync(Guid1, CancellationToken.None).GetAwaiter().GetResult() is null);
     }
 
-    private static void AccurateRipChecks(Check t)
+    private static void CtdbChecks(Check t)
     {
+        static HttpResponseMessage Xml(string s) => FakeHttp.Bytes(System.Text.Encoding.UTF8.GetBytes(s));
         var clock = new FakeClock();
         var http = new FakeHttp { Clock = clock };
-        using (var ar = new AccurateRipClient(http, Options(clock)))
+        using (var db = new CtdbClient(http, Options(clock)))
         {
-            var r = ar.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult();
-            t.Equal("accuraterip: the request is the disc's dBAR file", DiscIds.AccurateRipUrl(Example), http.Requests.Single().Url);
-            t.Equal("accuraterip: 404 → not in AccurateRip", ArLookupStatus.NotInDatabase, r.Status);
-            t.True("accuraterip: same user agent", http.Requests[0].UserAgent.EndsWith("(personal music player)", StringComparison.Ordinal));
+            CtdbLookupResult Ask() => db.LookupAsync(CdTests.RealDisc, CancellationToken.None).GetAwaiter().GetResult();
+            var r = Ask();
+            t.Equal("ctdb: only the table of contents is sent", DiscIds.CtdbUrl(CdTests.RealDisc), http.Requests.Single().Url);
+            t.Equal("ctdb: 404 → not in the database", CtdbLookupStatus.NotInDatabase, r.Status);
+            t.True("ctdb: same user agent", http.Requests[0].UserAgent.EndsWith("(personal music player)", StringComparison.Ordinal));
 
-            var (id1, id2, n) = DiscIds.AccurateRip(Example);
-            var bytes = new List<byte> { (byte)n };
-            bytes.AddRange(BitConverter.GetBytes(id1));
-            bytes.AddRange(BitConverter.GetBytes(id2));
-            bytes.AddRange(BitConverter.GetBytes(DiscIds.Cddb(Example)));
-            for (var k = 0; k < n; k++)
-            {
-                bytes.Add((byte)(10 + k));
-                bytes.AddRange(BitConverter.GetBytes(0x1000u + (uint)k));
-                bytes.AddRange(BitConverter.GetBytes(0u));
-            }
-            http.Respond = (_, _) => Task.FromResult(FakeHttp.Bytes(bytes.ToArray()));
-            var found = ar.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult();
-            t.True("accuraterip: bytes → parsed pressings", found.Status == ArLookupStatus.Found && found.Response!.Pressings.Count == 1
-                && found.Response.Pressings[0].Tracks[2] is { Confidence: 12, Crc: 0x1002u });
-            t.True("accuraterip: … requests 1 s apart", http.Requests[1].At - http.Requests[0].At >= TimeSpan.FromSeconds(1));
+            http.Respond = (_, _) => Task.FromResult(Xml(CdTests.RealAnswer));
+            t.True("ctdb: the answer's entries", Ask() is { Status: CtdbLookupStatus.Found, Response.Entries: [{ Confidence: 8 }, { Confidence: 1 }] });
+            t.True("ctdb: … requests 1 s apart", http.Requests[1].At - http.Requests[0].At >= TimeSpan.FromSeconds(1));
 
-            http.Respond = (_, _) => Task.FromResult(FakeHttp.Bytes([1, 2, 3]));
-            t.Equal("accuraterip: a damaged file → couldn't check", ArLookupStatus.Unavailable, ar.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult().Status);
+            http.Respond = (_, _) => Task.FromResult(Xml("<ctdb><metadata /></ctdb>"));
+            t.Equal("ctdb: an answer without entries → not in the database", CtdbLookupStatus.NotInDatabase, Ask().Status);
+            http.Respond = (_, _) => Task.FromResult(Xml(CdTests.RealAnswer[..200]));
+            t.Equal("ctdb: a damaged answer → couldn't check", CtdbLookupStatus.Unavailable, Ask().Status);
         }
         var offline = new FakeHttp { Respond = (_, _) => throw new HttpRequestException("offline") };
-        using (var ar = new AccurateRipClient(offline, Options(new FakeClock())))
-            t.Equal("accuraterip: offline → couldn't check, no exception", ArLookupStatus.Unavailable, ar.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult().Status);
+        using (var db = new CtdbClient(offline, Options(new FakeClock())))
+            t.Equal("ctdb: offline → couldn't check, no exception", CtdbLookupStatus.Unavailable, db.LookupAsync(Example, CancellationToken.None).GetAwaiter().GetResult().Status);
     }
 }

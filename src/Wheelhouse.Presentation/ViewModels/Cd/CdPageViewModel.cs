@@ -54,8 +54,8 @@ public sealed class CdPageViewModel : ObservableObject, IDisposable
 
     public static IReadOnlyList<CdAccuracyOption> AllAccuracies { get; } =
     [
-        new(RipAccuracy.CarefulChecked, "Careful + checked", "Reads everything twice and checks each song with AccurateRip"),
-        new(RipAccuracy.FastChecked, "Fast + checked", "Reads once and checks each song with AccurateRip"),
+        new(RipAccuracy.CarefulChecked, "Careful + checked", "Reads everything twice and checks each song with the CUETools Database"),
+        new(RipAccuracy.FastChecked, "Fast + checked", "Reads once and checks each song with the CUETools Database"),
         new(RipAccuracy.Fast, "Fast only", "Reads once, without checking"),
     ];
 
