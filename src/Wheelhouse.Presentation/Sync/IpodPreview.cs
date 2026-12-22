@@ -8,8 +8,8 @@ namespace Wheelhouse.Presentation.Sync;
 
 public enum IpodPreviewKind { Add, Update, Reconvert, Remove, Kept, Skipped, Review, KeptOnIpod, Plays, Playlists }
 
-/// <summary>The album a line belongs under in the overview.</summary>
-public sealed record IpodPreviewAlbum(string Artist, string Title);
+/// <summary>The album (or podcast, or audiobook) a line belongs under in the overview, and which of these it is.</summary>
+public sealed record IpodPreviewAlbum(string Artist, string Title, MediaKind Media = MediaKind.Music);
 
 /// <summary>One song (or playlist) in a section. Key is the plan item key (null for lines that can't be unticked).</summary>
 /// <param name="Group">A heading above the albums ("Kept as they are" has one per reason), or null.</param>
@@ -62,16 +62,38 @@ public static class IpodPreview
         return IsEmpty(plan) ? IpodPageText.UpToDate : IpodPageText.NothingToSync;
     }
 
-    private static IpodPreviewAlbum AlbumOf(Track t) => new(t.EffectiveAlbumArtist.Trim(), t.Album.Trim());
+    private static IpodPreviewAlbum AlbumOf(Track t) => new(t.EffectiveAlbumArtist.Trim(), t.Album.Trim(), t.Kind);
 
     private static IpodPreviewAlbum AlbumOf(IpodTrack p) =>
-        new((string.IsNullOrWhiteSpace(p.AlbumArtist) ? p.Artist ?? "" : p.AlbumArtist).Trim(), (p.Album ?? "").Trim());
+        new((string.IsNullOrWhiteSpace(p.AlbumArtist) ? p.Artist ?? "" : p.AlbumArtist).Trim(), (p.Album ?? "").Trim(), p.Kind switch
+        {
+            IpodMediaKind.Podcast => MediaKind.Podcast,
+            IpodMediaKind.Audiobook => MediaKind.Audiobook,
+            _ => MediaKind.Music,
+        });
 
     private static string Songs(int n) => TimeFormat.Count(n, "song", "songs");
 
-    /// <summary>"12 songs" when all are ticked, "10 of 12 songs" when some aren't.</summary>
-    private static string OfSongs(int ticked, int total) =>
-        ticked == total ? Songs(total) : $"{ticked.ToString("N0", CultureInfo.CurrentCulture)} of {Songs(total)}";
+    /// <summary>
+    /// What the lines are: "12 songs" when all are ticked, "10 of 12 songs" when some aren't, "12 songs and 1 podcast episode" when
+    /// there are several kinds. <paramref name="before"/> goes before each name ("iPod ").
+    /// </summary>
+    internal static string Items(IReadOnlyList<IpodPreviewLine> lines, string before = "")
+    {
+        var parts = lines.GroupBy(l => l.Album?.Media ?? MediaKind.Music).OrderBy(g => g.Key).Select(g =>
+        {
+            var (one, many) = g.Key switch
+            {
+                MediaKind.Audiobook => ("audiobook file", "audiobook files"),
+                MediaKind.Podcast => ("podcast episode", "podcast episodes"),
+                _ => ("song", "songs"),
+            };
+            var (ticked, total) = (g.Count(l => l.Ticked), g.Count());
+            var count = TimeFormat.Count(total, before + one, before + many);
+            return ticked == total ? count : $"{ticked.ToString("N0", CultureInfo.CurrentCulture)} of {count}";
+        }).ToList();
+        return parts.Count < 3 ? string.Join(" and ", parts) : $"{string.Join(", ", parts.SkipLast(1))} and {parts[^1]}";
+    }
 
     /// <summary>The song's plan when it needs converting, else null.</summary>
     private static IpodPlan? Conversion(IpodSyncPlan plan, Track song) =>
@@ -90,7 +112,7 @@ public static class IpodPreview
         var lines = plan.Add.Select(a => new IpodPreviewLine(a.Item.Key, a.Item.Label,
             Conversion(plan, a.Song) is { } c ? "→ " + c.Label : null, a.Item.Bytes, !a.Item.Unticked, AlbumOf(a.Song))).ToList();
         var ticked = lines.Where(l => l.Ticked).ToList();
-        var title = $"Add {OfSongs(ticked.Count, lines.Count)}";
+        var title = $"Add {Items(lines)}";
         var reason = "Not on the iPod yet.";
         var converted = plan.Add.Where(a => !a.Item.Unticked).Select(a => Conversion(plan, a.Song)).OfType<IpodPlan>().ToList();
         if (converted.Count > 0)
@@ -112,7 +134,7 @@ public static class IpodPreview
                 Conversion(plan, r.Song) is { } c ? "new audio file → " + c.Label : "new audio file", r.Item.Bytes, !r.Item.Unticked, AlbumOf(r.Song))))
             .ToList();
         if (lines.Count == 0) return null;
-        return new IpodPreviewSection(IpodPreviewKind.Update, $"Update {OfSongs(lines.Count(l => l.Ticked), lines.Count)}", lines.Count, true, lines,
+        return new IpodPreviewSection(IpodPreviewKind.Update, $"Update {Items(lines)}", lines.Count, true, lines,
             "Their tags, cover or file changed in your library.");
     }
 
@@ -133,7 +155,7 @@ public static class IpodPreview
         var ticked = plan.Reconvert.Where(r => !r.Item.Unticked).ToList();
         var change = ticked.Sum(r => (long)r.OnIpod.Size - r.Item.Bytes);
         var originals = plans.All(p => p is { } known && AsItIs(known));
-        var title = originals ? $"Send {OfSongs(ticked.Count, lines.Count)} again" : $"Convert {OfSongs(ticked.Count, lines.Count)} again";
+        var title = originals ? $"Send {Items(lines)} again" : $"Convert {Items(lines)} again";
         var reason = originals ? "As the original files: the target format changed."
             : $"To {(targets.Count == 1 ? targets[0] : "other formats")}: the target format changed.";
         var size = change > 0 ? $"frees about {TimeFormat.Size(change)}" : change < 0 ? $"about {TimeFormat.Size(-change)} more" : "";
@@ -157,7 +179,7 @@ public static class IpodPreview
             : plan.ExtraCopies.Count >= lines.Count ? IpodPageText.ExtraCopies : "Not chosen any more, no longer in your library, or extra copies.";
         var ticked = lines.Where(l => l.Ticked).ToList();
         return new IpodPreviewSection(IpodPreviewKind.Remove,
-            $"Remove {OfSongs(ticked.Count, lines.Count)}", lines.Count, true, lines, reason,
+            $"Remove {Items(lines)}", lines.Count, true, lines, reason,
             TimeFormat.Size(ticked.Sum(l => l.Bytes)));
     }
 
@@ -167,7 +189,7 @@ public static class IpodPreview
         if (kept.Count == 0) return null;
         var lines = kept.OrderBy(k => Array.IndexOf(KeptOrder, k.Reason)).Select(k => new IpodPreviewLine(null, IpodSyncPlanner.Label(k.Song),
             FormatInfo.Describe(k.Song), k.Song.FileSize, true, AlbumOf(k.Song), k.Reason)).ToList();
-        return new IpodPreviewSection(IpodPreviewKind.Kept, $"Keep {Songs(lines.Count)} as they are", lines.Count, false, lines,
+        return new IpodPreviewSection(IpodPreviewKind.Kept, $"Keep {Items(lines)} as they are", lines.Count, false, lines,
             "Converting them wouldn't make them better. Open to see why.");
     }
 
@@ -182,7 +204,7 @@ public static class IpodPreview
         var lines = open.Select(r => new IpodPreviewLine(null, IpodSyncPlanner.Label(r.OnIpod),
             r.Candidates.Count == 0 ? "not in your library" : TimeFormat.Count(r.Candidates.Count, "possible match", "possible matches"), 0, true, AlbumOf(r.OnIpod))).ToList();
         return new IpodPreviewSection(IpodPreviewKind.Review,
-            $"{TimeFormat.Count(lines.Count, "iPod song", "iPod songs")} not in your library", lines.Count, false, lines,
+            $"{Items(lines, "iPod ")} not in your library", lines.Count, false, lines,
             "Kept unless you choose otherwise in Review.");
     }
 
@@ -191,7 +213,7 @@ public static class IpodPreview
     {
         if (plan.Kept.Count == 0) return null;
         var lines = plan.Kept.Select(r => new IpodPreviewLine(null, IpodSyncPlanner.Label(r.OnIpod), null, r.OnIpod.Size, true, AlbumOf(r.OnIpod))).ToList();
-        return new IpodPreviewSection(IpodPreviewKind.KeptOnIpod, $"{TimeFormat.Count(lines.Count, "iPod song", "iPod songs")} you chose to keep",
+        return new IpodPreviewSection(IpodPreviewKind.KeptOnIpod, $"{Items(lines, "iPod ")} you chose to keep",
             lines.Count, false, lines, "They stay on the iPod but aren't matched with your library. Review changes that.", TimeFormat.Size(lines.Sum(l => l.Bytes)));
     }
 
@@ -200,7 +222,7 @@ public static class IpodPreview
         if (plan.Skipped.Count == 0) return null;
         var lines = plan.Skipped.Select(s => new IpodPreviewLine(null, IpodSyncPlanner.Label(s.Song), s.Reason, 0, true, AlbumOf(s.Song))).ToList();
         var reasons = plan.Skipped.Select(s => s.Reason).Distinct().ToList();
-        return new IpodPreviewSection(IpodPreviewKind.Skipped, $"Skip {Songs(lines.Count)}",
+        return new IpodPreviewSection(IpodPreviewKind.Skipped, $"Skip {Items(lines)}",
             lines.Count, false, lines, reasons is [{ Length: > 0 } only] ? char.ToUpper(only[0]) + only[1..] : "Left out of this sync. Open to see why.");
     }
 
@@ -208,7 +230,7 @@ public static class IpodPreview
     {
         if (plan.PlaysAndRatings.Count == 0) return null;
         var lines = plan.PlaysAndRatings.Select(p => new IpodPreviewLine(null, IpodSyncPlanner.Label(p.Song), PlaysDetail(p), 0, true, AlbumOf(p.Song))).ToList();
-        return new IpodPreviewSection(IpodPreviewKind.Plays, $"Plays and ratings of {Songs(lines.Count)}", lines.Count, false, lines,
+        return new IpodPreviewSection(IpodPreviewKind.Plays, $"Plays and ratings of {Items(lines)}", lines.Count, false, lines,
             "Brought together between the iPod and your library.");
     }
 
@@ -223,10 +245,13 @@ public static class IpodPreview
         if (fromHere > 0) parts.Add(Plays(fromHere) + " from Wheelhouse");
         if (p.Outcome.RatingFromIpod) parts.Add("rating from iPod");
         else if (p.Outcome.Ipod.Rating != p.IpodBefore.Rating) parts.Add("rating from Wheelhouse");
-        if (p.LibraryBefore is { } library && p.Outcome.Library.ResumeMs != library.ResumeMs) parts.Add("place from iPod");
-        else if (p.Outcome.Ipod.ResumeMs != p.IpodBefore.ResumeMs) parts.Add("place from Wheelhouse");
+        if (p.LibraryBefore is { } library && p.Outcome.Library.ResumeMs != library.ResumeMs) parts.Add(Place(p.Outcome.Library.ResumeMs, "on iPod"));
+        else if (p.Outcome.Ipod.ResumeMs != p.IpodBefore.ResumeMs) parts.Add(Place(p.Outcome.Ipod.ResumeMs, "in Wheelhouse"));
         if (parts.Count == 0) parts.Add("last played");
         return string.Join(", ", parts);
+
+        // Where a book or episode carries on; 0 = it was finished or started over.
+        static string Place(long ms, string where) => ms > 0 ? $"stopped at {TimeFormat.Clock(TimeSpan.FromMilliseconds(ms))} {where}" : $"back to the start {where}";
     }
 
     private static IpodPreviewSection? PlaylistsSection(IpodSyncPlan plan)

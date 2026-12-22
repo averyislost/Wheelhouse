@@ -1,3 +1,4 @@
+using Wheelhouse.Core.Models;
 using Wheelhouse.Core.Util;
 
 namespace Wheelhouse.Presentation.Sync;
@@ -83,7 +84,7 @@ public static class IpodOverviewTree
             {
                 var groupId = $"{id}/{i}:{g.Key}";
                 var songs = g.ToList();
-                return new IpodOverviewNode(groupId, s.Kind, TimeFormat.Count(songs.Count, "song", "songs"), g.Key, "", Albums(groupId, s.Kind, songs));
+                return new IpodOverviewNode(groupId, s.Kind, IpodPreview.Items(songs), g.Key, "", Albums(groupId, s.Kind, songs));
             }).ToList()
             : Albums(id, s.Kind, s.Lines);
         return new IpodOverviewNode(id, s.Kind, s.Title, s.Reason, s.SizeText, children);
@@ -93,7 +94,8 @@ public static class IpodOverviewTree
     private static List<IpodOverviewNode> Albums(string id, IpodPreviewKind kind, IReadOnlyList<IpodPreviewLine> lines)
     {
         if (lines.All(l => l.Album is null)) return Songs(id, kind, lines);
-        return lines.GroupBy(l => l.Album is { } a ? (a.Artist + "\u001f" + a.Title).ToLowerInvariant() : "", StringComparer.Ordinal)
+        return lines.GroupBy(l => l.Album is { } a ? (a.Artist + "\u001f" + a.Title + (a.Media == MediaKind.Music ? "" : "\u001f" + a.Media)).ToLowerInvariant() : "",
+                StringComparer.Ordinal)
             .Select(g => (g.Key, Lines: g.ToList(), g.First().Album))
             .OrderBy(g => g.Album?.Artist, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(g => g.Album?.Title, StringComparer.CurrentCultureIgnoreCase)
@@ -101,8 +103,14 @@ public static class IpodOverviewTree
             {
                 var albumId = $"{id}/{g.Key}";
                 var bytes = g.Lines.Where(l => l.Ticked).Sum(l => l.Bytes);
-                var title = g.Album is { Title.Length: > 0 } a ? a.Title : "No album";
-                var count = TimeFormat.Count(g.Lines.Count, "song", "songs");
+                var (one, many, none) = g.Album?.Media switch
+                {
+                    MediaKind.Podcast => ("podcast episode", "podcast episodes", "No podcast name"),
+                    MediaKind.Audiobook => ("audiobook file", "audiobook files", "No book title"),
+                    _ => ("song", "songs", "No album"),
+                };
+                var title = g.Album is { Title.Length: > 0 } a ? a.Title : none;
+                var count = TimeFormat.Count(g.Lines.Count, one, many);
                 return new IpodOverviewNode(albumId, kind, title, g.Album is { Artist.Length: > 0 } b ? $"{b.Artist} · {count}" : count,
                     bytes == 0 ? "" : TimeFormat.Size(bytes), Songs(albumId, kind, g.Lines));
             }).ToList();

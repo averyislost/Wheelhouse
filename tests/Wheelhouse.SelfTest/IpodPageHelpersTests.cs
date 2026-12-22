@@ -224,6 +224,15 @@ public static class IpodPageHelpersTests
             PlaysAndRatings = [new IpodPlaysChange(Song(1, "P"), Ipod(1, "P"), new PlaysOutcome(new SideValues(0, after, 0), new SideValues(0, after, 0), false),
                 new SideValues(0, ipod, 0), new SideValues(0, library, 0))],
         }).Single().Lines[0].Detail!;
+        // Where a book or episode was stopped ("place from iPod" said nothing to averyislost, Dec 22 2026).
+        string PlaceLine(long library, long ipod, long after) => IpodPreview.Sections(new IpodSyncPlan
+        {
+            PlaysAndRatings = [new IpodPlaysChange(Song(1, "P"), Ipod(1, "P"), new PlaysOutcome(new SideValues(0, 0, 0, after), new SideValues(0, 0, 0, after), false),
+                new SideValues(0, 0, 0, ipod), new SideValues(0, 0, 0, library))],
+        }).Single().Lines[0].Detail!;
+        t.Equal("preview: an episode stopped on the iPod says where", "stopped at 0:29 on iPod", PlaceLine(library: 0, ipod: 29_040, after: 29_040));
+        t.Equal("preview: one stopped in Wheelhouse too", "stopped at 1:02:45 in Wheelhouse", PlaceLine(library: 3_765_000, ipod: 0, after: 3_765_000));
+        t.Equal("preview: finished or started over", "back to the start on iPod", PlaceLine(library: 29_040, ipod: 0, after: 0));
         t.Equal("preview: a play made in Wheelhouse says so", "+1 play from Wheelhouse", PlaysLine(library: 5, ipod: 4, after: 5));
         t.Equal("preview: plays made on both sides are both named", "+2 plays from iPod, +1 play from Wheelhouse", PlaysLine(library: 5, ipod: 6, after: 7));
         t.Equal("preview: playlists title leaves out nothing it needs and counts each kind",

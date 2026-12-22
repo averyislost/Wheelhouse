@@ -167,9 +167,17 @@ public static class IpodSpokenTests
         {
             await TestPage.LoadAsync(page);
             t.True("page: both boxes start on", page is { SyncsAudiobooks: true, SyncsPodcasts: true, HasPodcasts: true } && page.Plan!.Add.Count == 5, page.Plan?.Add.Count.ToString());
+            var add = page.Line(IpodPreviewKind.Add)!;
+            t.Equal("overview: books and episodes aren't called songs", "Add 2 audiobook files and 3 podcast episodes", add.Title);
+            t.True("overview: … nor under their show or book", add.Children.All(c => !c.Detail!.Contains("song"))
+                && add.Children.Any(c => c.Detail!.EndsWith("podcast episodes")), string.Join(" | ", add.Children.Select(c => c.Detail)));
+            page.TickOverview(add.Leaves().First(l => l.Title.StartsWith("Episode")), false);
+            await page.WhenIdleAsync();
+            t.Equal("overview: an unticked episode is counted out", "Add 2 audiobook files and 2 of 3 podcast episodes", page.Line(IpodPreviewKind.Add)!.Title);
             page.SyncsPodcasts = false;
             await page.WhenIdleAsync();
             t.True("page: podcasts off plans none", page.Plan!.Add.Count == 2);
+            t.Equal("overview: only books left", "Add 2 audiobook files", page.Line(IpodPreviewKind.Add)!.Title);
             t.True("page: … and is saved", r.Records.Load(Identity) is { Selection: { SkipPodcasts: true, SkipAudiobooks: false } });
         }
         using var second = TestPage.For(r, access, new PlanSpy());
