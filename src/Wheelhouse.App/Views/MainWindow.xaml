@@ -817,6 +817,7 @@
                     <Grid.ContextMenu>
                         <ContextMenu>
                             <MenuItem Header="_Full Screen" Command="{Binding TogglePortholeFullScreenCommand}" InputGestureText="F11" />
+                            <MenuItem Header="E_xit Porthole" Command="{Binding TogglePortholeCommand}" InputGestureText="Esc" />
                         </ContextMenu>
                     </Grid.ContextMenu>
                     <v:PortholeView x:Name="PortholeInPage" />
