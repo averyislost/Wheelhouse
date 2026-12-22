@@ -29,6 +29,15 @@ public partial class PodcastsPage : UserControl
         return false;
     }
 
+    /// <summary>Esc empties the search box, as in the library's.</summary>
+    private void OnSearchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || Page is not { } page) return;
+        page.EpisodeSearch = "";
+        EpisodeList.Focus();
+        e.Handled = true;
+    }
+
     private void OnEpisodeKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter || EpisodeList.SelectedItems.Count != 1) return;

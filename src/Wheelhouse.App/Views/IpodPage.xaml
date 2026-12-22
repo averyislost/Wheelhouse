@@ -94,33 +94,6 @@
             </StackPanel>
         </DataTemplate>
 
-        <!-- The page's two tabs: the one in front is underlined. -->
-        <Style x:Key="PageTab" TargetType="RadioButton">
-            <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="FontSize" Value="14" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="GroupName" Value="IpodPageTabs" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Underline" Padding="14,9" Margin="0,0,4,0" BorderThickness="0,0,0,2" BorderBrush="Transparent" Background="Transparent">
-                            <ContentPresenter />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Underline" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <!-- One tick-box row of a picker list: the name on top (trimmed, full name in the tooltip), the count under it,
              and a small tag ("AAC 256") when a playlist or album has its own format. The tick box only shows the tick:
              a dash means some of an artist's albums; clicks go to the row (IpodPage.xaml.cs: a click or Ctrl+click ticks it, Shift+click ticks a range). -->
@@ -282,8 +255,8 @@
                         <TextBlock DockPanel.Dock="Right" Text="{Binding Contents.TickedText}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="12,0,2,0"
                                    TextTrimming="CharacterEllipsis" Visibility="{Binding ShowsContents, Converter={StaticResource BoolToVis}}" />
                         <StackPanel Orientation="Horizontal">
-                            <RadioButton Style="{StaticResource PageTab}" Content="Sync" IsChecked="{Binding ShowsSync}" />
-                            <RadioButton Style="{StaticResource PageTab}" Content="On This iPod" IsChecked="{Binding ShowsContents}" />
+                            <RadioButton Style="{StaticResource PageTab}" GroupName="IpodPageTabs" Content="Sync" IsChecked="{Binding ShowsSync}" />
+                            <RadioButton Style="{StaticResource PageTab}" GroupName="IpodPageTabs" Content="On This iPod" IsChecked="{Binding ShowsContents}" />
                         </StackPanel>
                     </DockPanel>
                 </Border>

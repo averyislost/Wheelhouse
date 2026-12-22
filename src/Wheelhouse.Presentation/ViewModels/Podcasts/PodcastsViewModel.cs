@@ -92,6 +92,8 @@ public sealed class PodcastsViewModel : ObservableObject
     private readonly Action<IReadOnlyList<Track>, int, string> _play;
     private readonly Action _statusChanged;
     private string _search = "";
+    private string _episodeSearch = "";
+    private bool _onlyDownloaded;
     private string? _selectedFeed;
     private int _version;
     private int _queued;
@@ -128,6 +130,37 @@ public sealed class PodcastsViewModel : ObservableObject
     public IReadOnlyList<PodcastEpisodeItem> Episodes { get => _episodes; private set => Set(ref _episodes, value); }
     public bool HasShows => _shows.Count > 0;
     public bool NoMatches => SelectedShow is not null && _episodes.Count == 0;
+    /// <summary>What an empty list says.</summary>
+    public string NoMatchesText => _onlyDownloaded && SelectedShow?.Downloaded == 0 ? "No downloaded episodes of this show"
+        : _onlyDownloaded ? "No matches in the downloaded episodes" : "No matches";
+
+    /// <summary>The page's own search box: words in this show's episodes. The library's search box narrows the list as well.</summary>
+    public string EpisodeSearch
+    {
+        get => _episodeSearch;
+        set { if (Set(ref _episodeSearch, value ?? "")) Refresh(_search); }
+    }
+
+    /// <summary>The two tabs above the episodes; the choice stays when another show is opened.</summary>
+    public bool ShowsAll { get => !_onlyDownloaded; set { if (value) ShowOnlyDownloaded(false); } }
+    public bool ShowsDownloaded { get => _onlyDownloaded; set { if (value) ShowOnlyDownloaded(true); } }
+    public string AllLabel => $"All Episodes ({SelectedShow?.Episodes ?? 0:N0})";
+    public string DownloadedLabel => $"Downloaded ({SelectedShow?.Downloaded ?? 0:N0})";
+
+    private void ShowOnlyDownloaded(bool only)
+    {
+        if (_onlyDownloaded == only) return;
+        _onlyDownloaded = only;
+        OnPropertyChanged(nameof(ShowsAll));
+        OnPropertyChanged(nameof(ShowsDownloaded));
+        Refresh(_search);
+    }
+
+    private void ClearEpisodeSearch()
+    {
+        _episodeSearch = "";
+        OnPropertyChanged(nameof(EpisodeSearch));
+    }
 
     public PodcastShowItem? SelectedShow
     {
@@ -136,6 +169,7 @@ public sealed class PodcastsViewModel : ObservableObject
         {
             if (value is null || value.Feed == _selectedFeed) return;   // a list being refilled says null for a moment
             _selectedFeed = value.Feed;
+            ClearEpisodeSearch();
             Episodes = [];
             AnnounceSelected();
             Refresh(_search);
@@ -191,7 +225,7 @@ public sealed class PodcastsViewModel : ObservableObject
     public void Refresh(string? search)
     {
         _search = search?.Trim() ?? "";
-        _refresh = RefreshAsync(++_version, _search, _selectedFeed);
+        _refresh = RefreshAsync(++_version, _search + " " + _episodeSearch, _onlyDownloaded, _selectedFeed);
     }
 
     /// <summary>Completes when the lists show the latest (for the tests).</summary>
@@ -201,9 +235,9 @@ public sealed class PodcastsViewModel : ObservableObject
         do { task = _refresh; await task; } while (task != _refresh);
     }
 
-    private async Task RefreshAsync(int version, string search, string? selected)
+    private async Task RefreshAsync(int version, string search, bool onlyDownloaded, string? selected)
     {
-        var (shows, episodes, feed) = await Task.Run(() => Build(search, selected));
+        var (shows, episodes, feed) = await Task.Run(() => Build(search, onlyDownloaded, selected));
         if (version != _version) return;
         _selectedFeed = feed;
         Shows = shows;
@@ -214,7 +248,7 @@ public sealed class PodcastsViewModel : ObservableObject
         _statusChanged();
     }
 
-    private (IReadOnlyList<PodcastShowItem> Shows, IReadOnlyList<PodcastEpisodeItem> Episodes, string? Feed) Build(string search, string? selected)
+    private (IReadOnlyList<PodcastShowItem> Shows, IReadOnlyList<PodcastEpisodeItem> Episodes, string? Feed) Build(string search, bool onlyDownloaded, string? selected)
     {
         var all = _podcasts.Shows;
         var tracks = _podcasts.Downloaded();
@@ -229,6 +263,7 @@ public sealed class PodcastsViewModel : ObservableObject
         if (show is null) return (shows, [], null);
         var words = search.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var episodes = show.Episodes
+            .Where(e => !onlyDownloaded || tracks.ContainsKey((show.Feed, e.Guid)))
             .Where(e => words.All(w => e.Title.Contains(w, StringComparison.CurrentCultureIgnoreCase) || e.Description.Contains(w, StringComparison.CurrentCultureIgnoreCase)))
             .Select(e => new PodcastEpisodeItem(show.Feed, e, tracks.GetValueOrDefault((show.Feed, e.Guid)), _podcasts.DownloadOf(show.Feed, e.Guid))).ToList();
         return (shows, episodes, show.Feed);
@@ -254,7 +289,7 @@ public sealed class PodcastsViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(SelectedShow));
         OnPropertyChanged(nameof(DownloadNew));
-        OnPropertyChanged(nameof(NoMatches));
+        foreach (var name in new[] { nameof(NoMatches), nameof(NoMatchesText), nameof(AllLabel), nameof(DownloadedLabel) }) OnPropertyChanged(name);
         UnsubscribeCommand.RaiseCanExecuteChanged();
     }
 
@@ -266,6 +301,8 @@ public sealed class PodcastsViewModel : ObservableObject
         _ui.ShowAddPodcast(window);
         if (window.LastAdded is not { } feed) return;
         _selectedFeed = feed;
+        ClearEpisodeSearch();
+        ShowsAll = true;        // nothing of a new show is downloaded yet
         Refresh(_search);
     }
 

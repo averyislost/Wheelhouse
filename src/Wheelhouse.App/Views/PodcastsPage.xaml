@@ -83,6 +83,14 @@
                         <Button Style="{StaticResource LinkButton}" Content="Unsubscribe…" Command="{Binding UnsubscribeCommand}" HorizontalAlignment="Right" Margin="0,6,0,0" />
                     </StackPanel>
                 </Grid>
+                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Margin="4,0,4,8">
+                    <DockPanel LastChildFill="False">
+                        <RadioButton Style="{StaticResource PageTab}" GroupName="PodcastPageTabs" Content="{Binding AllLabel}" IsChecked="{Binding ShowsAll}" />
+                        <RadioButton Style="{StaticResource PageTab}" GroupName="PodcastPageTabs" Content="{Binding DownloadedLabel}" IsChecked="{Binding ShowsDownloaded}" />
+                        <TextBox DockPanel.Dock="Right" Style="{StaticResource SearchBox}" Tag="Search this podcast" Width="210" Height="30" VerticalAlignment="Center"
+                                 Text="{Binding EpisodeSearch, UpdateSourceTrigger=PropertyChanged, Delay=200}" PreviewKeyDown="OnSearchKeyDown" AutomationProperties.Name="Search this podcast's episodes" />
+                    </DockPanel>
+                </Border>
                 <Grid>
                     <ListBox x:Name="EpisodeList" Style="{StaticResource PlainList}" ItemsSource="{Binding Episodes}" SelectionMode="Extended" ItemContainerStyle="{StaticResource EpisodeItem}"
                              ContextMenuOpening="OnEpisodeMenu" PreviewKeyDown="OnEpisodeKeyDown" AutomationProperties.Name="Episodes">
@@ -114,7 +122,7 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                    <TextBlock Text="No matches" FontSize="14" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                    <TextBlock Text="{Binding NoMatchesText}" FontSize="14" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
                                Visibility="{Binding NoMatches, Converter={StaticResource BoolToVis}}" />
                 </Grid>
             </DockPanel>
