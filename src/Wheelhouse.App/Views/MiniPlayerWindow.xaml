@@ -174,10 +174,14 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <!-- The cover (or the music note when there is none), with room around it inside the display. -->
+                        <!-- The cover's shadow: a plate of its own behind it, so the cover stays sharp. None for the music note. -->
+                        <Border Width="44" Height="44" CornerRadius="3" Background="{DynamicResource LcdTrack}" VerticalAlignment="Center" IsHitTestVisible="False"
+                                Effect="{DynamicResource LcdCoverShadow}"
+                                Visibility="{Binding HasArtwork, ElementName=NowCover, Converter={StaticResource BoolToVis}}" />
                         <Border Width="44" Height="44" CornerRadius="3" ClipToBounds="True" Background="{DynamicResource LcdTrack}" VerticalAlignment="Center">
                             <Grid>
                                 <Path Data="{StaticResource IconMusic}" Stroke="{DynamicResource LcdSubtext}" StrokeThickness="1.6" Width="18" Height="18" Stretch="Uniform" />
-                                <c:ArtworkImage TrackPath="{Binding NowArtworkPath}" Picture="{Binding NowArtworkPicture}" DecodeSize="88" />
+                                <c:ArtworkImage x:Name="NowCover" TrackPath="{Binding NowArtworkPath}" Picture="{Binding NowArtworkPicture}" DecodeSize="88" />
                             </Grid>
                         </Border>
                         <!-- Name, Artist — Album (scrolling when too long), and the seek bar with its times. -->

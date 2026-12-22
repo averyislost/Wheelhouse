@@ -167,5 +167,7 @@
     <Color x:Key="ShadowColor">#101828</Color>
     <Color x:Key="InnerHighlightColor">#FFFFFF</Color>
     <Color x:Key="ButtonBorderColor">#B7C0CB</Color>
+    <!-- Under the cover in Now Playing and the mini player: Cover Flow's shadow, made small -->
+    <DropShadowEffect x:Key="LcdCoverShadow" BlurRadius="7" ShadowDepth="2" Direction="270" Opacity="0.42" Color="Black" />
     <Color x:Key="LcdShadowColor">#3C4828</Color>
 </ResourceDictionary>

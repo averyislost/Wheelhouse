@@ -342,11 +342,15 @@
                                     </TextBlock>
                                 </Grid>
                             </StackPanel>
+                            <!-- The cover's shadow: a plate of its own behind it, so the cover stays sharp. None for the music note. -->
+                            <Border Grid.Column="2" Width="44" Height="44" CornerRadius="4" Background="{DynamicResource LcdTrack}" VerticalAlignment="Center" IsHitTestVisible="False"
+                                    Effect="{DynamicResource LcdCoverShadow}"
+                                    Visibility="{Binding HasArtwork, ElementName=NowCover, Converter={StaticResource BoolToVis}}" />
                             <Border Grid.Column="2" Width="44" Height="44" CornerRadius="4" ClipToBounds="True" Background="{DynamicResource LcdTrack}" VerticalAlignment="Center"
                                     Cursor="Hand" MouseLeftButtonUp="OnNowPlayingArtClick" ToolTip="Show the album (Ctrl+L)">
                                 <Grid>
                                     <Path Data="{StaticResource IconMusic}" Stroke="{DynamicResource LcdSubtext}" StrokeThickness="1.6" Width="18" Height="18" Stretch="Uniform" />
-                                    <c:ArtworkImage TrackPath="{Binding NowArtworkPath}" Picture="{Binding NowArtworkPicture}" DecodeSize="96" />
+                                    <c:ArtworkImage x:Name="NowCover" TrackPath="{Binding NowArtworkPath}" Picture="{Binding NowArtworkPicture}" DecodeSize="96" />
                                 </Grid>
                             </Border>
                         </Grid>
