@@ -1,81 +1,64 @@
 # Wheelhouse
 
-A music library and player for Windows, built to manage iPod classic (and other older iPods)
-with an iTunes-style layout updated for today.
+Your music library, your CDs, and your iPod, all in one place. Wheelhouse is a free, open-source music player for Windows, with a familiar layout.
 
-**This is build 0.1: the library and player.** It doesn't connect to your iPod yet, so it can't
-change anything on it. iPod syncing, CD ripping and importing from MediaMonkey come in the next builds.
+**Early version (0.1).** There is no installer yet, so for now you build it yourself (see below).
 
-## Getting it running (about 5 minutes)
+## What it does
 
-1. **Install the .NET 8 SDK** (free, from Microsoft): <https://dotnet.microsoft.com/download/dotnet/8.0>.
-   Under *.NET 8.0 → SDK*, download the **Windows x64** installer and run it. You don't need Visual Studio.
-2. **Unzip this folder** somewhere permanent, for example `Documents\Wheelhouse-source`.
-3. **Double-click `build.cmd`.** The first time, it downloads a few packages (a minute or two), then builds
-   the app, adds a desktop shortcut and opens Wheelhouse.
+- **Library**: add your music folders (nothing is moved or copied). Wheelhouse reads MP3, AAC/M4A, ALAC, FLAC, WAV, AIFF, Ogg, Opus and WMA, and keeps watching the folders for changes. Wheelhouse has been built to support large music libraries.
+- **Views**: Cover Flow and pages for Artists, Albums, Genres and Recently Added.
+- **Playback**: gapless or crossfade, Up Next, shuffle and repeat, volume levelling, a 10-band equalizer, a sleep timer, a mini player and a full-screen porthole visualizer. Works with media keys and Windows' own media controls.
+- **Playlists**: standard, and smart playlists with your own rules.
+- **Get Info**: edit the details of one song or hundreds at once, with undo. 
+**Library Checkup** finds missing covers, gaps in albums and duplicates.
+- **CDs**: play or import CD's as FLAC, ALAC, AAC or MP3. Names and covers are looked up, and songs are checked against the CUETools Database.
+- **iPod**: sync your whole library or only what you choose, with a preview before anything changes. Play counts and ratings sync back and forth, songs the iPod can't play are converted, and music can be copied back to the PC.
+- **Podcasts and audiobooks**, also capable of syncing to iPod.
 
-If the build fails, `build-log.txt` opens automatically. Send that file (or the lines containing `error`)
-back to Claude and it will fix the problem. To update to a newer version later, replace the files and run
-`build.cmd` again. Your library and settings are kept.
+## Currently support iPods
 
-## What's in this build
+Syncing has been tried on an iPod classic 7th gen only. It is switched on for every other model in the list except the 1st and 2nd generation iPod, but **other iPods are untested**, and the iPod nano 5th to 7th generation carries the most risk. An iPhone or iPod touch won't work.
 
-- **Library**: add your music folders (nothing is moved or copied). Wheelhouse reads MP3, AAC/M4A, ALAC, FLAC,
-  WAV, AIFF, Ogg, Opus and WMA files, and keeps watching the folders for new, changed or deleted songs.
-- **Cover Flow and Browser views**: album covers come from the files themselves or from a `cover.jpg` /
-  `folder.jpg` beside them. The Browser view has the classic Genre → Artist → Album columns.
-- **Playback**: no gaps between tracks (gapless), shuffle, repeat (all / one), Up Next with drag-to-reorder,
-  Play Next / Add to Up Next, a seek bar, a volume control and the bar visualizer. The song shows in Windows' volume
-  pop-up and on the lock screen, and media keys work even when Wheelhouse is in the background.
-- **Play counts and skips** are counted like iTunes does: a song counts as played when it finishes or you've
-  heard at least half of it, and as skipped if you move on after 2–20 seconds.
-- **Get Info**: edit one song or hundreds at once. Fields that differ between the selected songs show
-  *Mixed* and are left alone unless you type in them. Album Artist, sort fields, the compilation flag and
-  ratings are all included. Changes are written into the music files, and **Ctrl+Z** undoes them.
-- **Playlists**: regular playlists, plus smart playlists (Top Rated, Recently Added, Recently Played,
-  Top 25 Most Played, Not Played in 6 Months). An editor for your own smart playlist rules comes next.
-- **The "On iPod as" column** shows what each song will become when iPod sync arrives: lossless files become
-  ALAC, MP3 and AAC files are copied untouched, and Ogg/Opus/WMA files become AAC at the bitrate they already have.
-- **Built for big libraries**: the song list only draws the rows on screen, search runs in the background,
-  and the library file is written safely with automatic backups. In testing, a 60,000-song library searched
-  in under 10 ms, sorted in about 0.3 s and loaded in under a second.
-- Light and dark mode (**View → Dark Mode**), plus keyboard shortcuts (**Help → Keyboard Shortcuts**).
-- A menu bar (File, Edit, View, Controls, Help), and the sidebar, Up Next, Cover Flow and the browser can be resized by
-  dragging their dividers (double-click one to put it back).
+Wheelhouse backs up the iPod's song list before every sync. That backup holds no music, but it does hold the list of music currently on the iPod, as well as Playlist data. 
 
-## Where your data lives
+## Building it
 
-Everything Wheelhouse keeps is in `%LOCALAPPDATA%\Wheelhouse`:
+You need 64-bit Windows 10 (version 1809) or later.
 
-| File | What it is |
-|---|---|
-| `library.json` | Your library: songs, ratings, play counts, playlists, watched folders |
-| `library.prev.json`, `library.bak1-5.json` | Automatic backups. If `library.json` is ever damaged, Wheelhouse loads the newest good one |
-| `settings.json` | Window size, volume, view, theme |
-| `ArtworkCache\` | Resized album covers, so Cover Flow is fast. Safe to delete |
-| `wheelhouse.log` | Error details, useful when reporting a problem |
+1. Install the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (free, from Microsoft; choose Windows x64). You don't need Visual Studio.
+2. Download this project (**Code ▸ Download ZIP**) and unzip it somewhere permanent.
+3. Double-click `build.cmd`. It downloads a few packages, builds the app, adds a desktop shortcut and starts Wheelhouse.
 
-Your music files are only changed when you save edits in Get Info (and Ctrl+Z puts them back).
+**ffmpeg isn't included.** Importing CDs and converting songs for the iPod need it; everything else works without it. To make it, see `tools/ffmpeg/build-ffmpeg.sh` and `build-ffmpeg.cmd` (needs [MSYS2](https://www.msys2.org)), then run `build.cmd` again.
 
-## Known limits in this build
+If the build fails, `build-log.txt` opens by itself. To update, replace the files and run `build.cmd` again: your library and settings are kept.
 
-- No iPod syncing yet; the Devices section is a placeholder.
-- Media keys go to the app that played last, so a browser tab or Spotify can have them while Wheelhouse is open.
-- Windows' volume pop-up calls Wheelhouse "Unknown app" for now.
-- MP3 files encoded with a small gap at the start and end (most of them) can still show a tiny pause between
-  tracks; AAC, ALAC and FLAC play truly gapless.
-- Right-click menus use the standard Windows colors in dark mode.
+## Your data and privacy
+
+Your library and settings stay on your PC, in `%LOCALAPPDATA%\Wheelhouse`. There is no account and no tracking. Wheelhouse goes online to look up a CD you put in, and when you use a look-up on songs/albums or podcasts. [NOTICE.md](NOTICE.md) lists every service and what is sent.
+
+## Known limits
+
+- Windows' volume pop-up calls Wheelhouse "Unknown app" until there is an installer.
+- Many MP3 files have a small gap at the start and end, so a tiny pause can remain between them. AAC, ALAC and FLAC play truly gapless.
 
 ## For developers
 
 | Project | Role |
 |---|---|
-| `src/Wheelhouse.Core` | Library model, scanning, tags (TagLib#), search/sort/grouping, smart playlists, iPod format rules |
-| `src/Wheelhouse.Playback` | Audio output (NAudio: Media Foundation + WASAPI), gapless queueing, spectrum for the visualizer |
-| `src/Wheelhouse.Presentation` | View models (platform-neutral): everything the screens do, minus the drawing |
-| `src/Wheelhouse.App` | The WPF app: windows, Cover Flow control, themes |
-| `src/Wheelhouse.IPod` | iPod database reading, HASH58 signing, iPod backup (ported from iOpenPod) |
-| `tests/Wheelhouse.SelfTest` | 181 checks against real audio files. Make the files with `tests/make-test-media.sh <folder>` (needs ffmpeg), then `dotnet run --project tests/Wheelhouse.SelfTest -- <folder>` |
+| `src/Wheelhouse.Core` | Library, scanning, tags, search and sorting, smart playlists, conversion |
+| `src/Wheelhouse.Playback` | Sound output, gapless playback, equalizer, visualizer data |
+| `src/Wheelhouse.Cd` | Reading audio CDs |
+| `src/Wheelhouse.IPod` | Reading and writing iPod databases (ported from iOpenPod) |
+| `src/Wheelhouse.Presentation` | Everything the screens do, without the drawing |
+| `src/Wheelhouse.App` | The WPF app |
+| `tests/Wheelhouse.SelfTest` | The checks: `dotnet run --project tests/Wheelhouse.SelfTest -- --ipod` needs no media files |
 
-Wheelhouse is free software under GPL-3.0-or-later (see `LICENSE` and `NOTICE.md`); its iPod support is
-ported from [iOpenPod](https://github.com/TheRealSavi/iOpenPod). Wheelhouse is not affiliated with Apple. iPod and iTunes are trademarks of Apple Inc.
+What's next is in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Licence and credits
+
+Wheelhouse is free software under the [GNU GPL, version 3 or later](LICENSE), with no warranty. Its iPod support is ported from [iOpenPod](https://github.com/TheRealSavi/iOpenPod). All credits are in [NOTICE.md](NOTICE.md).
+
+Wheelhouse is not affiliated with or endorsed by Apple. iPod and iTunes are trademarks of Apple Inc.
