@@ -44,9 +44,10 @@ internal static class AlbumIndex
 
     /// <summary>The order after an edit: positions in <paramref name="now"/>'s song list. Null = leave it as it is.</summary>
     /// <exception cref="NotSupportedException">The order on the iPod isn't one Wheelhouse understands.</exception>
-    public static uint[]? Rebuild(Source was, Source now, uint[] stored)
+    /// <param name="podcasts">Put podcasts in order even if nothing else changed; music albums with the same songs keep theirs.</param>
+    public static uint[]? Rebuild(Source was, Source now, uint[] stored, bool podcasts = false)
     {
-        if (SameInputs(was, now)) return null;
+        if (!podcasts && SameInputs(was, now)) return null;
         if (!stored.Order().SequenceEqual(Enumerable.Range(0, was.Songs.Count).Select(i => (uint)i)) || was.Songs.DistinctBy(s => s.TrackId).Count() != was.Songs.Count)
             throw NotUnderstood();
         var source = stored.Select(i => was.Songs[(int)i]).ToList();
@@ -65,8 +66,10 @@ internal static class AlbumIndex
         var ranks = source.Select((s, i) => (s.TrackId, i)).ToDictionary(x => x.TrackId, x => x.i);
         var positions = now.Songs.Select((s, i) => (s.TrackId, i)).ToDictionary(x => x.TrackId, x => x.i);
         int Rank(BrowseSong s) => ranks.TryGetValue(s.TrackId, out var r) ? r : ranks.Count + positions[s.TrackId];
-        return [.. order.SelectMany(g => g.IsPodcast
-                ? g.Members.OrderBy(m => m.Released == 0).ThenByDescending(m => m.Released).ThenBy(Rank)
+        bool SameMusic(Group g) => before.TryGetValue(g.Id, out var b) && !b.IsPodcast && !g.IsPodcast && b.Members.Count == g.Members.Count
+            && b.Members.Select(m => (m.TrackId, Numbers(m))).ToHashSet().SetEquals(g.Members.Select(m => (m.TrackId, Numbers(m))));
+        return [.. order.SelectMany(g => podcasts && SameMusic(g) ? g.Members.OrderBy(Rank)
+                : g.IsPodcast ? g.Members.OrderBy(m => m.Released == 0).ThenByDescending(m => m.Released).ThenBy(Rank)
                 : g.Members.OrderBy(Numbers).ThenBy(Rank))
             .Select(m => (uint)positions[m.TrackId])];
     }

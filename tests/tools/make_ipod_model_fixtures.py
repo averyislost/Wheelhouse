@@ -2,8 +2,8 @@
 random edits applied by iOpenPod. Every step holds the edit and the SHA-256 of iOpenPod's result; Wheelhouse makes the
 same edits and must get the same bytes (IpodModelWriteTests).
 
-Usage: python make_ipod_model_fixtures.py <iOpenPod src dir> <output dir> [folder for the full databases, to debug with] [writes|saves]
-The last one makes only that half (both by default), so the two can run at the same time.
+Usage: python make_ipod_model_fixtures.py <iOpenPod src dir> <output dir> [folder for the full databases, to debug with] [writes|podcasts|saves]
+The last one makes only that part (all by default), so they can run at the same time.
 Same iOpenPod commit and Python packages as make_ipod_fixtures.py. Everything is random but seeded: the same every run.
 """
 import base64
@@ -23,7 +23,7 @@ debug = Path(sys.argv[3]) if len(sys.argv) > 3 else None
 half = sys.argv[4] if len(sys.argv) > 4 else ""
 
 import iPodDB.library.creation as creation  # noqa: E402
-from iPodDB.library import IPodLibrary, PlaybackSidecar, Track, TrackMetadata  # noqa: E402
+from iPodDB.library import IPodLibrary, MediaType, PlaybackSidecar, Track, TrackMetadata  # noqa: E402
 from iPodDB.library.media import AudioEncoding, prepared_audio  # noqa: E402
 from iPodDB.library.playlists import Playlist, playlist_entries  # noqa: E402
 from iPodDB.iTunesDB.writer.signature import sign_hash58  # noqa: E402
@@ -57,6 +57,31 @@ def song(r, n):
     return {"title": f"Song {n}", "artist": r.choice(ARTISTS), "album": r.choice(ALBUMS), "album_artist": r.choice(ALBUM_ARTISTS),
             "genre": r.choice(GENRES), "length_ms": 180000 + n, "size_bytes": 4000000 + n, "bitrate_kbps": 256, "year": 2000 + n % 20,
             "track_number": r.choice([0, 1, 2, 3, 4]), "encoding": "mp3", "metadata": meta}
+
+
+SHOWS = [("Harbour Radio", "https://example.test/harbour.xml"), ("Knots", "https://example.test/knots.xml"), ("Größe", "https://example.test/g.xml"),
+         ("Knots", "https://example.test/other-knots.xml"), ("Alpha Album", "")]
+KINDS = {"music": MediaType.AUDIO, "podcast": MediaType.PODCAST, "audiobook": MediaType.AUDIOBOOK}
+
+
+def spoken(r, s, n):
+    """Some of the new songs are episodes or audiobook parts."""
+    pick = r.random()
+    if pick < 0.35:
+        show, feed = r.choice(SHOWS)
+        s.update(kind="podcast", album=show, show=r.choice([show, show, ""]), season_number=r.choice([0, 0, 1, 2]), episode_number=r.randrange(5), genre="Podcast",
+                 album_artist=r.choice(["", "", "The Zeta"]))
+        s["metadata"].update(podcast_guid=f"guid-{n}", podcast_rss_url=feed, description=f"About {n}, größer", subtitle="Short",
+                             release_date=r.choice([0, 1700000000 + r.randrange(9) * 86400]), bookmark_time_ms=r.choice([0, 0, 61000]))
+    elif pick < 0.5:
+        s.update(kind="audiobook", genre="Audiobook")
+        s["metadata"]["bookmark_time_ms"] = r.choice([0, 90000])
+    return s
+
+
+def of_kind(fields, metadata, kind):
+    fields["media_types"] = (KINDS[kind],)
+    metadata.update(skip_shuffle=kind != "music", remember_position=kind != "music", podcast=kind == "podcast")
 
 
 def edits(r, snap):
@@ -102,13 +127,18 @@ def write(data, model, step):
             continue
         e = step["update"].get(t.track_id)
         if e:
-            t = dataclasses.replace(t, **e["track"], metadata=dataclasses.replace(t.metadata, **e["metadata"]))
+            fields, changed = dict(e["track"]), dict(e["metadata"])
+            if e.get("kind"):
+                of_kind(fields, changed, e["kind"])
+            t = dataclasses.replace(t, **fields, metadata=dataclasses.replace(t.metadata, **changed))
         tracks.append(t)
     next_id = max((t.track_id for t in snap.tracks), default=0) + 1000
     media, new_ids = [], []
     for n, s in enumerate(step["add"]):
-        meta = TrackMetadata(**s["metadata"])
-        fields = {k: v for k, v in s.items() if k not in ("metadata", "encoding")}
+        fields, meta = {k: v for k, v in s.items() if k not in ("metadata", "encoding", "kind")}, dict(s["metadata"])
+        if s.get("kind"):
+            of_kind(fields, meta, s["kind"])
+        meta = TrackMetadata(**meta)
         tracks.append(Track(track_id=next_id + n, metadata=meta, **fields))
         media.append(prepared_audio(next_id + n, FileDependency(meta.location, s["size_bytes"], "0" * 64), AudioEncoding(s["encoding"])))
         new_ids.append(next_id + n)
@@ -121,7 +151,11 @@ def write(data, model, step):
             pls = tuple(x for x in pls if x.playlist_id != p["id"])
         else:
             pls = tuple(dataclasses.replace(x, name=p["name"], entries=playlist_entries(ids, x.entries)) if x.playlist_id == p["id"] else x for x in pls)
-    draft = lib.begin_draft(dataclasses.replace(snap, tracks=tuple(tracks), playlists=pls), delete_omissions=True)
+    # Podcasts are put in order when they come, go or change shows (Wheelhouse's rule; iOpenPod's app does it in every sync that has any).
+    old = {t.track_id: t for t in snap.tracks if t.metadata.podcast}
+    now = {t.track_id: t for t in tracks if t.metadata.podcast}
+    normalize = bool(now) and (list(old) != list(now) or any(old[i].album != t.album for i, t in now.items()))
+    draft = lib.begin_draft(dataclasses.replace(snap, tracks=tuple(tracks), playlists=pls), delete_omissions=True, normalize_podcasts=normalize)
     result = lib.prepare(lib.analyze(draft, target(model)), WriteResources(media=tuple(media), pending_playback_sidecars=False, file_inventory=()))
     return result.prepared.itunes if result.prepared else None, [i for i in result.issues if i.severity.value == "error"]
 
@@ -139,7 +173,7 @@ def play_counts(r, count):
     return base64.b64encode(struct.pack("<4sIII", b"mhdp", 96, 28, count).ljust(96, b"\0") + rows).decode()
 
 
-def random_step(r, snap, counter):
+def random_step(r, snap, counter, podcasts=False):
     ids = [t.track_id for t in snap.tracks]
     step = {"remove": [], "update": {}, "add": [], "playlists": []}
     kind = r.choice(["remove", "update", "update", "add", "add", "playlist", "mixed", "plays"])
@@ -165,6 +199,14 @@ def random_step(r, snap, counter):
             step["playlists"].append({"op": op, "id": r.choice(ordinary).playlist_id, "name": "Changed", "songs": some, "new_songs": new[:1]})
         else:
             step["playlists"].append({"op": op, "id": r.choice(ordinary).playlist_id, "name": "", "songs": [], "new_songs": []})
+    if podcasts:
+        for n, s in enumerate(step["add"]):
+            spoken(r, s, counter[0] * 10 + n)
+        for i in step["update"]:
+            if r.random() < 0.3:
+                step["update"][i]["kind"] = r.choice(["music", "podcast", "audiobook"])
+            if r.random() < 0.3:
+                step["update"][i]["metadata"]["bookmark_time_ms"] = r.choice([0, 5000, 100000])
     return step
 
 
@@ -272,7 +314,7 @@ def album_order(data, kind):
     return ai.prepare_album_index(doc, doc, (), ai.master_tracks(master, project_tracks(doc)), MhodLibraryIndexPayload((), b"")).payload.indices
 
 
-def scenario(name, model, seed, itunes=True, album_index=False, steps=8, songs=14, made_as=None, captured=None):
+def scenario(name, model, seed, itunes=True, album_index=False, steps=8, songs=14, made_as=None, captured=None, podcasts=False):
     """made_as: the database version the iPod's database was first written with, when that's older than the model's."""
     r = random.Random(seed)
     creation.randbits = lambda n: r.getrandbits(n)
@@ -281,13 +323,15 @@ def scenario(name, model, seed, itunes=True, album_index=False, steps=8, songs=1
     if made.prepared is None:
         raise SystemExit(f"{name}: iOpenPod refused: {made.issues}")
     if captured is not None:
-        random_chain(name, model, r, captured, [], [], steps, [1000])
+        random_chain(name, model, r, captured, [], [], steps, [1000], podcasts)
         return
     counter = [0]
     first = {"remove": [], "update": {}, "add": [], "playlists": []}
     for _ in range(songs):
         counter[0] += 1
         first["add"].append(song(r, counter[0]))
+        if podcasts is True:
+            spoken(r, first["add"][-1], counter[0])
         if model["version"] <= 0x12:         # records this short have no room for sort texts
             for k in ("sort_artist", "sort_album", "sort_album_artist"):
                 first["add"][-1]["metadata"].pop(k, None)
@@ -307,21 +351,21 @@ def scenario(name, model, seed, itunes=True, album_index=False, steps=8, songs=1
     if debug:
         (debug / name).mkdir(parents=True, exist_ok=True)
         (debug / name / f"{len(chains) - 1}-base.itdb").write_bytes(data)
-    random_chain(name, model, r, data, recorded, chains, steps, counter)
+    random_chain(name, model, r, data, recorded, chains, steps, counter, podcasts)
 
 
 def signed(data, model):
     return bytes(sign_hash58(data, GUID)) if model["checksum"] == "hash58" else data
 
 
-def random_chain(name, model, r, data, recorded, chains, steps, counter):
+def random_chain(name, model, r, data, recorded, chains, steps, counter, podcasts=False):
     if debug:
         (debug / name).mkdir(parents=True, exist_ok=True)
     if not chains:
         chains.append({"base": pack(data), "steps": recorded})
     refused = 0
     while len(recorded) < steps and refused < 20:
-        step = random_step(r, IPodLibrary(data).snapshot, counter)
+        step = random_step(r, IPodLibrary(data).snapshot, counter, podcasts)
         result, issues = write(data, model, step)
         if result is None:
             refused += 1
@@ -361,6 +405,22 @@ def all_writes():
     for seed in range(4):
         scenario(f"grow-old-{seed}", OLD, 600 + seed, itunes=seed % 2 == 1, made_as=0x12)
         scenario(f"grow-video-{seed}", VIDEO, 700 + seed, made_as=(0x13, 0x19, 0x2A, 0x12)[seed])
+
+
+def all_podcasts():
+    """Podcasts and audiobooks: episodes in, out and renamed; shows with several album records; old, short song records that must grow."""
+    CLASSIC = {"checksum": "hash58", "version": 0x30, "podcasts": True}
+    OLD = {"checksum": "none", "version": 0x13, "podcasts": True}
+    VIDEO = {"checksum": "none", "version": 0x30, "podcasts": True}
+    for seed in range(8):
+        scenario(f"podcasts-{seed}", CLASSIC, 1000 + seed, podcasts=True, itunes=seed != 7)
+    for seed in range(4):
+        scenario(f"podcasts-old-{seed}", OLD, 1100 + seed, podcasts=True, itunes=seed % 2 == 1)
+        scenario(f"podcasts-video-{seed}", VIDEO, 1200 + seed, podcasts=True)
+        scenario(f"podcasts-grow-{seed}", OLD if seed % 2 else VIDEO, 1400 + seed, podcasts="later", made_as=0x12)
+    captures = Path(__file__).parents[1] / "Wheelhouse.SelfTest" / "Fixtures" / "iTunesDB"
+    for n, file in enumerate(sorted(captures.glob("captured-album-index-*.b64"))):
+        scenario("podcasts-" + file.stem, CLASSIC, 1300 + n, captured=base64.b64decode(file.read_text()), podcasts=True)
 
 
 # ---------- whole saves with covers, on a fake iPod of each model (IpodModelSaveTests) ----------
@@ -478,8 +538,10 @@ def all_saves():
         model_saves(name, family, generation, 900 + n)
 
 
-if half != "saves":
+if half in ("", "writes"):
     all_writes()
-if half != "writes":
+if half in ("", "podcasts"):
+    all_podcasts()
+if half in ("", "saves"):
     all_saves()
 print("written to", out)

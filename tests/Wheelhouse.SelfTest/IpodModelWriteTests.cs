@@ -81,6 +81,7 @@ public static class IpodModelWriteTests
             Genre = S(track, "genre"), Rating = (byte?)U(track, "rating"), TrackNumber = U(track, "track_number"),
             Composer = S(meta, "composer"), SortAlbum = S(meta, "sort_album"), SortAlbumArtist = S(meta, "sort_album_artist"),
             Compilation = meta["compilation"]?.GetValue<bool>(), DiscNumber = U(meta, "disc_number"),
+            Kind = u["kind"] is { } kind ? Enum.Parse<IpodMediaKind>(kind.GetValue<string>(), true) : null, BookmarkMs = U(meta, "bookmark_time_ms"),
         };
     }
 

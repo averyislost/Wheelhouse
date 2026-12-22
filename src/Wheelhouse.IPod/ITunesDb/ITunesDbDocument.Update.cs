@@ -52,6 +52,11 @@ public sealed record IpodTrackUpdate(uint TrackId)
     public uint? LengthMs { get; init; }
     public uint? BitrateKbps { get; init; }
     public uint? SampleRateHz { get; init; }
+    public IpodMediaKind? Kind { get; init; }
+    /// <summary>The podcast's name.</summary>
+    public string? Show { get; init; }
+    /// <summary>Where the iPod carries on, in ms (0 = from the start).</summary>
+    public uint? BookmarkMs { get; init; }
 }
 
 public sealed partial class ITunesDbDocument
@@ -93,7 +98,7 @@ public sealed partial class ITunesDbDocument
         if (u.NormalizationGainDb is not null && u.ClearNormalization)
             throw new ArgumentException($"Give a Sound Check volume adjustment or clear it, not both. {NothingChanged}");
         foreach (var text in new[] { u.Title, u.Artist, u.Album, u.Genre, u.AlbumArtist, u.Composer, u.Comment, u.Grouping,
-                     u.SortTitle, u.SortArtist, u.SortAlbum, u.SortAlbumArtist, u.SortComposer, u.Location })
+                     u.SortTitle, u.SortArtist, u.SortAlbum, u.SortAlbumArtist, u.SortComposer, u.Location, u.Show })
             if (text is not null && !IsValidUtf16(text))
                 throw new ArgumentException($"Song {u.TrackId}'s text contains a character the iPod can't store. {NothingChanged}");
 
@@ -147,6 +152,7 @@ public sealed partial class ITunesDbDocument
         Text(MhodType.Artist, u.Artist);
         Text(MhodType.Album, u.Album);
         Text(MhodType.Genre, u.Genre);
+        Text(MhodType.Show, u.Show);
         Text(MhodType.AlbumArtist, u.AlbumArtist);
         var oldSorts = SortIndicatorTypes.Select(t => LastText(m, t) ?? "").ToArray();
         if (u.Location is { } location)
@@ -184,6 +190,11 @@ public sealed partial class ITunesDbDocument
         Field(OffDiscNumber, 4, u.DiscNumber, "disc number");
         Field(OffTotalDiscs, 4, u.TotalDiscs, "total discs");
         Field(OffBpm, 2, u.Bpm, "BPM");
+        Field(OffBookmark, 4, u.BookmarkMs is { } at ? Math.Min(at, u.LengthMs ?? m.U32(OffLength)) : null, "place to carry on");
+        if (u.Kind is { } kind && kind != KindOf(m))
+            foreach (var f in KindFields(kind, m.U32(OffMediaTypeField)))
+                if (f.At != OffVideoFlag2 || f.At < m.Header.Length)
+                    values.Add((f.At, f.Size, f.Value, f.At == OffMediaTypeField ? 1UL : 0, "media kind"));
         if (u.LastPlayed is { } lastPlayed) Field(OffLastPlayed, 4, UnixToMac(lastPlayed, zone, fallback), "last played");
 
         if (u.SampleRateHz is { } hz && hz != m.U32(OffSampleRate1) >> 16)
@@ -247,7 +258,9 @@ public sealed partial class ITunesDbDocument
 
         // required_header_length: a value past the record's end makes it grow, if this iPod's records can be that long.
         end = values.Where(v => v.At + v.Size > m.Header.Length && v.Value != v.Default).Select(v => v.At + v.Size).Append(end).Max();
+        var length = m.Header.Length;
         Grow(m, end, played);
+        if (length < OffBookmark2 + 4 && m.Header.Length > length && u.BookmarkMs is { } resume) m.SetU32(OffBookmark2, Math.Min(resume, u.LengthMs ?? m.U32(OffLength)));
         foreach (var v in values)
             if (v.At + v.Size > m.Header.Length && v.Value != v.Default)
                 throw new NotSupportedException($"This song's record on the iPod is in an older format that can't store its {v.Name}. {NothingChanged}");

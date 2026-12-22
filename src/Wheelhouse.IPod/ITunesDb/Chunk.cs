@@ -30,12 +30,15 @@ public sealed class Chunk
         var h = new byte[headerSize];
         Encoding.ASCII.GetBytes(marker, h);
         BinaryPrimitives.WriteUInt32LittleEndian(h.AsSpan(4), (uint)headerSize);
-        return new Chunk(marker, h);
+        return new Chunk(marker, h) { IsNew = true };
     }
+
+    /// <summary>Made by this write rather than read from the iPod (copies too).</summary>
+    public bool IsNew { get; private init; }
 
     public Chunk Clone()
     {
-        var c = new Chunk(Marker, (byte[])Header.Clone()) { Body = (byte[]?)Body?.Clone(), Trailing = (byte[])Trailing.Clone() };
+        var c = new Chunk(Marker, (byte[])Header.Clone()) { Body = (byte[]?)Body?.Clone(), Trailing = (byte[])Trailing.Clone(), IsNew = IsNew };
         foreach (var child in Children) c.Children.Add(child.Clone());
         return c;
     }
@@ -234,6 +237,15 @@ public sealed class Chunk
     public string? UrlValue() =>
         Marker == "mhod" && Body is not null && MhodType is ITunesDb.MhodType.PodcastGuid or ITunesDb.MhodType.PodcastRssUrl
             ? Encoding.UTF8.GetString(Body).TrimEnd('\0') : null;
+
+    /// <summary>A podcast address MHOD (types 15 and 16).</summary>
+    public static Chunk NewUrlMhod(int type, string value)
+    {
+        var m = Create("mhod", 24);
+        m.SetU32(0x0C, (uint)type);
+        m.Body = Encoding.UTF8.GetBytes(value);
+        return m;
+    }
 
     /// <summary>MHOD 100 under an MHIP: playlist position (u32 at chunk +0x18) plus 16 zero bytes.</summary>
     public static Chunk NewPositionMhod(uint position)

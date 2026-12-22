@@ -100,6 +100,8 @@ public sealed partial class ITunesDbDocument
         }
         var newMhits = add.Select(spec => NewMhit(spec, (uint)trackIdAllocator.Take(), persistentIdAllocator.Take(), deviceZone, fallback)).ToList();
 
+        var podcasts = PlanPodcasts(removing, edited, newMhits);
+        CheckRemovalLists(removing, podcasts.Changed);
         var keptIds = Tracks.Select(t => t.U32(OffTrackId)).Where(id => !removing.Contains(id)).ToHashSet();
         keptIds.UnionWith(newMhits.Select(m => m.U32(OffTrackId)));
         var playlistChanged = CheckPlaylistEdits(playlists, add.Count, keptIds, removing, add);
@@ -125,7 +127,7 @@ public sealed partial class ITunesDbDocument
         var albumIndexes = ReadAlbumIndexes(songsBefore);
         var existingRows = PlaylistRows(2, 3).Select(p => (p.Kind, PlaylistIdOf(p.Row))).ToHashSet();
         var occurrences = OccurrenceAllocator();
-        if (structural || browseChanged || playlistChanged || repaired) EnsureCompanion(occurrences);
+        if (structural || browseChanged || playlistChanged || repaired || podcasts.Changed) EnsureCompanion(occurrences);
 
         var locations = removedTracks
             .Select(t => t.ChildrenWith("mhod").FirstOrDefault(m => m.MhodType == MhodType.Location)?.StringValue())
@@ -140,9 +142,11 @@ public sealed partial class ITunesDbDocument
                 if (IsMaster(kind, row)) RebuildMaster(row, originalIds, fresh);
         if (removing.Count > 0)
             foreach (var (kind, row) in PlaylistRows(2, 3, 5))
-                if (!IsMaster(kind, row)) RemoveOccurrences(row, removing, hidden: !IsVisible(kind, row));
+                if (!IsMaster(kind, row) && !(podcasts.Changed && IsVisible(kind, row) && HasPodcastFlag(row)))
+                    RemoveOccurrences(row, removing, hidden: !IsVisible(kind, row));
         AppendToPlaylists(add, newMhits, visibleRows, fresh);
         var created = ApplyPlaylistEdits(playlists, newMhits, playlistIdAllocator, fresh);
+        if (podcasts.Changed) ListEpisodes(podcasts, playlistIdAllocator, fresh);
 
         // reconcile_hidden / ensure_master_indexes: every index after adding or removing songs, otherwise the ones
         // whose keys changed; standard pairs for every master after adding or removing songs, otherwise only for
@@ -154,7 +158,14 @@ public sealed partial class ITunesDbDocument
             RebuildMasterIndexes(BrowseIndex.Kinds.Where(k => BrowseIndex.Affected(before, now, k)).ToHashSet(), existingRows);
         }
         AssignComposers(composerBefore, ReconcileTables(songsBefore));
-        RebuildAlbumIndexes(albumIndexes);
+        if (podcasts.Normalize)
+        {
+            NormalizeShowAlbums();
+            RemoveEmptyArtists();
+        }
+        RebuildAlbumIndexes(albumIndexes, podcasts.Normalize);
+        if (podcasts.Changed) GroupEpisodes(podcasts, fresh);
+        if (podcasts.Normalize) TiePodcastsTogether(podcasts);
         RaiseVersion();
 
         // New occurrences get private native identities in document order.
@@ -237,6 +248,12 @@ public sealed partial class ITunesDbDocument
         if (remove.Count == 0) return [];
         var found = Tracks.Where(t => remove.Contains(t.U32(OffTrackId))).ToList();
         if (found.Count != remove.Count) throw new ArgumentException($"Some songs to remove aren't on the iPod. {NothingChanged}");
+        return found;
+    }
+
+    private void CheckRemovalLists(HashSet<uint> remove, bool podcastsHandled)
+    {
+        if (remove.Count == 0) return;
         // iOpenPod's edit_playlist moves items it can't place (podcast groups, songs missing from the database) to
         // the end of an edited list. That isn't ported, so refuse instead of renumbering them differently. This looks at
         // the dataset-2 rows as they are, before the start sync would replace any that disagree with dataset 3; that
@@ -244,14 +261,13 @@ public sealed partial class ITunesDbDocument
         var known = Tracks.Select(t => t.U32(OffTrackId)).ToHashSet();
         foreach (var (kind, row) in PlaylistRows(2, 3, 5))
         {
-            if (IsMaster(kind, row) || !IsVisible(kind, row)) continue;
+            if (IsMaster(kind, row) || !IsVisible(kind, row) || (podcastsHandled && HasPodcastFlag(row))) continue;
             var items = row.ChildrenWith("mhip").ToList();
             if (items.Any(ip => !IsGroup(ip) && remove.Contains(TrackIdOf(ip)))
                 && items.Any(ip => IsGroup(ip) || !known.Contains(TrackIdOf(ip))))
                 throw new NotSupportedException("A playlist on this iPod has entries Wheelhouse can't handle yet "
                     + $"(podcast episode groups, or songs that are no longer on the iPod). {NothingChanged}");
         }
-        return found;
     }
 
     /// <summary>iOpenPod's prepared-media checks for new songs, and the playlists they ask to join.</summary>

@@ -264,11 +264,22 @@ public sealed partial class ITunesDbDocument
         return result;
     }
 
-    private void RebuildAlbumIndexes(Dictionary<(int Kind, ulong Id), (AlbumIndex.Source Source, uint[]? Order)> before)
+    /// <param name="podcasts">Podcasts are being put in order: a main list with episodes gets an album order if it has none.</param>
+    private void RebuildAlbumIndexes(Dictionary<(int Kind, ulong Id), (AlbumIndex.Source Source, uint[]? Order)> before, bool podcasts)
     {
-        var rows = PlaylistRows(2, 3).Where(p => IsMaster(p.Kind, p.Row) && p.Row.ChildrenWith("mhod").Any(IsAlbumIndex)).ToList();
-        if (rows.Count == 0) return;
+        var masters = PlaylistRows(2, 3).Where(p => IsMaster(p.Kind, p.Row)).ToList();
+        var rows = masters.Where(p => p.Row.ChildrenWith("mhod").Any(IsAlbumIndex)).ToList();
+        if (rows.Count == 0 && !podcasts) return;
         var songs = Tracks.Select(m => BrowseSong.FromMhit(m, stored: true)).ToDictionary(s => s.TrackId);
+        if (podcasts)
+            foreach (var (_, row) in masters.Except(rows))
+            {
+                var listed = MasterSongs(row, songs);
+                if (!listed.Any(s => s.Podcast)) continue;
+                var first = row.Children.FindIndex(c => c.Marker == "mhip");
+                row.Children.Insert(first < 0 ? row.Children.Count : first,
+                    NewLibraryIndex(AlbumIndex.SortType, AlbumIndex.Build(new AlbumIndex.Source(listed, AlbumSongs()))));
+            }
         foreach (var (kind, row) in rows)
         {
             var id = PlaylistIdOf(row);
@@ -276,7 +287,7 @@ public sealed partial class ITunesDbDocument
             if (!(before.TryGetValue((kind, id), out var was) || before.TryGetValue((3, id), out was) || before.TryGetValue((2, id), out was))
                 || was.Order is null || targets.Count != 1)
                 throw new NotSupportedException($"This iPod's album order is stored in a way Wheelhouse can't rebuild. {NothingChanged}");
-            if (AlbumIndex.Rebuild(was.Source, new AlbumIndex.Source(MasterSongs(row, songs), AlbumSongs()), was.Order) is { } order)
+            if (AlbumIndex.Rebuild(was.Source, new AlbumIndex.Source(MasterSongs(row, songs), AlbumSongs()), was.Order, podcasts) is { } order)
                 WriteLibraryIndex(targets[0], order);
         }
     }

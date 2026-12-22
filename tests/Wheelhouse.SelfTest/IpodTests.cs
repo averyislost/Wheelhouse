@@ -43,6 +43,9 @@ public static class IpodTests
                 Pregap = U(m, "pregap"), SampleCount = m["sample_count"]?.GetValue<ulong>() ?? 0, Postgap = U(m, "postgap"),
                 Gapless = B(m, "gapless"), GaplessAlbum = B(m, "gapless_album"),
                 NormalizationGainDb = m["normalization_gain_db"]?.GetValue<double>(),
+                Kind = Enum.TryParse<IpodMediaKind>(S(t, "kind"), true, out var kind) ? kind : IpodMediaKind.Music, BookmarkMs = U(m, "bookmark_time_ms"),
+                Show = S(t, "show"), SeasonNumber = U(t, "season_number"), EpisodeNumber = U(t, "episode_number"), Description = S(m, "description"),
+                Subtitle = S(m, "subtitle"), PodcastGuid = S(m, "podcast_guid"), PodcastFeed = S(m, "podcast_rss_url"),
             });
         }
         return result;

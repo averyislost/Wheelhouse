@@ -85,6 +85,21 @@ public sealed record NewIpodTrack
     public long LastSkipped { get; init; }
     /// <summary>The song file carries lyrics (MHIT lyrics flag).</summary>
     public bool HasLyrics { get; init; }
+
+    /// <summary>Audiobooks and podcasts carry on where they were left and stay out of Shuffle; podcasts go in the Podcasts menu.</summary>
+    public IpodMediaKind Kind { get; init; }
+    /// <summary>Where to carry on, in ms (0 = from the start).</summary>
+    public uint BookmarkMs { get; init; }
+    /// <summary>The podcast's name (<see cref="Album"/> is the same).</summary>
+    public string Show { get; init; } = "";
+    public string Description { get; init; } = "";
+    public string Subtitle { get; init; } = "";
+    /// <summary>What the feed calls this episode for good.</summary>
+    public string PodcastGuid { get; init; } = "";
+    /// <summary>The podcast's feed address.</summary>
+    public string PodcastFeed { get; init; } = "";
+    public uint SeasonNumber { get; init; }
+    public uint EpisodeNumber { get; init; }
 }
 
 /// <summary>What <see cref="ITunesDbDocument.AddTracks"/> assigned to one new song.</summary>
@@ -141,7 +156,7 @@ public sealed partial class ITunesDbDocument
     private static readonly (int Type, Func<NewIpodTrack, string> Get)[] TrackText =
     [
         (MhodType.Title, t => t.Title), (MhodType.Artist, t => t.Artist), (MhodType.Album, t => t.Album),
-        (MhodType.Genre, t => t.Genre), (MhodType.Show, _ => ""), (MhodType.Episode, _ => ""),
+        (MhodType.Genre, t => t.Genre), (MhodType.Show, t => t.Show), (MhodType.Episode, _ => ""),
         (MhodType.AlbumArtist, t => t.AlbumArtist),
     ];
 
@@ -150,6 +165,8 @@ public sealed partial class ITunesDbDocument
     [
         (MhodType.Location, t => EncodeLocation(t.Location)), (MhodType.Comment, t => t.Comment),
         (MhodType.Composer, t => t.Composer), (MhodType.Grouping, t => t.Grouping),
+        (MhodType.Description, t => t.Description), (MhodType.PodcastGuid, t => t.PodcastGuid),
+        (MhodType.PodcastRssUrl, t => t.PodcastFeed), (MhodType.Subtitle, t => t.Subtitle),
         (MhodType.SortArtist, t => t.SortArtist), (MhodType.SortTitle, t => t.SortTitle),
         (MhodType.SortAlbum, t => t.SortAlbum), (MhodType.SortAlbumArtist, t => t.SortAlbumArtist),
         (MhodType.SortComposer, t => t.SortComposer),
@@ -178,8 +195,14 @@ public sealed partial class ITunesDbDocument
         foreach (var (type, get) in MetadataText)
         {
             var value = get(t);
-            if (value.Length > 0 && (type != MhodType.Location || t.Location.Length > 0)) m.Children.Add(Chunk.NewStringMhod(type, value));
+            if (value.Length > 0 && (type != MhodType.Location || t.Location.Length > 0))
+                m.Children.Add(type is MhodType.PodcastGuid or MhodType.PodcastRssUrl ? Chunk.NewUrlMhod(type, value) : Chunk.NewStringMhod(type, value));
         }
+        Put(m, OffSeason, 4, t.SeasonNumber);
+        Put(m, OffEpisode, 4, t.EpisodeNumber);
+        m.SetU32(OffBookmark, t.BookmarkMs);
+        if (t.Kind != IpodMediaKind.Music)
+            foreach (var (at, size, value) in KindFields(t.Kind, 0)) Put(m, at, size, value);
 
         m.SetU32(0x28, t.LengthMs);
         m.SetU32(0x34, t.Year);
