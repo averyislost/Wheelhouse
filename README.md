@@ -10,13 +10,13 @@ Your music library, your CDs, and your iPod, all in one place. Wheelhouse is a f
 - **Views**: Cover Flow and pages for Artists, Albums, Genres and Recently Added.
 - **Playback**: gapless or crossfade, Up Next, shuffle and repeat, volume levelling, a 10-band equalizer, a sleep timer, a mini player and a full-screen porthole visualizer. Works with media keys and Windows' own media controls.
 - **Playlists**: standard, and smart playlists with your own rules.
-- **Get Info**: edit the details of one song or hundreds at once, with undo. 
-**Library Checkup** finds missing covers, gaps in albums and duplicates.
-- **CDs**: play or import CD's as FLAC, ALAC, AAC or MP3. Names and covers are looked up, and songs are checked against the CUETools Database.
+- **Get Info**: edit the details of one song or hundreds at once, with undo.
+- **Library Checkup** finds missing covers, gaps in albums and duplicates.
+- **CDs**: play or import CDs as FLAC, ALAC, AAC or MP3. Names and covers are looked up, and songs are checked against the CUETools Database.
 - **iPod**: sync your whole library or only what you choose, with a preview before anything changes. Play counts and ratings sync back and forth, songs the iPod can't play are converted, and music can be copied back to the PC.
 - **Podcasts and audiobooks**, also capable of syncing to iPod.
 
-## Currently support iPods
+## Currently supported iPods
 
 Syncing has been tried on an iPod classic 7th gen only. It is switched on for every other model in the list except the 1st and 2nd generation iPod, but **other iPods are untested**, and the iPod nano 5th to 7th generation carries the most risk. An iPhone or iPod touch won't work.
 
