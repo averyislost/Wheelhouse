@@ -5,6 +5,18 @@ namespace Wheelhouse.Core.Tags;
 
 public static class TagReader
 {
+    /// <summary>A file's lyrics, or null when it has none or can't be read.</summary>
+    public static string? ReadLyrics(string path)
+    {
+        try
+        {
+            using var file = TagLib.File.Create(path, TagLib.ReadStyle.None | TagLib.ReadStyle.PictureLazy);
+            return string.IsNullOrWhiteSpace(file.Tag.Lyrics) ? null : file.Tag.Lyrics;
+        }
+        catch (Exception ex) when (ex is TagLib.CorruptFileException or TagLib.UnsupportedFormatException or IOException or UnauthorizedAccessException
+            or NotImplementedException or ArgumentException or IndexOutOfRangeException or OverflowException or NullReferenceException) { return null; }
+    }
+
     /// <summary>Reads tags and audio properties. Never throws for bad files: unreadable files still get a
     /// track (named after the file) so they show up and can be fixed.</summary>
     public static Track Read(string path)

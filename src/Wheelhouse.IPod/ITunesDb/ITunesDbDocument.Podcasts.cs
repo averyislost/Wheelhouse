@@ -59,7 +59,7 @@ public sealed partial class ITunesDbDocument
             .Concat(newMhits).Where(IsPodcast).Select(t => t.U32(OffTrackId)).ToList();
         var moved = Tracks.Any(t => edited.TryGetValue(t.U32(OffTrackId), out var now) && IsPodcast(now)
             && (LastText(now, MhodType.Album) != LastText(t, MhodType.Album) || now.U32(OffReleased) != t.U32(OffReleased)));
-        var plan = new PodcastPlan(after, moved || !before.SequenceEqual(after));
+        var plan = new PodcastPlan(after, moved || !before.SequenceEqual(after) || (ForNano && after.Count > 0));
         if (!plan.Changed) return plan;
         RequirePlaylistLayout();
         if (plan.Normalize && !Datasets(3).Any())
@@ -99,7 +99,9 @@ public sealed partial class ITunesDbDocument
     {
         var songs = new Dictionary<uint, Chunk>();
         foreach (var t in Tracks) songs.TryAdd(t.U32(OffTrackId), t);
-        var order = plan.Episodes.GroupBy(id => LastText(songs[id], MhodType.Album) ?? "", StringComparer.Ordinal).SelectMany(g => g).ToList();
+        // On the newest nanos a show's episodes go by release date, undated ones last.
+        var order = plan.Episodes.GroupBy(id => LastText(songs[id], MhodType.Album) ?? "", StringComparer.Ordinal)
+            .SelectMany(g => ForNano ? g.OrderBy(id => songs[id].U32(OffReleased) is var date and not 0 ? date : long.MaxValue) : g.AsEnumerable()).ToList();
         var made = new HashSet<Chunk>();
         if (plan.Normalize && !PlaylistRows(3).Any(p => IsPodcasts(p.Kind, p.Row)))
         {

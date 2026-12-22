@@ -3,6 +3,7 @@
 // _identities.py IdentityAllocator), Copyright (C) 2025-2026 John Gibbons, GPL-3.0-or-later.
 
 using System.Buffers.Binary;
+using Wheelhouse.IPod.Nano;
 
 namespace Wheelhouse.IPod.ITunesDb;
 
@@ -14,24 +15,35 @@ namespace Wheelhouse.IPod.ITunesDb;
 public sealed partial class ITunesDbDocument
 {
     public Chunk Root { get; }
+
+    /// <summary>
+    /// This is the song list of an iPod nano (5th to 7th generation), which reads its small databases instead: a missing dataset 2
+    /// or browse index isn't added, and podcasts are put in order (by release date) in every write as long as there are any.
+    /// </summary>
+    public bool ForNano { get; init; }
     private readonly byte[] _suffix;
 
     private ITunesDbDocument(Chunk root, byte[] suffix) { Root = root; _suffix = suffix; }
 
+    /// <summary>A second signature (HASH72) some databases carry next to their HASH58 one: what it was made with, to make it again.</summary>
+    private Hash72Material? SecondSignature { get; init; }
+
+    /// <summary>Reads a song list; a packed one (iTunesCDB, <see cref="ForNano"/>) is unpacked first.</summary>
     public static ITunesDbDocument Load(byte[] data)
     {
-        var root = Chunk.ParseDatabase(data, out var suffix);
+        var packed = CompressedDatabase.Is(data);
+        var root = Chunk.ParseDatabase(packed ? CompressedDatabase.Unpack(data) : data, out var suffix);
         if (root.Header.Length >= 0xAA && root.U16(0xA8) != 0)
-            throw new ITunesDbFormatException("This is a compressed iTunesCDB (newer iPod nanos), which isn't supported yet.");
-        return new ITunesDbDocument(root, suffix);
+            throw new ITunesDbFormatException("This iPod's song list says it is packed, but it isn't.");
+        return new ITunesDbDocument(root, suffix) { ForNano = packed, SecondSignature = packed ? null : Hash72.FromDatabase(data) };
     }
 
-    /// <summary>Serialize. With a FireWire GUID the result is HASH58-signed; without one the hashing scheme is cleared (iOpenPod's "checksum none").</summary>
+    /// <summary>Serialize, unpacked. With a FireWire GUID the result is HASH58-signed; without one the hashing scheme is cleared (iOpenPod's "checksum none").</summary>
     public byte[] Write(byte[]? firewireGuid = null)
     {
         var bytes = Root.Serialize();
         if (_suffix.Length > 0) bytes = [.. bytes, .. _suffix];
-        if (firewireGuid is not null) return Hash58.Sign(bytes, firewireGuid);
+        if (firewireGuid is not null) return Hash58.Sign(SecondSignature is null ? bytes : Hash72.Sign(bytes, SecondSignature), firewireGuid);
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(0x30), 0);
         return bytes;
     }
@@ -213,7 +225,7 @@ public sealed partial class ITunesDbDocument
                 }
             }
 
-            if (trackOrder.Count == 0 || existingMasters?.Contains((kind, PlaylistIdOf(row))) == true) continue;
+            if (ForNano || trackOrder.Count == 0 || existingMasters?.Contains((kind, PlaylistIdOf(row))) == true) continue;
             // New pairs use track order (iOpenPod's resolved index_map). After a structural rebuild the master lists
             // the tracks in that same order, so this equals the master's order there.
             var present = row.ChildrenWith("mhod").Where(m => m.MhodType is MhodType.LibraryIndex or MhodType.LibraryJumpTable)

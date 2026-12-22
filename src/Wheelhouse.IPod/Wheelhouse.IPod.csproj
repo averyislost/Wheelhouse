@@ -6,4 +6,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>Wheelhouse.IPod</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Wheelhouse.SelfTest" />
+    <!-- iPod nano 5th to 7th generation: its databases' tables and its signature program (see NOTICE.md). -->
+    <EmbeddedResource Include="Nano\*.sql" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Nano\calcHashAB.wasm.b64" LogicalName="calcHashAB.wasm.b64" />
+  </ItemGroup>
 </Project>

@@ -165,6 +165,7 @@ public static class IpodTests
         IpodModelTests.Run(t);
         IpodModelWriteTests.Run(t);
         IpodModelSaveTests.Run(t);
+        IpodNanoTests.Run(t);
         IpodModelSyncTests.Run(t, dir);
         IpodDescriptionTests.Run(t);
         IpodPictureTests.Run(t);

@@ -26,7 +26,7 @@ public sealed partial class ITunesDbDocument
             for (var k = 0; k < slots.Count; k++) Root.Children[slots[k]] = ordered[k];
             return;
         }
-        if (Datasets(3).FirstOrDefault() is not { } source) return;
+        if (ForNano || Datasets(3).FirstOrDefault() is not { } source) return;
         var list = source.Children[0];
         var copy = new Chunk(list.Marker, (byte[])list.Header.Clone());
         foreach (var row in list.Children)

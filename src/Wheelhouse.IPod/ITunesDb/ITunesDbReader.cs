@@ -8,7 +8,7 @@ using System.Text;
 namespace Wheelhouse.IPod.ITunesDb;
 
 /// <summary>
-/// Reads an uncompressed iTunesDB (iPod classic / older nanos). Read-only: never touches the source file.
+/// Reads an iTunesDB, or the packed iTunesCDB of the newest nanos. Read-only: never touches the source file.
 /// Every chunk starts with a 4-byte marker, a u32 header size, then either a u32 total length
 /// ("length" chunks) or a u32 child count (the mhl* list chunks).
 /// </summary>
@@ -18,10 +18,8 @@ public static class ITunesDbReader
 
     public static ITunesDatabase Read(byte[] data)
     {
+        if (Nano.CompressedDatabase.Is(data)) data = Nano.CompressedDatabase.Unpack(data);
         var root = Expect(data, 0, "mhbd");
-        // iOpenPod's is_iTunesCDB: a nonzero u16 at 0xA8 marks the compressed iTunesCDB of newer nanos.
-        if (root.HeaderSize >= 0xAA && BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(0xA8)) != 0)
-            throw new ITunesDbFormatException("This is a compressed iTunesCDB (newer iPod nanos), which isn't supported yet.");
 
         var header = ReadRootHeader(data, root);
         var datasetCount = U32(data, 0x14, root);

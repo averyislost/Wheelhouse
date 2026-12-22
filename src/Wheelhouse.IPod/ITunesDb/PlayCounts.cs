@@ -55,6 +55,41 @@ public static class PlayCountsFile
     }
 }
 
+/// <summary>PlayCounts.plist, the property list some of the newest nanos write instead of "Play Counts".</summary>
+public static class PlayCountsPlist
+{
+    public const string FileName = "PlayCounts.plist";
+
+    public static IReadOnlyList<(ulong PersistentId, PlayCountsRow Row)> Parse(byte[] data)
+    {
+        static ITunesDbFormatException Bad(string what) => new($"PlayCounts.plist {what}.");
+        if (data.Length > PlayCountsFile.MaxBytes) throw Bad("is larger than the 16 MB limit");
+        if (data.AsSpan().IndexOf("<!ENTITY"u8) >= 0) throw Bad("has entity declarations, which aren't supported");
+        if (Nano.Plist.TryRead(data) is not Dictionary<string, object> root || root.GetValueOrDefault("tracks") is not List<object> tracks)
+            throw Bad("has no list of songs");
+        var rows = new List<(ulong, PlayCountsRow)>();
+        var seen = new HashSet<ulong>();
+        foreach (var track in tracks)
+        {
+            if (track is not Dictionary<string, object> item) throw Bad("has something that isn't a song");
+            uint Number(string key, uint most = uint.MaxValue) => item.GetValueOrDefault(key) switch
+            {
+                null => 0,
+                Int128 n when n >= 0 && n <= most => (uint)n,
+                _ => throw Bad($"has an unusable {key}"),
+            };
+            // A date that makes no sense never spoils the rest.
+            uint Date(string key) => item.GetValueOrDefault(key) is Int128 n ? (uint)Int128.Clamp(n, 0, uint.MaxValue) : 0;
+            if (item.GetValueOrDefault("persistentID") is not Int128 id || id < long.MinValue || id > ulong.MaxValue || id == 0
+                || unchecked((ulong)id) is var pid && !seen.Add(pid)) throw Bad("has a song without an id of its own");
+            var rating = Number("userRating", 100);
+            rows.Add((unchecked((ulong)id), new PlayCountsRow(Number("playCount"), Date("playMacOSDate"), Number("bookmarkTimeInMS"), rating > 0 ? rating : null,
+                Number("skipCount"), Date("skipMacOSDate"), null)));
+        }
+        return rows;
+    }
+}
+
 public sealed partial class ITunesDbDocument
 {
     /// <summary>
@@ -86,10 +121,46 @@ public sealed partial class ITunesDbDocument
             edits.Add((m, r));
         }
 
-        NoteRecordSizes();
-        var changed = 0;
+        return AddPlays(edits, newest: false, Sentinel);
+    }
+
+    /// <summary>
+    /// The same for the newest nanos' PlayCounts.plist, whose rows name songs by persistent id: dates keep the newer one, and no
+    /// rating or bookmark means "as it was". A row for a song that isn't in the list is refused, as iOpenPod does.
+    /// </summary>
+    public int MergePlayCountsPlist(byte[] plist)
+    {
+        var rows = PlayCountsPlist.Parse(plist);
+        var songs = Tracks.Where(m => m.U64(OffPersistentId) != 0).ToList();
+        var byId = songs.GroupBy(m => m.U64(OffPersistentId)).ToDictionary(g => g.Key, g => g.First());
+        if (byId.Count != songs.Count || rows.Any(r => !byId.ContainsKey(r.PersistentId)))
+            throw new ITunesDbFormatException("PlayCounts.plist doesn't fit the iPod's songs.");
+        var edits = rows.Select(r => (Mhit: byId[r.PersistentId], r.Row)).ToList();
         foreach (var (m, r) in edits)
         {
+            if (m.Header.Length < 0x9C) throw new NotSupportedException(OlderFormat);
+            if ((ulong)m.U32(0x50) + r.PlayCount > uint.MaxValue || (ulong)m.U32(0x54) + r.PlayCount > uint.MaxValue
+                || (ulong)m.U32(0x98) + r.SkipCount > uint.MaxValue)
+                throw new OverflowException("Playback totals exceed the iTunesDB field range.");
+        }
+        return AddPlays(edits, newest: true, _ => false);
+    }
+
+    /// <summary>Merges either file, by its name.</summary>
+    public int MergePlays(string fileName, byte[] data) =>
+        fileName.Equals(PlayCountsPlist.FileName, StringComparison.OrdinalIgnoreCase) ? MergePlayCountsPlist(data) : MergePlayCounts(data);
+
+    private int AddPlays(List<(Chunk Mhit, PlayCountsRow Row)> edits, bool newest, Func<uint?, bool> Sentinel)
+    {
+        NoteRecordSizes();
+        var changed = 0;
+        foreach (var (m, row) in edits)
+        {
+            var r = !newest ? row : row with
+            {
+                BookmarkMs = row.BookmarkMs != 0 ? row.BookmarkMs : m.U32(0x6C), LastPlayed = Math.Max(row.LastPlayed, m.U32(0x58)),
+                LastSkipped = Math.Max(row.LastSkipped ?? 0, m.U32(0xA0)),
+            };
             var before = (byte[])m.Header.Clone();
             var priorPlays = m.U32(0x50);
             var plays = priorPlays + r.PlayCount;

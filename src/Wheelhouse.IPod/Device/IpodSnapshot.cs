@@ -23,15 +23,15 @@ public sealed class IpodSnapshot
     public static IpodSnapshot Read(string ipodRoot)
     {
         var itunes = Path.Combine(ipodRoot, "iPod_Control", "iTunes");
-        var database = File.ReadAllBytes(Path.Combine(itunes, "iTunesDB"));
-        var playCountsPath = Path.Combine(itunes, PlayCountsFile.FileName);
-        var playCounts = File.Exists(playCountsPath) ? File.ReadAllBytes(playCountsPath) : null;
+        var database = File.ReadAllBytes(IpodSongList.PathOn(ipodRoot));
+        var plays = IpodSongList.ReadPlays(itunes);
+        var playCounts = plays?.Data;
 
         var document = ITunesDbDocument.Load(database);
         var damaged = false;
-        if (playCounts is not null)
+        if (plays is var (name, data))
         {
-            try { document.MergePlayCounts(playCounts); }
+            try { document.MergePlays(name, data); }
             catch (ITunesDbFormatException) { damaged = true; }      // a bad file is rejected before any song changes
         }
         // The same no-edit Apply every save runs after the merge: it repairs a dataset 2 that disagrees with dataset 3.
@@ -59,7 +59,7 @@ public sealed class IpodSnapshot
             FreeBytes = drive.AvailableFreeSpace,
             CapacityBytes = drive.TotalSize,
             Blocker = IpodLibrarySave.FindBlocker(itunes)
-                ?? (damaged ? "The iPod's Play Counts file is damaged, so Wheelhouse can't read the plays made on the iPod. Sync it with MediaMonkey once, then try again. Nothing was changed." : null),
+                ?? (damaged ? $"The iPod's {plays?.Name} file is damaged, so Wheelhouse can't read the plays made on the iPod. Sync it with MediaMonkey once, then try again. Nothing was changed." : null),
         };
     }
 }

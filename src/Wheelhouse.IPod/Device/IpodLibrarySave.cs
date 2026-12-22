@@ -14,7 +14,11 @@ namespace Wheelhouse.IPod.Device;
 /// <param name="Cover">The song's cover image file (JPEG/PNG bytes, e.g. its embedded picture), or null for none.
 /// Songs with identical cover bytes share one cover entry on the iPod.</param>
 /// <param name="Key">Names the song for <see cref="IpodPlaylistChange"/>s in the same <see cref="IpodChangeSet"/>.</param>
-public sealed record IpodSongToAdd(string SourceFile, NewIpodTrack Track, byte[]? Cover = null, string? Key = null);
+public sealed record IpodSongToAdd(string SourceFile, NewIpodTrack Track, byte[]? Cover = null, string? Key = null)
+{
+    /// <summary>Gives the song's lyrics. Asked only for the newest nanos, which keep them in a database of their own as well.</summary>
+    public Func<string?>? ReadLyrics { get; init; }
+}
 
 /// <summary>What a save did. <see cref="RemovedFiles"/> includes the old files of songs given new audio.</summary>
 public sealed record IpodSaveResult(int PlayCountsMerged, IReadOnlyList<AddedIpodTrack> Added, IReadOnlyList<string> RemovedFiles, byte[] Database,
@@ -39,16 +43,17 @@ public sealed record IpodSaveResult(int PlayCountsMerged, IReadOnlyList<AddedIpo
 public sealed partial class IpodLibrarySave
 {
     private const string ITunesDir = "iPod_Control/iTunes";
-    private const string DatabaseRel = ITunesDir + "/iTunesDB";
-    private const string PlayCountsRel = ITunesDir + "/" + PlayCountsFile.FileName;
     private const string ArtworkDir = "iPod_Control/Artwork";
     private const string ArtworkRel = ArtworkDir + "/ArtworkDB";
     private const int TrackIdOffset = 0x10;            // mhit track_id
     private const int HashingSchemeOffset = 0x30;      // mhbd hashing_scheme (u16)
     private const ushort Hash58Scheme = 1;             // HASH58-signed
+    private const ushort HashAbScheme = 3;             // HASHAB-signed (nano 6th and 7th generation)
 
     private readonly string _root;
+    private readonly string _databaseRel;               // iTunesDB, or iTunesCDB on the newest nanos
     private readonly byte[] _database;
+    private readonly string _playsName;                // "Play Counts" or PlayCounts.plist
     private readonly byte[]? _playCounts;
     private readonly byte[]? _artwork;
 
@@ -62,11 +67,13 @@ public sealed partial class IpodLibrarySave
     [GeneratedRegex(@"^F(\d\d)$", RegexOptions.IgnoreCase)]
     private static partial Regex MusicFolder();
 
-    private IpodLibrarySave(string root, byte[] database, byte[]? playCounts, byte[]? artwork)
+    private IpodLibrarySave(string root, string databaseRel, byte[] database, (string Name, byte[] Data)? plays, byte[]? artwork)
     {
         _root = root;
+        _databaseRel = databaseRel;
         _database = database;
-        _playCounts = playCounts;
+        _playCounts = plays?.Data;
+        _playsName = plays?.Name ?? PlayCountsFile.FileName;
         _artwork = artwork;
         Document = ITunesDbDocument.Load(database);
     }
@@ -78,6 +85,8 @@ public sealed partial class IpodLibrarySave
         {
             var name = Path.GetFileName(file).ToLowerInvariant();
             if (name.EndsWith(".bak") || name.EndsWith(".backup") || name == "play counts") continue;
+            // Either file of plays is merged, but never both: they could hold the same plays.
+            if (name == "playcounts.plist" && !File.Exists(Path.Combine(itunesFolder, PlayCountsFile.FileName))) continue;
             if (name.StartsWith("playcounts") || name.StartsWith("itunesstats") || name.StartsWith("otgplaylist")
                 || name.StartsWith("on-the-go") || Regex.IsMatch(name, @"^geniusplaylist_[1-9][0-9]*\.plist$"))
                 return $"The iPod has a \"{Path.GetFileName(file)}\" file (play history or an On-The-Go/Genius playlist) that Wheelhouse can't merge yet. {NothingChanged}";
@@ -93,11 +102,12 @@ public sealed partial class IpodLibrarySave
             IpodTransaction.Recover(ipodRoot);
         var itunes = Path.Combine(ipodRoot, "iPod_Control", "iTunes");
         if (FindBlocker(itunes) is { } blocker) throw new NotSupportedException(blocker);
-        var playCounts = Path.Combine(itunes, PlayCountsFile.FileName);
         var artwork = Path.Combine(ipodRoot, "iPod_Control", "Artwork", "ArtworkDB");
-        return new IpodLibrarySave(ipodRoot, File.ReadAllBytes(Path.Combine(itunes, "iTunesDB")),
-            File.Exists(playCounts) ? File.ReadAllBytes(playCounts) : null,
+        var where = IpodSongList.Locate(ipodRoot);
+        var save = new IpodLibrarySave(ipodRoot, where, File.ReadAllBytes(IpodSongList.PathOn(ipodRoot)), IpodSongList.ReadPlays(itunes),
             File.Exists(artwork) ? File.ReadAllBytes(artwork) : null);
+        if (save.Document.ForNano) save.ReadNanoFiles();
+        return save;
     }
 
     public bool HasPendingPlayCounts => _playCounts is not null;
@@ -144,9 +154,10 @@ public sealed partial class IpodLibrarySave
     {
         var removeTrackIds = changes.Remove;
         var add = changes.Add;
+        var playsRel = $"{ITunesDir}/{_playsName}";
         if (capabilities is not null)
         {
-            if (!capabilities.Supported || capabilities.Checksum is not (Models.IpodChecksum.Hash58 or Models.IpodChecksum.None) || capabilities.UsesCompressedDatabase)
+            if (!capabilities.Supported || capabilities.UsesCompressedDatabase != (capabilities.Checksum is Models.IpodChecksum.Hash72 or Models.IpodChecksum.HashAB))
                 throw new InvalidOperationException($"Wheelhouse can't write this iPod model's song list yet. {NothingChanged}");
             if (capabilities.Checksum == Models.IpodChecksum.None) firewireGuid = null;     // these iPods' song lists are never signed
             else if (firewireGuid is null)
@@ -157,15 +168,7 @@ public sealed partial class IpodLibrarySave
             add = changes.Add;
         }
         Validate(changes);
-        // A signed database must be re-signed with the same GUID, or the iPod would show no songs.
-        if (_database.Length >= HashingSchemeOffset + 2 && BitConverter.ToUInt16(_database, HashingSchemeOffset) == Hash58Scheme
-            && capabilities?.Checksum != Models.IpodChecksum.None)
-        {
-            if (firewireGuid is null)
-                throw new InvalidOperationException($"This iPod's database is signed, but its FireWire GUID wasn't found. {NothingChanged}");
-            if (!Hash58.Verify(_database, firewireGuid))
-                throw new InvalidOperationException($"The FireWire GUID doesn't match this iPod's database signature. {NothingChanged}");
-        }
+        CheckSongList(capabilities, firewireGuid);
         coverFormats ??= CoverArt.ClassicFormats;
         var artwork = _artwork is null ? null : ArtworkDbDocument.Parse(_artwork);
         var hasCovers = add.Any(s => s.Cover is not null) || changes.Covers.Any(c => c.Image is not null);
@@ -202,7 +205,7 @@ public sealed partial class IpodLibrarySave
         // run, or a refused save, can be followed by a real save on the same object.
         var document = ITunesDbDocument.Load(_database);
         document.TargetVersion = capabilities?.DatabaseVersion;
-        var merged = _playCounts is null ? 0 : document.MergePlayCounts(_playCounts);
+        var merged = _playCounts is null ? 0 : document.MergePlays(_playsName, _playCounts);
         var removedOwners = removeTrackIds.Count > 0 ? document.PersistentIds(removeTrackIds) : new Dictionary<uint, ulong>();
 
         // Name new files: never reuse a name a current or to-be-removed song uses, or that already exists on disk.
@@ -320,14 +323,29 @@ public sealed partial class IpodLibrarySave
             }
         }
 
-        var database = document.Write(firewireGuid);
+        List<(string Path, byte[] Data)> lists;
+        if (document.ForNano)
+        {
+            // An unpacked song list has to fit the iPod's memory too.
+            if (capabilities is not null) CheckSize(document.Write().Length, artworkBytes?.Length ?? 0, capabilities.DatabaseLimitBytes);
+            var replaced = document.PersistentIds(replacedNew.Keys.ToList());
+            var lyrics = add.Select((s, i) => (Id: added[i].PersistentId, Text: s.ReadLyrics?.Invoke()))
+                .Concat(changes.Replace.Select(r => (Id: replaced[r.Update.TrackId], Text: r.ReadLyrics?.Invoke())))
+                .Where(x => !string.IsNullOrEmpty(x.Text)).ToDictionary(x => x.Id, x => x.Text!);
+            lists = NanoOutput(document, artwork, capabilities!, firewireGuid!, new Nano.NanoChanges(replaced.Values.ToHashSet(), new HashSet<ulong>(), lyrics), deviceZone);
+        }
+        else lists = [(_databaseRel, document.Write(firewireGuid))];
+        var database = lists[^1].Data;
         if (capabilities is not null) CheckSize(database.Length, artworkBytes?.Length ?? 0, capabilities.DatabaseLimitBytes);
-        if (_playCounts is not null) tx.Writes.Add(new IpodWrite(PlayCountsRel + ".bak", Data: _playCounts));
-        tx.Writes.Add(new IpodWrite(DatabaseRel, Data: database));      // the database goes last
+        if (_playCounts is not null) tx.Writes.Add(new IpodWrite(playsRel + ".bak", Data: _playCounts));
+        foreach (var (path, data) in lists) tx.Writes.Add(new IpodWrite(path, Data: data));      // the song list goes last
 
-        tx.Preconditions.Add(new IpodPrecondition(DatabaseRel, Hash(_database)));
-        if (_playCounts is null) tx.Preconditions.Add(new IpodPrecondition(PlayCountsRel, null));
-        else tx.Removals.Add(new IpodPrecondition(PlayCountsRel, Hash(_playCounts)));
+        tx.Preconditions.Add(new IpodPrecondition(_databaseRel, Hash(_database)));
+        if (document.ForNano)
+            foreach (var name in Nano.NanoDatabases.Files.Append(Nano.NanoDatabases.BookFile))
+                tx.Preconditions.Add(new IpodPrecondition($"{Nano.NanoDatabases.Folder}/{name}", _nanoFiles.TryGetValue(name, out var was) ? Hash(was) : null));
+        if (_playCounts is not null) tx.Removals.Add(new IpodPrecondition(playsRel, Hash(_playCounts)));
+        else tx.Preconditions.Add(new IpodPrecondition(playsRel, null));
         var removedFiles = new List<string>();
         foreach (var location in removedLocations.Concat(replacedLocations))
         {

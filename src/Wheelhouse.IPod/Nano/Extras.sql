@@ -1,0 +1,2 @@
+CREATE TABLE chapter (item_pid INTEGER NOT NULL PRIMARY KEY, data BLOB);
+CREATE TABLE lyrics (item_pid INTEGER NOT NULL PRIMARY KEY, checksum INTEGER, lyrics TEXT);

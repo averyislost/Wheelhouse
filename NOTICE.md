@@ -81,3 +81,9 @@ The programs and the source archives aren't kept in the source repository (git-i
 gyan.dev's 9.1 essentials build (`tools/ffmpeg/full/`) is used only by the tests and never given to anyone.
 
 "iPod" and "iTunes" are trademarks of Apple Inc. Wheelhouse is not affiliated with or endorsed by Apple.
+
+## hashab (calcHashAB)
+
+The signature program for the iPod nano 6th and 7th generation (`src/Wheelhouse.IPod/Nano/calcHashAB.wasm.b64`) is from
+https://github.com/dstaley/hashab (commit f80d46432204c6238cad7d8ca3b3dd52ea66836b) by Dylan Staley, released into the public
+domain under the Unlicense. See `calcHashAB.NOTICE` beside it.

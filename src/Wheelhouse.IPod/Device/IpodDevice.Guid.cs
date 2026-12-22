@@ -37,7 +37,9 @@ public sealed partial class IpodDevice
     public IpodGuid? ResolveFirewireGuid(IReadOnlyList<string> usbSerials)
     {
         var db = File.ReadAllBytes(DatabasePath);
-        var signed = db.Length >= 0x32 && BinaryPrimitives.ReadUInt16LittleEndian(db.AsSpan(0x30)) == 1;
+        // 1 = HASH58; 3 = HASHAB (nano 6th and 7th generation). Others say nothing about the GUID.
+        var scheme = db.Length >= 0x32 ? BinaryPrimitives.ReadUInt16LittleEndian(db.AsSpan(0x30)) : 0;
+        var signed = scheme is 1 or 3;
         var deviceDir = Path.Combine(ControlDir, "Device");
         var candidates = new List<(string? Hex, string Source)>
         {
@@ -55,7 +57,7 @@ public sealed partial class IpodDevice
                 if (source.StartsWith("USB") && usbSerials.Count != 1) continue;   // can't tell which iPod this is
                 return new IpodGuid(hex, source, GuidCheck.Unchecked);
             }
-            if (Hash58.Verify(db, Hash58.ParseGuid(hex))) return new IpodGuid(hex, source, GuidCheck.MatchesSignature);
+            if (scheme == 3 ? Nano.HashAb.Verify(db, Hash58.ParseGuid(hex)) : Hash58.Verify(db, Hash58.ParseGuid(hex))) return new IpodGuid(hex, source, GuidCheck.MatchesSignature);
             mismatch ??= new IpodGuid(hex, source, GuidCheck.Mismatch);
         }
         return mismatch;

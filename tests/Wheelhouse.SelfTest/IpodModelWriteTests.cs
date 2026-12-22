@@ -55,6 +55,13 @@ public static class IpodModelWriteTests
     private static byte[] Edit(byte[] data, JsonNode step, JsonNode model, int version)
     {
         var document = ITunesDbDocument.Load(data);
+        Edit(document, step, version);
+        return document.Write(model["checksum"]!.GetValue<string>() == "none" ? null : Convert.FromHexString("0123456789abcdef"));
+    }
+
+    /// <summary>A step's edits, on a document.</summary>
+    internal static void Edit(ITunesDbDocument document, JsonNode step, int version)
+    {
         document.TargetVersion = version;
         if (step["plays"] is { } plays) document.MergePlayCounts(Convert.FromBase64String(plays.GetValue<string>()));
         uint[] Ids(JsonNode? n) => n!.AsArray().Select(i => i!.GetValue<uint>()).ToArray();
@@ -66,8 +73,13 @@ public static class IpodModelWriteTests
             _ => new DeletePlaylistEdit(p["id"]!.GetValue<ulong>()),
         }).ToList();
         var songs = IpodTests.NewTracksFromJson(new JsonObject { ["tracks"] = step["add"]!.DeepClone() }.ToJsonString());
-        document.Apply(Ids(step["remove"]), step["update"]!.AsArray().Select(u => Update(u!)).ToList(), songs, playlists);
-        return document.Write(model["checksum"]!.GetValue<string>() == "none" ? null : Convert.FromHexString("0123456789abcdef"));
+        var updates = step["update"]!.AsArray().Select(u => Update(u!)).ToList();
+        foreach (var r in step["replace"]?.AsArray() ?? [])
+            updates.Add(new IpodTrackUpdate(r!["id"]!.GetValue<uint>())
+            {
+                Encoding = IpodAudioEncoding.Mp3, SizeBytes = r["size"]!.GetValue<uint>(), Location = r["location"]!.GetValue<string>(),
+            });
+        document.Apply(Ids(step["remove"]), updates, songs, playlists);
     }
 
     private static IpodTrackUpdate Update(JsonNode u)

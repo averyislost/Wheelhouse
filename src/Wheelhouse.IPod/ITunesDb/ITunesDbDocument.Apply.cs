@@ -117,7 +117,7 @@ public sealed partial class ITunesDbDocument
 
         // ---------- reconcile ----------
         var repaired = SynchronizeCompanion();      // bring dataset 2 in line with dataset 3 first
-        if (!structural && edited.Count == 0 && !playlistChanged)
+        if (!structural && edited.Count == 0 && !playlistChanged && !podcasts.Changed)
         {
             // Nothing else to do: a dataset 2 that disagreed with dataset 3 was still repaired, and that repair is a
             // change of its own (resolve's mirror_repair), so the companion step (which re-sorts the datasets) follows.
@@ -163,7 +163,7 @@ public sealed partial class ITunesDbDocument
             NormalizeShowAlbums();
             RemoveEmptyArtists();
         }
-        RebuildAlbumIndexes(albumIndexes, podcasts.Normalize);
+        RebuildAlbumIndexes(albumIndexes, podcasts.Normalize && !ForNano);
         if (podcasts.Changed) GroupEpisodes(podcasts, fresh);
         if (podcasts.Normalize) TiePodcastsTogether(podcasts);
         RaiseVersion();

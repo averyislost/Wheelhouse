@@ -78,7 +78,7 @@ public static class IpodChangeSetBuilder
         foreach (var (item, song, onIpod) in plan.Replacements)
             if (InBatch(item) && Ready(song) && changed.Add(song.Id))
                 replace.Add(new IpodReplaceAudio(ConvertedOf(song)?.Path ?? song.Path,
-                    NewAudio(song, onIpod.TrackId, plays.GetValueOrDefault(song.Id), ConvertedOf(song))));
+                    NewAudio(song, onIpod.TrackId, plays.GetValueOrDefault(song.Id), ConvertedOf(song))) { ReadLyrics = IpodTrackMapper.LyricsOf(song) });
 
         // Plays and ratings for songs with no other change (or whose change was unticked): a plays-only update.
         foreach (var p in plan.PlaysAndRatings)

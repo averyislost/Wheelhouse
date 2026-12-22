@@ -116,8 +116,11 @@ public static class IpodTrackMapper
             };
         }
         return new IpodSongToAdd(converted?.Path ?? t.Path, song,
-            Cover: withCover ? ArtworkExtractor.TryGetImageBytes(t.Path) : null);
+            Cover: withCover ? ArtworkExtractor.TryGetImageBytes(t.Path) : null) { ReadLyrics = LyricsOf(t) };
     }
+
+    /// <summary>Reads a song's lyrics when the save wants them; null for a song without any.</summary>
+    public static Func<string?>? LyricsOf(Track t) => t.HasLyrics ? () => TagReader.ReadLyrics(t.Path) : null;
 
     /// <summary>The first 255 characters, never half of an emoji.</summary>
     private static string Shortened(string text) =>

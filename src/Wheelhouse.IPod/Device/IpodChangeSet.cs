@@ -13,7 +13,11 @@ namespace Wheelhouse.IPod.Device;
 /// </summary>
 /// <param name="Update">Everything that changes for this song, tag changes included: a song can't also appear in
 /// <see cref="IpodChangeSet.Update"/>.</param>
-public sealed record IpodReplaceAudio(string SourceFile, IpodTrackUpdate Update);
+public sealed record IpodReplaceAudio(string SourceFile, IpodTrackUpdate Update)
+{
+    /// <summary>See <see cref="IpodSongToAdd.ReadLyrics"/>.</summary>
+    public Func<string?>? ReadLyrics { get; init; }
+}
 
 /// <summary>A change to one of Wheelhouse's ordinary playlists on the iPod.</summary>
 public abstract record IpodPlaylistChange;

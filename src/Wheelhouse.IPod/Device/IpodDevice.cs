@@ -11,12 +11,13 @@ public sealed partial class IpodDevice
 {
     public string Root { get; }
     public string ControlDir => Path.Combine(Root, "iPod_Control");
-    public string DatabasePath => Path.Combine(ControlDir, "iTunes", "iTunesDB");
+    /// <summary>Its song list: iTunesDB, or iTunesCDB on the newest nanos.</summary>
+    public string DatabasePath => IpodSongList.PathOn(Root);
     public string? VolumeLabel { get; }
 
     private IpodDevice(string root, string? label) { Root = root; VolumeLabel = label; }
 
-    /// <summary>Every ready drive that has an iPod_Control\iTunes\iTunesDB. CD drives are left alone.</summary>
+    /// <summary>Every ready drive that has an iPod's song list. CD drives are left alone.</summary>
     public static IReadOnlyList<IpodDevice> FindAll()
     {
         var found = new List<IpodDevice>();
@@ -40,7 +41,7 @@ public sealed partial class IpodDevice
 
     /// <summary>Open a folder laid out like an iPod (a real drive root, or a backup copy).</summary>
     public static IpodDevice? TryOpen(string root, string? label = null) =>
-        File.Exists(Path.Combine(root, "iPod_Control", "iTunes", "iTunesDB")) ? new IpodDevice(root, label) : null;
+        File.Exists(IpodSongList.PathOn(root)) ? new IpodDevice(root, label) : null;
 
     public ITunesDatabase ReadDatabase() => ITunesDbReader.ReadFile(DatabasePath);
 
