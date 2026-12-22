@@ -113,7 +113,7 @@ public partial class MainWindow : Window
     /// "cd-import" imports it.</summary>
     private async Task OpenPracticeIpodAsync(string mode)
     {
-        if (mode is "mini" or "porthole")
+        if (mode is "mini" or "porthole" or "porthole-full")
         {
             // "music", then a song of the library copy playing muted (this run's settings aren't kept), in the mini player.
             _vm.SelectedSource = _vm.MusicSource;
@@ -131,6 +131,7 @@ public partial class MainWindow : Window
             {
                 _vm.Spot = NowPlayingSpot.Porthole;
                 _vm.IsPortholeOpen = true;
+                _vm.IsPortholeFullScreen = mode == "porthole-full";
             }
             return;
         }
@@ -439,6 +440,7 @@ public partial class MainWindow : Window
         if (e.PropertyName == nameof(MainViewModel.Taskbar)) UpdateTaskbarProgress();
         if (e.PropertyName == nameof(MainViewModel.IsMiniPlayer)) ApplyMiniPlayer();
         if (e.PropertyName == nameof(MainViewModel.IsPortholeOpen)) FocusPorthole();
+        if (e.PropertyName == nameof(MainViewModel.IsPortholeFullScreen)) ApplyPortholeFullScreen();
     }
 
     /// <summary>The keys go to the porthole while it is up (not to the page behind it), and back to the page afterwards.</summary>
@@ -468,6 +470,13 @@ public partial class MainWindow : Window
         var typing = Keyboard.FocusedElement is TextBox;
         // Moving through the menu bar with the keyboard (Alt, arrows, Enter): leave the keys to the menu.
         if (Keyboard.FocusedElement is MenuItem) return;
+
+        if (e.Key == Key.F11 && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            if (!e.IsRepeat) _vm.IsPortholeFullScreen = true;
+            e.Handled = true;
+            return;
+        }
 
         if (typing && e.Key == Key.Escape && ReferenceEquals(Keyboard.FocusedElement, SearchBox))
         {
@@ -1023,7 +1032,7 @@ public partial class MainWindow : Window
     private void OnVolumeDownClick(object sender, RoutedEventArgs e) => _vm.Volume -= VolumeStep;
 
     /// <summary>Ctrl+Up / Ctrl+Down and the Controls menu change the volume by this much.</summary>
-    private const double VolumeStep = 0.05;
+    internal const double VolumeStep = 0.05;
     private const double SkipStep = 10;   // seconds, the Left and Right keys
 
     private void OnShortcutsClick(object sender, RoutedEventArgs e) => ShowShortcuts();

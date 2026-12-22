@@ -27,6 +27,13 @@ public partial class EqualizerWindow : Window
     {
         _vm = vm;
         DataContext = vm;
+        // F11 is the porthole in full screen from here too.
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.F11 || e.IsRepeat || Application.Current?.MainWindow?.DataContext is not Presentation.ViewModels.MainViewModel main) return;
+            main.IsPortholeFullScreen = true;
+            e.Handled = true;
+        };
         Owner = owner;
         InitializeComponent();
         if (vm.StartPosition(Screens(owner), RoughWidth, RoughHeight) is { } spot)

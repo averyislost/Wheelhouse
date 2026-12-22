@@ -69,6 +69,16 @@ internal static class NativeMethods
         return new Thickness(x, y, x, y);
     }
 
+    [DllImport("kernel32.dll")]
+    private static extern uint SetThreadExecutionState(uint flags);
+
+    /// <summary>Keeps the screen from turning off (and the PC from sleeping) until called with false. For the calling thread.</summary>
+    public static void KeepScreenOn(bool on)
+    {
+        const uint ES_CONTINUOUS = 0x80000000, ES_DISPLAY_REQUIRED = 0x2, ES_SYSTEM_REQUIRED = 0x1;
+        SetThreadExecutionState(on ? ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);
+    }
+
     // ---------- Screens (where a remembered window may open) ----------
 
     [StructLayout(LayoutKind.Sequential)]

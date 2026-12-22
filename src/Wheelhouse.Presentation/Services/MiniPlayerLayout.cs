@@ -17,15 +17,15 @@ public static class MiniPlayerLayout
 }
 
 /// <summary>The keys the mini player knows (the window maps WPF's keys onto these).</summary>
-public enum MiniPlayerKey { Other, Escape, M, Space, Left, Right }
+public enum MiniPlayerKey { Other, Escape, M, Space, Left, Right, F11 }
 
 [Flags]
 public enum MiniPlayerModifiers { None = 0, Control = 1, Shift = 2, Alt = 4, Windows = 8 }
 
 /// <summary>What a key does in the mini player. <see cref="Swallow"/>: handled, nothing happens (a held arrow key).</summary>
-public enum MiniPlayerAction { None, FullWindow, PlayPause, Back, Forward, Swallow }
+public enum MiniPlayerAction { None, FullWindow, PlayPause, Back, Forward, Swallow, PortholeFullScreen }
 
-/// <summary>The mini player's keys: Esc and Ctrl+Shift+M go back to the full window; Space, Left and Right as in the main window.</summary>
+/// <summary>The mini player's keys: Esc and Ctrl+Shift+M go back to the full window; Space, Left, Right and F11 as in the main window.</summary>
 public static class MiniPlayerKeys
 {
     /// <summary>Left and Right jump this far, as in the main window.</summary>
@@ -41,6 +41,7 @@ public static class MiniPlayerKeys
         // One press is one jump: the repeats of a held key would run through the whole song in a second.
         MiniPlayerKey.Left or MiniPlayerKey.Right when modifiers == MiniPlayerModifiers.None && hasSong =>
             isRepeat ? MiniPlayerAction.Swallow : key == MiniPlayerKey.Left ? MiniPlayerAction.Back : MiniPlayerAction.Forward,
+        MiniPlayerKey.F11 when modifiers == MiniPlayerModifiers.None => isRepeat ? MiniPlayerAction.Swallow : MiniPlayerAction.PortholeFullScreen,
         _ => MiniPlayerAction.None,
     };
 }

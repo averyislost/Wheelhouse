@@ -201,4 +201,32 @@
         <GradientStop Offset="0" Color="#C7DCFB" />
         <GradientStop Offset="1" Color="#74A7F4" />
     </LinearGradientBrush>
+    <!-- The big porthole: the wall round it and the shade under the song are fixed; sky, sea and water follow the accent too. -->
+    <SolidColorBrush x:Key="PortholeWall" Color="#4A586A" />
+    <LinearGradientBrush x:Key="PortholeShade" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#00040C1C" />
+        <GradientStop Offset="1" Color="#BF040C1C" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="PortholeSky" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#194081" />
+        <GradientStop Offset="0.5" Color="#10274C" />
+        <GradientStop Offset="1" Color="#091526" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="PortholeWave1" Color="#3672D2" />
+    <SolidColorBrush x:Key="PortholeWave2" Color="#1F51A3" />
+    <SolidColorBrush x:Key="PortholeWave3" Color="#183D7A" />
+    <SolidColorBrush x:Key="PortholeWave4" Color="#112B54" />
+    <SolidColorBrush x:Key="PortholeWave5" Color="#0C1C36" />
+    <SolidColorBrush x:Key="PortholeCrest" Color="#C0D7FA" />
+    <SolidColorBrush x:Key="PortholeMoon" Color="#EAF2FD" />
+    <RadialGradientBrush x:Key="PortholeGlow">
+        <GradientStop Offset="0" Color="#99C0D7FA" />
+        <GradientStop Offset="1" Color="#00C0D7FA" />
+    </RadialGradientBrush>
+    <LinearGradientBrush x:Key="PortholeWater" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#B8091323" />
+        <GradientStop Offset="0.5" Color="#802055AD" />
+        <GradientStop Offset="1" Color="#E0D5E5FC" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="PortholeWaterEdge" Color="#091323" />
 </ResourceDictionary>

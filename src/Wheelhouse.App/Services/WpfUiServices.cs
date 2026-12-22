@@ -22,7 +22,7 @@ public sealed class WpfUiServices : IUiServices
     private static Window? DialogOwner()
     {
         BringBackMainWindow();
-        return Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w.IsLoaded && w is not MiniPlayerWindow)
+        return Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w.IsLoaded && w is not (MiniPlayerWindow or PortholeWindow))
                ?? (Application.Current?.MainWindow is { IsVisible: true } w ? w : null);
     }
 
@@ -32,6 +32,8 @@ public sealed class WpfUiServices : IUiServices
     /// </summary>
     private static void BringBackMainWindow()
     {
+        // Also from the porthole in full screen, which would hide them.
+        if (Application.Current?.MainWindow?.DataContext is MainViewModel { IsPortholeFullScreen: true } full) full.IsPortholeFullScreen = false;
         if (Application.Current?.MainWindow is not MainWindow { IsClosing: false } main) return;
         if (main.DataContext is MainViewModel { IsMiniPlayer: true } vm) vm.SetMiniPlayer(false);
     }

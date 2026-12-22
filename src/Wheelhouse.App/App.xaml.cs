@@ -97,6 +97,8 @@ public partial class App : Application
             artworkFolder = Path.Combine(_debugFolder!, "ArtworkCache");
             // WHEELHOUSE_DEBUG_DISPLAY=Amber|Match|…: the Now Playing display's colour for this run.
             if (Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_DISPLAY") is { Length: > 0 } display) settings.DisplayColour = display;
+            // WHEELHOUSE_DEBUG_ACCENT=Orange|Graphite|…: the accent colour for this run.
+            if (Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_ACCENT") is { Length: > 0 } accent) settings.Accent = accent;
             settings.MiniPlayerOpen = false;   // the pictures start in the full window; "mini" switches by itself
         }
 #endif
@@ -391,6 +393,29 @@ public partial class App : Application
         var porthole = PortholeColors.For(CurrentAccent);
         res["PortholeGlass"] = Vertical(porthole.GlassTop, porthole.GlassBottom);
         res["PortholeBars"] = Vertical(porthole.BarTop, porthole.BarBottom);
+        var sky = new System.Windows.Media.LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        sky.GradientStops.Add(new(ToColor(porthole.SkyTop), 0));
+        sky.GradientStops.Add(new(ToColor(porthole.SkyMiddle), 0.5));
+        sky.GradientStops.Add(new(ToColor(porthole.SkyBottom), 1));
+        sky.Freeze();
+        res["PortholeSky"] = sky;
+        for (var i = 0; i < porthole.Waves.Count; i++) res["PortholeWave" + (i + 1)] = Solid(porthole.Waves[i]);
+        res["PortholeCrest"] = Solid(porthole.Crest);
+        res["PortholeMoon"] = Solid(porthole.Moon);
+        var (inner, outer) = (ToColor(porthole.Crest), ToColor(porthole.Crest));
+        (inner.A, outer.A) = (0x99, 0);
+        var glow = new System.Windows.Media.RadialGradientBrush(inner, outer);
+        glow.Freeze();
+        res["PortholeGlow"] = glow;
+        var (dark, middle, light) = (ToColor(porthole.WaterDark), ToColor(porthole.WaterMiddle), ToColor(porthole.WaterLight));
+        (dark.A, middle.A, light.A) = (0xB8, 0x80, 0xE0);
+        var water = new System.Windows.Media.LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        water.GradientStops.Add(new(dark, 0));
+        water.GradientStops.Add(new(middle, 0.5));
+        water.GradientStops.Add(new(light, 1));
+        water.Freeze();
+        res["PortholeWater"] = water;
+        res["PortholeWaterEdge"] = Solid(porthole.WaterDark);
         ApplyDisplay(CurrentDisplay);   // "Match Accent Colour" follows the accent
     }
 

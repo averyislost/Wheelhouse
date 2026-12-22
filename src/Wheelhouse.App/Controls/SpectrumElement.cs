@@ -61,6 +61,15 @@ public abstract class SpectrumElement : FrameworkElement
 
     protected abstract void LevelsChanged();
 
+    /// <summary>Every frame while it can be seen; <paramref name="changed"/> = the bars moved.</summary>
+    protected virtual void Frame(double seconds, bool changed)
+    {
+        if (changed) LevelsChanged();
+    }
+
+    /// <summary>A refresh of the screen that is left out, because the last frame was too short ago.</summary>
+    protected virtual void Skipped() { }
+
     private void OnWindowStateChanged(object? sender, EventArgs e) => Follow();
 
     /// <summary>Starts or stops following the music.</summary>
@@ -87,7 +96,11 @@ public abstract class SpectrumElement : FrameworkElement
     {
         var now = (e as RenderingEventArgs)?.RenderingTime ?? TimeSpan.Zero;
         var seconds = (now - _lastFrame).TotalSeconds;
-        if (seconds < 1 / FramesPerSecond) return;
+        if (seconds < 1 / FramesPerSecond)
+        {
+            Skipped();
+            return;
+        }
         _lastFrame = now;
 
         var n = Math.Max(1, BarCount);
@@ -97,6 +110,6 @@ public abstract class SpectrumElement : FrameworkElement
             _motion = new BarMotion(n);
         }
         Player?.GetSpectrum(_bands);
-        if (_motion.Step(_bands, seconds)) LevelsChanged();
+        Frame(seconds, _motion.Step(_bands, seconds));
     }
 }

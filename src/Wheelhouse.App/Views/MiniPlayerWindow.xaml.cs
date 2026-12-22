@@ -69,7 +69,7 @@ public partial class MiniPlayerWindow : Window
         var which = key switch
         {
             Key.Escape => MiniPlayerKey.Escape, Key.M => MiniPlayerKey.M, Key.Space => MiniPlayerKey.Space,
-            Key.Left => MiniPlayerKey.Left, Key.Right => MiniPlayerKey.Right, _ => MiniPlayerKey.Other,
+            Key.Left => MiniPlayerKey.Left, Key.Right => MiniPlayerKey.Right, Key.F11 => MiniPlayerKey.F11, _ => MiniPlayerKey.Other,
         };
         var held = Keyboard.Modifiers;
         var modifiers = (held.HasFlag(ModifierKeys.Control) ? MiniPlayerModifiers.Control : 0)
@@ -81,6 +81,7 @@ public partial class MiniPlayerWindow : Window
         {
             case MiniPlayerAction.None: return;
             case MiniPlayerAction.FullWindow: _vm.ShowFullWindowCommand.Execute(null); break;
+            case MiniPlayerAction.PortholeFullScreen: _vm.IsPortholeFullScreen = true; break;
             case MiniPlayerAction.PlayPause: _vm.PlayPause(); break;
             case MiniPlayerAction.Back: _vm.SkipSeconds(-MiniPlayerKeys.JumpSeconds); break;
             case MiniPlayerAction.Forward: _vm.SkipSeconds(MiniPlayerKeys.JumpSeconds); break;

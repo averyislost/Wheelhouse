@@ -41,6 +41,8 @@ public static class MiniPlayerTests
         const MiniPlayerModifiers none = MiniPlayerModifiers.None, ctrl = MiniPlayerModifiers.Control, shift = MiniPlayerModifiers.Shift;
         t.Equal("Esc: back to the full window", MiniPlayerAction.FullWindow, MiniPlayerKeys.ActionFor(MiniPlayerKey.Escape, none, false, hasSong: false));
         t.Equal("Ctrl+Shift+M: back to the full window", MiniPlayerAction.FullWindow, MiniPlayerKeys.ActionFor(MiniPlayerKey.M, ctrl | shift, false, hasSong: true));
+        t.Equal("F11: the porthole in full screen", MiniPlayerAction.PortholeFullScreen, MiniPlayerKeys.ActionFor(MiniPlayerKey.F11, none, false, hasSong: false));
+        t.Equal("F11 held down: once", MiniPlayerAction.Swallow, MiniPlayerKeys.ActionFor(MiniPlayerKey.F11, none, true, hasSong: false));
         t.Equal("M alone: nothing", MiniPlayerAction.None, MiniPlayerKeys.ActionFor(MiniPlayerKey.M, none, false, hasSong: true));
         t.Equal("Ctrl+M: nothing", MiniPlayerAction.None, MiniPlayerKeys.ActionFor(MiniPlayerKey.M, ctrl, false, hasSong: true));
         t.Equal("Ctrl+Alt+Shift+M (AltGr): nothing",
