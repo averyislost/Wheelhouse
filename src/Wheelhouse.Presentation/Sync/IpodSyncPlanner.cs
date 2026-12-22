@@ -103,6 +103,8 @@ public static partial class IpodSyncPlanner
         Number("track count", U(t.TrackCount), p.TotalTracks);
         Number("disc number", U(t.DiscNumber), p.DiscNumber);
         Number("disc count", U(t.DiscCount), p.TotalDiscs);
+        var kind = IpodTrackMapper.KindOf(t);
+        if (kind != p.Kind) diffs.Add(("media kind", kind.ToString(), p.Kind.ToString()));
         if (t.Compilation != p.Compilation) diffs.Add(("compilation", t.Compilation.ToString(), p.Compilation.ToString()));
         return diffs;
     }
@@ -221,12 +223,14 @@ public static partial class IpodSyncPlanner
         /// Links from the record. A link whose iPod song is gone is dropped (its library song is matched again). A link
         /// whose library song is gone: in "Entire library" mode it waits in <see cref="GoneLinks"/> to be matched again
         /// (a hand-paired one isn't matched; it is removed as before); otherwise it is matched again (Review).
+        /// Audiobooks and podcasts are synced whole in both modes, so a deleted episode always leaves the iPod too.
         /// </summary>
         public void LinkFromRecord()
         {
             if (In.Record is not { } record) return;
             var onIpod = IpodSongs.ToDictionary(p => p.DbTrackId);
-            OnIpodLinkCount = record.Songs.Count(l => onIpod.ContainsKey(l.IpodPersistentId));
+            bool AllSynced(IpodTrack p) => In.Mode == IpodSyncMode.EntireLibrary || p.Kind != IpodMediaKind.Music;
+            OnIpodLinkCount = record.Songs.Count(l => onIpod.TryGetValue(l.IpodPersistentId, out var p) && AllSynced(p));
             var waiting = new HashSet<ulong>();
             foreach (var link in record.Songs)
             {
@@ -235,7 +239,7 @@ public static partial class IpodSyncPlanner
                 if (Links.ContainsKey(link.IpodPersistentId) || LinkedLibrary.Contains(link.LibraryTrackId) || Handled.Contains(song.DbTrackId)) continue;
                 if (!ById.ContainsKey(link.LibraryTrackId))
                 {
-                    if (In.Mode == IpodSyncMode.EntireLibrary && waiting.Add(song.DbTrackId))
+                    if (AllSynced(song) && waiting.Add(song.DbTrackId))
                     {
                         GoneLinks.Add(song);
                         GoneRecord[song.DbTrackId] = link;
@@ -337,7 +341,7 @@ public static partial class IpodSyncPlanner
         private void RemoveGoneLinks(IReadOnlySet<ulong> unsure)
         {
             var gone = GoneLinks.Where(p => !Links.ContainsKey(p.DbTrackId) && !unsure.Contains(p.DbTrackId)).ToList();
-            MassGone = In.Mode == IpodSyncMode.EntireLibrary && gone.Count > 0
+            MassGone = gone.Count > 0
                 && (ById.Count == 0 || (gone.Count > MassGoneMinimum && gone.Count * 2 > OnIpodLinkCount));
             foreach (var song in gone) RemoveSong(song, forceUnticked: MassGone);
         }
@@ -540,13 +544,13 @@ public static partial class IpodSyncPlanner
             {
                 if (!Links.TryGetValue(song.DbTrackId, out var link)) continue;
                 var t = ById[link.LibraryId];
-                var library = new SideValues(t.Rating, t.PlayCount, IpodTrackMapper.UnixSeconds(t.LastPlayedUtc));
+                var library = new SideValues(t.Rating, t.PlayCount, IpodTrackMapper.UnixSeconds(t.LastPlayedUtc), IpodTrackMapper.ResumeOf(t));
                 var ipod = new SideValues(song.Rating, (int)Math.Min(song.PlayCount, int.MaxValue),
-                    MacTime.ToUnix(song.LastPlayedRaw, In.DeviceZone, In.Ipod.HeaderTimeZoneOffset));
+                    MacTime.ToUnix(song.LastPlayedRaw, In.DeviceZone, In.Ipod.HeaderTimeZoneOffset), t.IsMusic ? 0 : song.BookmarkMs);
                 // A record read from a backup may be older than the last sync: treating the library's count as the
                 // last-sync count makes the result max(library, iPod), so no plays are lost or counted twice.
                 var last = link.Last is not { } l ? null
-                    : new SideValues(l.Rating, stale ? t.PlayCount : l.PlayCount, l.LastPlayedUnix);
+                    : new SideValues(l.Rating, stale ? t.PlayCount : l.PlayCount, l.LastPlayedUnix, l.ResumeMs);
                 var outcome = PlaysAndRatings.Resolve(library, ipod, last);
                 foreach (var copy in extra[t.Id])
                     outcome = PlaysAndRatings.WithExtraCopy(outcome, library.Rating, new SideValues(copy.Rating,

@@ -271,6 +271,7 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         Name = look.Name;
         ModelLine = look.Model?.DisplayName ?? "";
         PictureShape = IpodPicture.ShapeFor(look.Model);
+        OnPropertyChanged(nameof(HasPodcasts));
         DetailLine = IpodPageText.DetailLine(look.Snapshot.CapacityBytes, look.Format);
         // A record that couldn't be opened says nothing about past syncs: don't call the iPod new.
         SyncedTag = RecordBusy ? IpodPageText.RecordBusyTag : IpodPageText.SyncedTag(_record?.LastSyncedUtc, Options.Zone, CultureInfo.CurrentCulture);
@@ -580,6 +581,42 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         }
     }
 
+    // ---------- Audiobooks and podcasts: all of them or none, whatever the mode ----------
+
+    /// <summary>This iPod has a Podcasts menu (all but the 1st to 3rd generation); without one the check box isn't shown.</summary>
+    public bool HasPodcasts => _look?.Model?.Capabilities?.Podcasts != false;
+
+    public bool SyncsAudiobooks
+    {
+        get => !_selection.SkipAudiobooks;
+        set { if (value != SyncsAudiobooks) ChangeKinds(s => s.SkipAudiobooks = !value, nameof(SyncsAudiobooks)); }
+    }
+
+    public bool SyncsPodcasts
+    {
+        get => !_selection.SkipPodcasts;
+        set { if (value != SyncsPodcasts) ChangeKinds(s => s.SkipPodcasts = !value, nameof(SyncsPodcasts)); }
+    }
+
+    private void ChangeKinds(Action<IpodSelection> change, string property)
+    {
+        if (_disposed || IsSyncing) return;
+        IpodSelection Changed(IpodSelection from)
+        {
+            var copy = from.Clone();
+            change(copy);
+            return copy;
+        }
+        _selection = Changed(_selection);
+        _followStart = Changed(_followStart);   // what is saved while the ticks follow the iPod
+        _selectionVersion++;
+        _choicesTouched = true;
+        OnPropertyChanged(property);
+        ScheduleSaveChoices();
+        ScheduleTotal();
+        ScheduleReplan();
+    }
+
     private void ChangeMode(IpodSyncMode mode)
     {
         if (_mode == mode) return;
@@ -602,6 +639,8 @@ public sealed partial class IpodPageViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsEntireLibrary));
         OnPropertyChanged(nameof(IsSelectedMode));
         OnPropertyChanged(nameof(EjectWhenDone));
+        OnPropertyChanged(nameof(SyncsAudiobooks));
+        OnPropertyChanged(nameof(SyncsPodcasts));
     }
 
     // ---------- Saving choices (decision 2) ----------

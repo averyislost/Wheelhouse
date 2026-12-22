@@ -457,7 +457,7 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
         var changed = plan.PlaysAndRatings.Where(p => !removed.Contains(p.OnIpod.TrackId)).GroupBy(p => p.Song.Id).Select(g => g.First()).ToList();
         var byId = changed.ToDictionary(p => p.Song.Id);
         var before = changed.Select(p => _library.Get(p.Song.Id)).OfType<Track>()
-            .ToDictionary(t => t.Id, t => (t.PlayCount, t.LastPlayedUtc, t.Rating));
+            .ToDictionary(t => t.Id, t => (t.PlayCount, t.LastPlayedUtc, t.Rating, t.ResumeMs));
         try
         {
             // One batched update. Only the difference the sync made is applied, so plays made in Wheelhouse since the
@@ -473,6 +473,8 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
                 // A rating that came from the iPod goes into the library here too (the file is written separately below),
                 // so the library and the saved notes agree even if writing the file fails.
                 if (p.Outcome.RatingFromIpod || p.LibraryBefore is null || t.Rating == p.LibraryBefore.Rating) t.Rating = outcome.Rating;
+                // Listened to here since the preview: that place is the newer one, and the next sync sends it.
+                if (!t.IsMusic && (p.LibraryBefore is null || t.ResumeMs == p.LibraryBefore.ResumeMs)) t.ResumeMs = outcome.ResumeMs;
             }, LibraryChangeKind.StatsUpdated);
             _library.SaveNow();
         }
@@ -483,8 +485,7 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
             {
                 _library.Update(before.Keys, t =>
                 {
-                    var (plays, last, rating) = before[t.Id];
-                    t.PlayCount = plays; t.LastPlayedUtc = last; t.Rating = rating;
+                    (t.PlayCount, t.LastPlayedUtc, t.Rating, t.ResumeMs) = before[t.Id];
                 }, LibraryChangeKind.StatsUpdated);
             }
             catch (Exception) { /* the original failure is the one reported */ }
@@ -498,6 +499,7 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
                 link.PlayCount = Math.Max(0, p.Outcome.Ipod.PlayCount - delta);
                 link.Rating = old.Rating;
                 link.LastPlayedUnix = old.LastPlayedUnix;
+                link.ResumeMs = old.ResumeMs;
             }
             try { _records.Save(identity, record); }
             catch (Exception) { problems.Add("Wheelhouse couldn't undo its notes either; the next sync may count some plays twice."); }

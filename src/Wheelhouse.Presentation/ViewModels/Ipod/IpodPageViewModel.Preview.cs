@@ -122,13 +122,14 @@ public sealed partial class IpodPageViewModel
         var record = _startFresh ? null : _record;
         var eject = _ejectWhenDone;
         var format = CurrentFormat();
+        var podcasts = HasPodcasts;
         StartJob(Options.Debounce, () => Is(ref _planVersion, version), () =>
         {
             PlanResult result;
             try
             {
                 var tracks = _library.Snapshot();
-                var chosen = IpodSyncSelection.Chosen(_library, mode, selection);
+                var chosen = IpodSyncSelection.Chosen(_library, mode, selection, podcasts);
                 var (playlists, members) = IpodSyncPlanner.PlaylistsToSync(_library, mode, selection);
                 var rules = RulesFor(format, members);
                 var input = new IpodSyncInput(tracks, playlists, chosen, look.Snapshot, record, unticked, reviewChoices, _access.CoverHash)

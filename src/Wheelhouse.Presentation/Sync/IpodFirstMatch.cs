@@ -34,9 +34,11 @@ public static class IpodFirstMatch
 
         var selection = start.Clone();
         (selection.ArtistsLinked, selection.FollowIpod) = (true, true);
-        selection.SongIds = [.. selection.SongIds.Union(onIpod)];
+        // The ticks are about music; audiobooks and podcasts have their own check boxes.
+        var music = IpodSyncSelection.Music(library);
+        selection.SongIds = [.. selection.SongIds.Union(music.Where(t => onIpod.Contains(t.Id)).Select(t => t.Id))];
         selection.FoundOnIpod = match.Linked.Select(m => m.Ipod.DbTrackId).ToList();
-        return new IpodFirstMatchResult(new IpodSelectionTree(library).Normalise(selection),
+        return new IpodFirstMatchResult(new IpodSelectionTree(music).Normalise(selection),
             ipod.Count, ipod.Count - rest.Count + match.Linked.Count, match.NotInLibrary.Count, match.Ambiguous.Count);
     }
 }

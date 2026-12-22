@@ -113,6 +113,7 @@ public sealed class IpodContents
         foreach (var p in db.Playlists.Where(p => p.Dataset == dataset && !p.IsMaster && !p.IsBuiltIn))
         {
             var members = p.Items.Where(i => !i.IsGroup && ids.ContainsKey(i.TrackId)).Select(i => ids[i.TrackId]).ToList();
+            if (p.Kind == IpodPlaylistKind.Podcasts && members.All(inLibrary.ContainsKey)) continue;   // the podcasts Wheelhouse put there
             var linked = linkedLists.TryGetValue(p.PlaylistId, out var id) && listById.ContainsKey(id) ? listById[id] : null;
             // A playlist of the same name that belongs to another list on this iPod isn't this one's.
             var sameName = listByName.GetValueOrDefault((p.Name ?? "").Trim()) is { } n && !elsewhere.Contains(n.Id) ? n : null;

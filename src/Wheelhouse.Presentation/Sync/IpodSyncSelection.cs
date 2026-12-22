@@ -30,16 +30,27 @@ public sealed record IpodPickerRows(
 /// <summary>Works out which library songs belong on the iPod, and the numbers the picker shows.</summary>
 public static class IpodSyncSelection
 {
-    /// <summary>Track ids to sync. Anything ticked that no longer exists adds nothing.</summary>
-    public static IReadOnlySet<long> Chosen(MusicLibrary library, IpodSyncMode mode, IpodSelection sel)
+    /// <summary>
+    /// Track ids to sync. Anything ticked that no longer exists adds nothing. The picker is about music; audiobooks and podcasts
+    /// go by their own check boxes in both modes, playlists included.
+    /// </summary>
+    /// <param name="podcasts">False for the iPods without a Podcasts menu (1st to 3rd generation): none go there.</param>
+    public static IReadOnlySet<long> Chosen(MusicLibrary library, IpodSyncMode mode, IpodSelection sel, bool podcasts = true)
     {
-        var tracks = library.Snapshot();
-        if (mode == IpodSyncMode.EntireLibrary) return tracks.Select(t => t.Id).ToHashSet();
+        var all = library.Snapshot();
+        var chosen = all.Where(t => t.Kind == MediaKind.Audiobook && !sel.SkipAudiobooks
+            || t.Kind == MediaKind.Podcast && podcasts && !sel.SkipPodcasts).Select(t => t.Id).ToHashSet();
+        var tracks = Music(all);
+        if (mode == IpodSyncMode.EntireLibrary)
+        {
+            chosen.UnionWith(tracks.Select(t => t.Id));
+            return chosen;
+        }
 
         sel = IpodSelectionUpgrade.Upgrade(tracks, sel);
-        var chosen = new HashSet<long>();
         foreach (var id in sel.PlaylistIds)
-            foreach (var t in PlaylistTracks(library, id)) chosen.Add(t.Id);
+            foreach (var t in PlaylistTracks(library, id))
+                if (t.IsMusic) chosen.Add(t.Id);
 
         var artists = new HashSet<string>(sel.Artists.Select(a => a.Trim()).Where(a => a.Length > 0), StringComparer.OrdinalIgnoreCase);
         var genres = new HashSet<string>(sel.Genres, StringComparer.OrdinalIgnoreCase);
@@ -52,6 +63,10 @@ public static class IpodSyncSelection
         return chosen;
     }
 
+    /// <summary>What the picker is about: no audiobooks or podcasts.</summary>
+    public static IReadOnlyList<Track> Music(IReadOnlyList<Track> tracks) =>
+        tracks.All(t => t.IsMusic) ? tracks : tracks.Where(t => t.IsMusic).ToList();
+
     /// <summary>A playlist's songs. Smart playlists are evaluated now, with a seed from the id so "random" limits repeat.</summary>
     private static IReadOnlyList<Track> PlaylistTracks(MusicLibrary library, long id) =>
         library.GetPlaylistTracks(id, new Random((int)id));
@@ -59,7 +74,7 @@ public static class IpodSyncSelection
     /// <summary>The picker lists, each sorted by label, with ticks taken from <paramref name="sel"/>.</summary>
     public static IpodPickerRows PickerRows(MusicLibrary library, IpodSelection sel)
     {
-        var tracks = library.Snapshot();
+        var tracks = Music(library.Snapshot());
         sel = IpodSelectionUpgrade.Upgrade(tracks, sel);
         var tree = new IpodSelectionTree(tracks);
         var ticks = tree.Ticks(sel);
@@ -101,7 +116,7 @@ public static class IpodSyncSelection
             var genres = new HashSet<string>(sel.Genres, StringComparer.OrdinalIgnoreCase);
             if (genres.Count > 0)
                 foreach (var t in library.Snapshot())
-                    if (t.Genre.Length > 0 && genres.Contains(t.Genre)) Note(t.Id, t.Genre);
+                    if (t.IsMusic && t.Genre.Length > 0 && genres.Contains(t.Genre)) Note(t.Id, t.Genre);
 
             void Note(long song, string from)
             {
@@ -122,7 +137,7 @@ public static class IpodSyncSelection
             map.ToDictionary(e => e.Key, e => IpodPageText.StillSyncsFrom(e.Value.Songs.Count, e.Value.From), StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>How many songs and bytes the chosen ids come to, each song counted once.</summary>
+    /// <summary>How many songs the chosen ids come to, each counted once, and the bytes with the audiobooks and podcasts that go too.</summary>
     public static (int Songs, long Bytes) Totals(MusicLibrary library, IReadOnlySet<long> chosen)
     {
         var songs = 0;
@@ -130,7 +145,7 @@ public static class IpodSyncSelection
         foreach (var id in chosen)
         {
             if (library.Get(id) is not { } t) continue;
-            songs++;
+            if (t.IsMusic) songs++;
             bytes += t.FileSize;
         }
         return (songs, bytes);

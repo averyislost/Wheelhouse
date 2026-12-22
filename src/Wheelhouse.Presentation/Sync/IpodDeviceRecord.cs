@@ -93,6 +93,10 @@ public sealed class IpodSelection
     /// next sync. Empty after the first successful sync, whose links say the same.
     /// </summary>
     public List<ulong> FoundOnIpod { get; set; } = [];
+    /// <summary>"Sync audiobooks" is off (in both modes): none go on this iPod. Older records have false: on.</summary>
+    public bool SkipAudiobooks { get; set; }
+    /// <summary>"Sync podcasts" is off, as <see cref="SkipAudiobooks"/>.</summary>
+    public bool SkipPodcasts { get; set; }
 
     /// <summary>The <paramref name="albumKeys"/> that aren't ticked yet, by themselves or through their artist, each once.</summary>
     public List<string> MissingAlbums(IEnumerable<string> albumKeys)
@@ -108,6 +112,7 @@ public sealed class IpodSelection
     {
         PlaylistIds = [.. PlaylistIds], Artists = [.. Artists], Genres = [.. Genres], AlbumKeys = [.. AlbumKeys],
         SongIds = [.. SongIds], ArtistsLinked = ArtistsLinked, FollowIpod = FollowIpod, FoundOnIpod = [.. FoundOnIpod],
+        SkipAudiobooks = SkipAudiobooks, SkipPodcasts = SkipPodcasts,
     };
 }
 
@@ -170,6 +175,8 @@ public sealed class IpodSongLink
     public int PlayCount { get; set; }
     /// <summary>0 = never.</summary>
     public long LastPlayedUnix { get; set; }
+    /// <summary>The place in an audiobook or episode, in ms.</summary>
+    public long ResumeMs { get; set; }
     /// <summary>Made by the user's "Pair with" in Review: kept on the iPod even when the library song isn't chosen. Older records have false.</summary>
     public bool HandPaired { get; set; }
     /// <summary>

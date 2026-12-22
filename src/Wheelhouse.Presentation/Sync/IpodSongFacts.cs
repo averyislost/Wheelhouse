@@ -46,6 +46,7 @@ public static class IpodSongFacts
             t.Compilation ? "1" : "0",
             t.SoundCheckDb?.ToString("R", CultureInfo.InvariantCulture) ?? "",
         };
+        if (!t.IsMusic) fields = [.. fields, t.Kind.ToString()];   // only then, so music sent by older versions keeps its hash
         // Length-prefixed so a value containing the separator can't make two different tag sets look the same.
         var text = string.Join(Separator, fields.Select(f => $"{f.Length}:{f}"));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
@@ -84,6 +85,8 @@ public static class IpodSongFacts
             Compilation = t.Compilation,
             NormalizationGainDb = t.SoundCheckDb,
             ClearNormalization = t.SoundCheckDb is null,
+            Kind = IpodTrackMapper.KindOf(t),
+            Show = t.Kind == MediaKind.Podcast ? t.Album : null,
         };
     }
 

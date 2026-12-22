@@ -129,6 +129,7 @@ public static class IpodTests
         IpodPlannerRelinkTests.Run(t, dir);
         IpodChangeSetBuilderTests.Run(t, dir, Hash58.ParseGuid(FixtureGuid));
         IpodSyncRunnerTests.Run(t, dir);
+        IpodSpokenTests.Run(t, dir);      // audiobooks and podcasts in a sync
         IpodPageHelpersTests.Run(t, dir);
         IpodAccessTests.Run(t, dir);
         IpodPlaylistRemovalTests.Run(t, dir);

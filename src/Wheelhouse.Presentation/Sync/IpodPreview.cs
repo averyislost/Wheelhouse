@@ -218,6 +218,8 @@ public static class IpodPreview
         else if (sent > 0) parts.Add($"+{sent} {(sent == 1 ? "play" : "plays")} on the iPod");
         if (p.Outcome.RatingFromIpod) parts.Add("rating from iPod");
         else if (p.Outcome.Ipod.Rating != p.IpodBefore.Rating) parts.Add("rating from library");
+        if (p.LibraryBefore is { } library && p.Outcome.Library.ResumeMs != library.ResumeMs) parts.Add("place from iPod");
+        else if (p.Outcome.Ipod.ResumeMs != p.IpodBefore.ResumeMs) parts.Add("place from library");
         if (parts.Count == 0) parts.Add("last played");
         return string.Join(", ", parts);
     }

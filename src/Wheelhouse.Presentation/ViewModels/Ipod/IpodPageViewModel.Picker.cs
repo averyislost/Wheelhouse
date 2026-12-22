@@ -459,13 +459,14 @@ public sealed partial class IpodPageViewModel
         var selection = _selection.Clone();
         var capacity = _baseCapacity;
         var tree = _tree;
+        var podcasts = HasPodcasts;
         StartJob(Options.Debounce, () => Is(ref _totalVersion, version), () =>
         {
-            var chosen = IpodSyncSelection.Chosen(_library, IpodSyncMode.Selected, selection);
+            var chosen = IpodSyncSelection.Chosen(_library, IpodSyncMode.Selected, selection, podcasts);
             var (songs, bytes) = IpodSyncSelection.Totals(_library, chosen);
             var fits = capacity.SelectionFits(bytes);
             var text = IpodPageText.PickerTotal(songs, bytes, fits);
-            var addedFrom = IpodSyncSelection.AddedFrom(_library, selection, ReferenceEquals(tree, IpodSelectionTree.Empty) ? new IpodSelectionTree(_library.Snapshot()) : tree);
+            var addedFrom = IpodSyncSelection.AddedFrom(_library, selection, ReferenceEquals(tree, IpodSelectionTree.Empty) ? new IpodSelectionTree(IpodSyncSelection.Music(_library.Snapshot())) : tree);
             return () =>
             {
                 PickerTotalText = text;

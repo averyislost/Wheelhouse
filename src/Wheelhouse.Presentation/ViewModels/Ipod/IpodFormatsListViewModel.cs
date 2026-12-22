@@ -103,7 +103,7 @@ public sealed class IpodFormatsListViewModel : ObservableObject
     internal static IReadOnlyList<IpodFormatsListRow> Build(MusicLibrary library, IReadOnlyList<IpodFormatOverride> overrides)
     {
         var playlists = library.Playlists.Select(p => new IpodFormatTarget(p.Id, null, p.Name)).ToList();
-        var albums = library.Snapshot().GroupBy(t => t.AlbumKey, StringComparer.Ordinal)
+        var albums = IpodSyncSelection.Music(library.Snapshot()).GroupBy(t => t.AlbumKey, StringComparer.Ordinal)
             .Select(g => new IpodFormatTarget(null, g.Key, IpodPageText.AlbumName(g.First().EffectiveAlbumArtist, g.First().Album)))
             .ToList();
         var inLibrary = new Dictionary<string, IpodFormatTarget>(StringComparer.Ordinal);

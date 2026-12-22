@@ -71,6 +71,7 @@ public sealed class IpodTrack
     public ulong SampleCount { get; init; }
     public uint Postgap { get; init; }
     public uint MediaType { get; init; }
+    public IpodMediaKind Kind => ITunesDbDocument.KindOf(MediaType, podcastFlag: false);
     public uint GaplessTrackFlag { get; init; }
     public uint GaplessAlbumFlag { get; init; }
     public uint AlbumId { get; init; }

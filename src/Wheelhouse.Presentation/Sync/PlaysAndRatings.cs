@@ -1,7 +1,8 @@
 namespace Wheelhouse.Presentation.Sync;
 
 /// <summary>Rating (0-100), play count and last played (Unix seconds, 0 = never) of one song on one side.</summary>
-public sealed record SideValues(int Rating, int PlayCount, long LastPlayedUnix);
+/// <param name="ResumeMs">Where an audiobook or episode carries on (always 0 for music).</param>
+public sealed record SideValues(int Rating, int PlayCount, long LastPlayedUnix, long ResumeMs = 0);
 
 /// <summary>What both sides should hold after the sync. <see cref="RatingFromIpod"/>: the library's rating must change to the iPod's.</summary>
 public sealed record PlaysOutcome(SideValues Library, SideValues Ipod, bool RatingFromIpod);
@@ -25,7 +26,21 @@ public static class PlaysAndRatings
         var lastPlayed = Math.Max(library.LastPlayedUnix, ipod.LastPlayedUnix);
         var rating = ChooseRating(library.Rating, ipod.Rating, lastSync?.Rating);
         var fromIpod = rating == ipod.Rating && rating != library.Rating;
-        return new PlaysOutcome(new SideValues(rating, plays, lastPlayed), new SideValues(rating, plays, lastPlayed), fromIpod);
+        var both = new SideValues(rating, plays, lastPlayed, ChooseResume(library, ipod, lastSync));
+        return new PlaysOutcome(both, both, fromIpod);
+    }
+
+    /// <summary>
+    /// The place in an audiobook or episode: moved on one side since the last sync, that side's; on both, the one played last.
+    /// Without a last sync a place beats none.
+    /// </summary>
+    private static long ChooseResume(SideValues library, SideValues ipod, SideValues? last)
+    {
+        if (library.ResumeMs == ipod.ResumeMs) return library.ResumeMs;
+        if (last is null && (library.ResumeMs == 0 || ipod.ResumeMs == 0)) return Math.Max(library.ResumeMs, ipod.ResumeMs);
+        if (last is not null && ipod.ResumeMs == last.ResumeMs) return library.ResumeMs;
+        if (last is not null && library.ResumeMs == last.ResumeMs) return ipod.ResumeMs;
+        return library.LastPlayedUnix > ipod.LastPlayedUnix ? library.ResumeMs : ipod.ResumeMs;
     }
 
     /// <summary>The same outcome with the plays, last played and rating of an extra copy of the song, which is being removed.</summary>
@@ -34,7 +49,7 @@ public static class PlaysAndRatings
     {
         var now = outcome.Library;
         var both = new SideValues(now.Rating > 0 ? now.Rating : copy.Rating, Math.Max(now.PlayCount, copy.PlayCount),
-            Math.Max(now.LastPlayedUnix, copy.LastPlayedUnix));
+            Math.Max(now.LastPlayedUnix, copy.LastPlayedUnix), now.ResumeMs);
         return new PlaysOutcome(both, both, outcome.RatingFromIpod || (now.Rating == 0 && both.Rating != libraryRating));
     }
 

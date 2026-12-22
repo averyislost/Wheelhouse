@@ -82,7 +82,25 @@ public static class IpodTrackMapper
             LastPlayed = UnixSeconds(t.LastPlayedUtc),
             NormalizationGainDb = t.SoundCheckDb,
             HasLyrics = t.HasLyrics,
+            Kind = KindOf(t),
+            BookmarkMs = (uint)Math.Clamp(ResumeOf(t), 0, Math.Clamp(t.DurationMs, 0, uint.MaxValue)),
         };
+        if (song.Kind == IpodMediaKind.Podcast)
+        {
+            // As iOpenPod sends an episode: the show is the album, the season and episode are the disc and track numbers.
+            var description = t.Episode?.Description ?? "";
+            song = song with
+            {
+                Show = t.Album,
+                SeasonNumber = U(t.DiscNumber),
+                EpisodeNumber = U(t.TrackNumber),
+                Description = description,
+                Subtitle = Shortened(description),
+                PodcastGuid = t.Episode?.Guid ?? "",
+                PodcastFeed = t.Episode?.Feed ?? "",
+                ReleaseDate = UnixSeconds(t.Episode?.PublishedUtc),
+            };
+        }
         if (converted is not null)
         {
             song = song with
@@ -100,6 +118,20 @@ public static class IpodTrackMapper
         return new IpodSongToAdd(converted?.Path ?? t.Path, song,
             Cover: withCover ? ArtworkExtractor.TryGetImageBytes(t.Path) : null);
     }
+
+    /// <summary>The first 255 characters, never half of an emoji.</summary>
+    private static string Shortened(string text) =>
+        text.Length <= 255 ? text : text[..(char.IsHighSurrogate(text[254]) ? 254 : 255)];
+
+    public static IpodMediaKind KindOf(Track t) => t.Kind switch
+    {
+        MediaKind.Audiobook => IpodMediaKind.Audiobook,
+        MediaKind.Podcast => IpodMediaKind.Podcast,
+        _ => IpodMediaKind.Music,
+    };
+
+    /// <summary>Where an audiobook or episode carries on, in ms; music always starts at the beginning.</summary>
+    public static long ResumeOf(Track t) => t.IsMusic ? 0 : Math.Max(0, t.ResumeMs);
 
     /// <summary>The iPod encoding of a song that can be copied as-is (MP3, AAC, ALAC).</summary>
     public static IpodAudioEncoding EncodingOf(Track t) => t.Format switch

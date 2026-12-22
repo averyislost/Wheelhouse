@@ -117,6 +117,7 @@ public static class IpodChangeSetBuilder
         Rating = (byte)Math.Clamp(p.Outcome.Ipod.Rating, 0, 100),
         PlayCount = (uint)Math.Max(0, p.Outcome.Ipod.PlayCount),
         LastPlayed = p.Outcome.Ipod.LastPlayedUnix > 0 ? p.Outcome.Ipod.LastPlayedUnix : null,
+        BookmarkMs = p.Song.IsMusic ? null : (uint)Math.Clamp(p.Outcome.Ipod.ResumeMs, 0, uint.MaxValue),
     };
 
     /// <summary>A re-copied song: all its changes in one entry, as the save requires.</summary>

@@ -364,7 +364,11 @@
                 <StackPanel Margin="0,0,0,4" Style="{StaticResource OffWhileSyncing}">
                     <RadioButton Content="Entire library" IsChecked="{Binding IsEntireLibrary}" Margin="0,0,0,8" />
                     <RadioButton Content="Selected playlists, artists, albums and genres" IsChecked="{Binding IsSelectedMode}" Margin="0,0,0,8" />
-                    <CheckBox Content="Eject when done" IsChecked="{Binding EjectWhenDone}" Margin="0,4,0,0" HorizontalAlignment="Left" />
+                    <!-- Audiobooks and podcasts go by these alone, whichever of the two above is chosen. -->
+                    <CheckBox Content="Sync audiobooks" IsChecked="{Binding SyncsAudiobooks}" Margin="0,4,0,0" HorizontalAlignment="Left" />
+                    <CheckBox Content="Sync podcasts" IsChecked="{Binding SyncsPodcasts}" Margin="0,8,0,0" HorizontalAlignment="Left"
+                              Visibility="{Binding HasPodcasts, Converter={StaticResource BoolToVis}}" />
+                    <CheckBox Content="Eject when done" IsChecked="{Binding EjectWhenDone}" Margin="0,8,0,0" HorizontalAlignment="Left" />
 
                     <!-- The format setting: IpodPageViewModel.Format holds the sizes, the advice and the overrides. Off (the usual
                          case), Wheelhouse converts what needs converting to the best format (ALAC); on shows the choices. -->

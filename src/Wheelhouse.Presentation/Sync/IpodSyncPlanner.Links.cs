@@ -89,7 +89,7 @@ public static partial class IpodSyncPlanner
                 if (IsTicked(item))
                 {
                     var added = WithPlays(Facts(t, 0, coverHash: null),
-                        new SideValues(t.Rating, t.PlayCount, IpodTrackMapper.UnixSeconds(t.LastPlayedUtc)));
+                        new SideValues(t.Rating, t.PlayCount, IpodTrackMapper.UnixSeconds(t.LastPlayedUtc), IpodTrackMapper.ResumeOf(t)));
                     added.SentAs = FormatInfo.SentAsKey(Formats[t.Id]);
                     result.Add(added);
                 }
@@ -101,7 +101,7 @@ public static partial class IpodSyncPlanner
             IpodPersistentId = l.IpodPersistentId, LibraryTrackId = l.LibraryTrackId, LibraryPath = l.LibraryPath, FileSize = l.FileSize,
             FileModifiedUtc = l.FileModifiedUtc, AudioKey = l.AudioKey, LyricsHash = l.LyricsHash, TagHash = l.TagHash,
             CoverHash = l.CoverHash, Rating = l.Rating, PlayCount = l.PlayCount, LastPlayedUnix = l.LastPlayedUnix, HandPaired = l.HandPaired,
-            SentAs = l.SentAs,
+            SentAs = l.SentAs, ResumeMs = l.ResumeMs,
         };
 
         private static IpodSongLink WithPlays(IpodSongLink l, SideValues v)
@@ -109,6 +109,7 @@ public static partial class IpodSyncPlanner
             l.Rating = v.Rating;
             l.PlayCount = v.PlayCount;
             l.LastPlayedUnix = v.LastPlayedUnix;
+            l.ResumeMs = v.ResumeMs;
             return l;
         }
     }
