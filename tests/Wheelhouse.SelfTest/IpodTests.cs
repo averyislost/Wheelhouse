@@ -163,6 +163,7 @@ public static class IpodTests
         ArtistPhotoTests.Run(t);          // artist photos: matching names, the finder, the store, the window
         DragColumnsTaskbarTests.Run(t);   // UI polish group C: drag and drop, song list columns, taskbar
         AccentTests.Run(t);               // accent colours (View ▸ Accent Colour) and the palette's contrast
+        DisplayColourTests.Run(t);        // the Now Playing display's colours (View ▸ Display Colour)
         IpodModelTests.Run(t);
         IpodModelWriteTests.Run(t);
         IpodModelSaveTests.Run(t);

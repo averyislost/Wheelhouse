@@ -95,11 +95,14 @@ public partial class App : Application
                 foreach (var f in Directory.GetFiles(DataFolder, "library*.json"))
                     File.Copy(f, Path.Combine(libraryFolder, Path.GetFileName(f)));
             artworkFolder = Path.Combine(_debugFolder!, "ArtworkCache");
+            // WHEELHOUSE_DEBUG_DISPLAY=Amber|Match|…: the Now Playing display's colour for this run.
+            if (Environment.GetEnvironmentVariable("WHEELHOUSE_DEBUG_DISPLAY") is { Length: > 0 } display) settings.DisplayColour = display;
             settings.MiniPlayerOpen = false;   // the pictures start in the full window; "mini" switches by itself
         }
 #endif
         CurrentAccent = AccentPalette.Normalize(settings.Accent);
-        ApplyTheme(settings.Theme);   // also paints the accent
+        CurrentDisplay = DisplayPalette.Normalize(settings.DisplayColour);
+        ApplyTheme(settings.Theme);   // also paints the accent and the display
         ArtworkCache.Initialize(artworkFolder);
 
         try
@@ -133,6 +136,7 @@ public partial class App : Application
         _viewModel = new MainViewModel(_library, scanner, editor, _player, ui, settings, settingsStore);
         _viewModel.ThemeChanged += (_, theme) => ApplyTheme(theme);
         _viewModel.AccentChanged += (_, accent) => ApplyAccent(accent);
+        _viewModel.DisplayColourChanged += (_, colour) => ApplyDisplay(colour);
         Controls.SmoothScrolling.Start(settings.SmoothScrolling);
         _viewModel.PropertyChanged += (_, change) =>
         {
@@ -377,6 +381,25 @@ public partial class App : Application
         res["SelectionActiveStarDot"] = Solid(c.SelectionActiveStarDot);
         res["SelectionBackground"] = Solid(c.SelectionSoft);
         res["NowPlayingBrush"] = Solid(c.NowPlaying);
+        ApplyDisplay(CurrentDisplay);   // "Match Accent Colour" follows the accent
+    }
+
+    /// <summary>The Now Playing display's colour in use (View ▸ Display Colour).</summary>
+    public static string CurrentDisplay { get; private set; } = DisplayPalette.Default;
+
+    /// <summary>Paints the Now Playing display, here and in the mini player (<see cref="DisplayPalette"/>), for the current
+    /// theme and accent, in the same way as <see cref="ApplyAccent"/>.</summary>
+    public static void ApplyDisplay(string? name)
+    {
+        CurrentDisplay = DisplayPalette.Normalize(name);
+        var c = DisplayPalette.Get(CurrentDisplay, CurrentAccent, IsDark);
+        var res = Current.Resources;
+        res["LcdBackground"] = Solid(c.Background);
+        res["LcdBorder"] = Solid(c.Border);
+        res["LcdText"] = Solid(c.Text);
+        res["LcdSubtext"] = Solid(c.Subtext);
+        res["LcdInk"] = Solid(c.Ink);
+        res["LcdTrack"] = Solid(c.Track);
     }
 
     private static System.Windows.Media.Color ToColor(string hex)

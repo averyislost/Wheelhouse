@@ -88,6 +88,7 @@
                     <MenuItem.ItemContainerStyle>
                         <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
                             <Setter Property="Command" Value="{Binding ChooseCommand}" />
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
                             <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
                         </Style>
                     </MenuItem.ItemContainerStyle>
@@ -97,6 +98,38 @@
                                 <Ellipse Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,8,0"
                                          Fill="{Binding SwatchHex, Converter={StaticResource HexToBrush}}" />
                                 <!-- "Gr_een": Alt access key underlined, as in the other menus -->
+                                <AccessText Text="{Binding Label}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </MenuItem.ItemTemplate>
+                </MenuItem>
+                <!-- Display Colour ▸ the Now Playing display's colours (DisplayMenuItem). Alt+V, I (D is Dark Mode). -->
+                <MenuItem Header="D_isplay Colour" ItemsSource="{Binding DisplayItems}">
+                    <MenuItem.ItemContainerStyle>
+                        <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                            <Setter Property="Command" Value="{Binding ChooseCommand}" />
+                            <Setter Property="AutomationProperties.Name" Value="{Binding SpokenName}" />
+                            <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsSeparator}" Value="True">
+                                    <Setter Property="IsEnabled" Value="False" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="MenuItem">
+                                                <Separator Style="{StaticResource {x:Static MenuItem.SeparatorStyleKey}}" />
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </MenuItem.ItemContainerStyle>
+                    <MenuItem.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <!-- the outline keeps the Black dot visible on a dark menu -->
+                                <Ellipse Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,8,0" Stroke="{DynamicResource TextMuted}" StrokeThickness="0.75"
+                                         Fill="{Binding SwatchHex, Converter={StaticResource HexToBrush}}" />
                                 <AccessText Text="{Binding Label}" VerticalAlignment="Center" />
                             </StackPanel>
                         </DataTemplate>

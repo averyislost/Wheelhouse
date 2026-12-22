@@ -129,7 +129,7 @@ public static class AccentTests
         return Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) <= 10;
     }
 
-    private static string? FindThemes()
+    internal static string? FindThemes()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
@@ -140,7 +140,7 @@ public static class AccentTests
     }
 
     /// <summary>Key → colour: a brush's or Color's "#RRGGBB" (or "#AARRGGBB"), a gradient's stops joined by spaces.</summary>
-    private static Dictionary<string, string> ReadTheme(string path)
+    internal static Dictionary<string, string> ReadTheme(string path)
     {
         System.Xml.Linq.XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         var result = new Dictionary<string, string>();

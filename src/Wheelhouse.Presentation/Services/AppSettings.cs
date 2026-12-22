@@ -29,6 +29,8 @@ public sealed class AppSettings
     /// <summary>The accent colour's name (see <see cref="AccentPalette"/>). Null, or a name not in the list, = Blue;
     /// older settings files don't have it.</summary>
     public string? Accent { get; set; }
+    /// <summary>The Now Playing display's colour (see <see cref="DisplayPalette"/>). Null, or a name not in the list, = Original.</summary>
+    public string? DisplayColour { get; set; }
     public double Volume { get; set; } = 1.0;
     public LibraryViewMode ViewMode { get; set; } = LibraryViewMode.CoverFlow;
     public bool ShowUpNext { get; set; } = true;
