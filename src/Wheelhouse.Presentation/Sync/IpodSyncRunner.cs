@@ -265,7 +265,11 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
 
                     foreach (var id in converted.Keys) queue?.Release(id);
                     Report("Copying to your iPod", done, null);
-                    if (isLast) break;
+                    if (isLast)
+                    {
+                        if (recordSaved) NoteCovers(record, identity, input.CoverHash, progress, ct);
+                        break;
+                    }
                     if (!recordSaved)
                     {
                         // Without its notes the next batch couldn't be matched up safely: stop here.
@@ -312,6 +316,37 @@ public sealed class IpodSyncRunner : IIpodSyncRunner
         {
             queue?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Looks once at the cover of every song whose cover isn't in the notes yet, so a later change of the file (its stars, say) isn't taken
+    /// for a new cover. Only files that are still as they were synced count. Stop ends it early, and the next sync does the rest; nothing
+    /// here can make a sync fail.
+    /// </summary>
+    private void NoteCovers(IpodDeviceRecord record, string identity, Func<Track, string?> coverHash, IProgress<IpodSyncProgress>? progress, CancellationToken ct)
+    {
+        var unknown = record.Songs.Where(l => l.CoverHash is null).ToList();
+        if (unknown.Count == 0) return;
+        progress?.Report(new IpodSyncProgress("Remembering your songs' covers", 0, 0, null));
+        var noted = 0;
+        Parallel.ForEach(unknown, new ParallelOptions { MaxDegreeOfParallelism = 4 }, (link, state) =>
+        {
+            if (ct.IsCancellationRequested) { state.Stop(); return; }
+            try
+            {
+                if (_library.Get(link.LibraryTrackId) is not { } t) return;
+                var file = new FileInfo(t.Path);
+                if (!file.Exists || file.Length != link.FileSize || file.LastWriteTimeUtc != link.FileModifiedUtc) return;
+                var cover = coverHash(t);
+                if (cover is null && t.HasEmbeddedArtwork) return;   // it has one that couldn't be read just now
+                link.CoverHash = cover ?? IpodSongLink.NoCover;
+                Interlocked.Increment(ref noted);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        });
+        if (noted == 0) return;
+        try { _records.Save(identity, record); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // the notes from just before stay; asked again next time
     }
 
     /// <summary>A short reason with no file path in it (the full message goes in the problems list).</summary>

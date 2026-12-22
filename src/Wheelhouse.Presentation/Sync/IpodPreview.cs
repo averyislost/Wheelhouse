@@ -104,7 +104,10 @@ public static class IpodPreview
 
     private static IpodPreviewSection? UpdateSection(IpodSyncPlan plan)
     {
-        var lines = plan.Update.Select(u => new IpodPreviewLine(u.Item.Key, u.Item.Label, UpdateDetail(plan, u.Song, u.OnIpod), 0, !u.Item.Unticked, AlbumOf(u.Song)))
+        // A song listed here that was also rated says so; songs that were only rated are under "Plays and ratings".
+        var rated = plan.PlaysAndRatings.Where(p => !p.Outcome.RatingFromIpod && p.Outcome.Ipod.Rating != p.IpodBefore.Rating).Select(p => p.Song.Id).ToHashSet();
+        var lines = plan.Update.Select(u => new IpodPreviewLine(u.Item.Key, u.Item.Label,
+                UpdateDetail(plan, u.Song, u.OnIpod) + (rated.Contains(u.Song.Id) ? ", rating" : ""), 0, !u.Item.Unticked, AlbumOf(u.Song)))
             .Concat(plan.ReplaceAudio.Select(r => new IpodPreviewLine(r.Item.Key, r.Item.Label,
                 Conversion(plan, r.Song) is { } c ? "new audio file → " + c.Label : "new audio file", r.Item.Bytes, !r.Item.Unticked, AlbumOf(r.Song))))
             .ToList();
@@ -209,17 +212,19 @@ public static class IpodPreview
             "Brought together between the iPod and your library.");
     }
 
+    /// <summary>What is brought over and which side it comes from: what the iPod gains was played, rated or listened to in Wheelhouse, and the other way round.</summary>
     private static string PlaysDetail(IpodPlaysChange p)
     {
         var parts = new List<string>();
-        var gained = p.Outcome.Library.PlayCount - (p.LibraryBefore?.PlayCount ?? 0);
-        var sent = p.Outcome.Ipod.PlayCount - p.IpodBefore.PlayCount;
-        if (gained > 0) parts.Add($"+{gained} {(gained == 1 ? "play" : "plays")}");
-        else if (sent > 0) parts.Add($"+{sent} {(sent == 1 ? "play" : "plays")} on the iPod");
+        static string Plays(int n) => $"+{n.ToString("N0", CultureInfo.CurrentCulture)} {(n == 1 ? "play" : "plays")}";
+        var fromIpod = p.Outcome.Library.PlayCount - (p.LibraryBefore?.PlayCount ?? 0);
+        var fromHere = p.Outcome.Ipod.PlayCount - p.IpodBefore.PlayCount;
+        if (fromIpod > 0) parts.Add(Plays(fromIpod) + " from iPod");
+        if (fromHere > 0) parts.Add(Plays(fromHere) + " from Wheelhouse");
         if (p.Outcome.RatingFromIpod) parts.Add("rating from iPod");
-        else if (p.Outcome.Ipod.Rating != p.IpodBefore.Rating) parts.Add("rating from library");
+        else if (p.Outcome.Ipod.Rating != p.IpodBefore.Rating) parts.Add("rating from Wheelhouse");
         if (p.LibraryBefore is { } library && p.Outcome.Library.ResumeMs != library.ResumeMs) parts.Add("place from iPod");
-        else if (p.Outcome.Ipod.ResumeMs != p.IpodBefore.ResumeMs) parts.Add("place from library");
+        else if (p.Outcome.Ipod.ResumeMs != p.IpodBefore.ResumeMs) parts.Add("place from Wheelhouse");
         if (parts.Count == 0) parts.Add("last played");
         return string.Join(", ", parts);
     }

@@ -216,8 +216,16 @@ public static class IpodPageHelpersTests
         var both = IpodPreview.Sections(playsPlan);
         t.True("preview: plays then playlists", both.Select(s => s.Kind).SequenceEqual([IpodPreviewKind.Plays, IpodPreviewKind.Playlists]));
         t.Equal("preview: plays title", "Plays and ratings of 2 songs", both[0].Title);
-        t.True("preview: plays lines say plays and where the rating came from", both[0].Lines[0].Detail == "+3 plays, rating from iPod"
-            && both[0].Lines[1].Detail == "rating from library" && both[0].Lines.All(l => l.Key is null), string.Join(" | ", both[0].Lines.Select(l => l.Detail)));
+        t.True("preview: plays lines say plays and where the rating came from", both[0].Lines[0].Detail == "+3 plays from iPod, rating from iPod"
+            && both[0].Lines[1].Detail == "rating from Wheelhouse" && both[0].Lines.All(l => l.Key is null), string.Join(" | ", both[0].Lines.Select(l => l.Detail)));
+        // Where the song was played, not where the plays go (averyislost, Dec 22 2026).
+        string PlaysLine(int library, int ipod, int after) => IpodPreview.Sections(new IpodSyncPlan
+        {
+            PlaysAndRatings = [new IpodPlaysChange(Song(1, "P"), Ipod(1, "P"), new PlaysOutcome(new SideValues(0, after, 0), new SideValues(0, after, 0), false),
+                new SideValues(0, ipod, 0), new SideValues(0, library, 0))],
+        }).Single().Lines[0].Detail!;
+        t.Equal("preview: a play made in Wheelhouse says so", "+1 play from Wheelhouse", PlaysLine(library: 5, ipod: 4, after: 5));
+        t.Equal("preview: plays made on both sides are both named", "+2 plays from iPod, +1 play from Wheelhouse", PlaysLine(library: 5, ipod: 6, after: 7));
         t.Equal("preview: playlists title leaves out nothing it needs and counts each kind",
             "Playlists: 2 to add, 1 to update, 1 to remove | Other playlists on the iPod are left alone. | ", All(both[1]));
         t.True("preview: playlist lines", both[1].Lines.Select(l => l.Label).SequenceEqual(

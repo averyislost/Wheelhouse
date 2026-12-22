@@ -165,7 +165,9 @@ public sealed partial class IpodPageViewModel
     /// (<paramref name="canSync"/> false).</param>
     private static PlanResult MakePlanResult(IpodSyncInput input, IpodSyncPlan plan, IpodLook look, IpodFormatRules rules, bool canSync = true)
     {
-        var lines = IpodOverviewTree.Make(IpodPreview.Sections(plan, IpodKeptSongs.Find(input, plan, rules)));
+        // "Keep 552 songs as they are" explains a format the person chose; with "Choose target format" off there is nothing to explain.
+        var kept = input.FormatSettings is { ChooseFormat: true } ? IpodKeptSongs.Find(input, plan, rules) : null;
+        var lines = IpodOverviewTree.Make(IpodPreview.Sections(plan, kept));
         var below = IpodKeptSongs.BelowOwnFormat(input, rules);
         var belowText = below.Count == 0 ? null
             : IpodPageText.BelowFormat(below) + (below.Count == 1 ? "" : "\n" + string.Join("\n", below.Take(5).Select(IpodPageText.BelowFormatLine))

@@ -151,6 +151,7 @@ public static class IpodSyncRunnerTests
         PlaySafety(t, dir);
         HandPairedSurvives(t, dir);
         ExtraCopyGoes(t, dir);
+        RatedSongsKeepTheirCover(t, dir);
         MassLoss(t, dir);
         PageChoices(t, dir);
         RecoveryFirst(t, dir);
@@ -214,6 +215,62 @@ public static class IpodSyncRunnerTests
         t.True("extra copy: the other copy stays linked, and the song is no longer remembered as kept",
             record.Songs.Single(l => l.LibraryTrackId == r.Songs[200].Id).IpodPersistentId is var left && OnIpod(r, left) is not null && !record.KeptUnmatched.Contains(pid));
         t.True("extra copy: nothing is left to review", result.NewPlan is { Review.Count: 0, Kept.Count: 0, Remove.Count: 0, Add.Count: 0 });
+    }
+
+    /// <summary>Stars are written into the song's file. That changed file must not be taken for a new cover (averyislost, Dec 22 2026).</summary>
+    private static void RatedSongsKeepTheirCover(Check t, string dir)
+    {
+        using var r = MakeRig(dir, [1, 3], newSongs: 2, withPlayCounts: false);
+        void Cover(Track song, int seed)
+        {
+            var png = Path.Combine(r.Work, "cover.png");
+            ArtworkTests.WritePng(png, ArtworkTests.Seeded(64, 64, seed));
+            TagWriter.ChangePictures(song, old => TagWriter.WithFrontCover(old, File.ReadAllBytes(png)));
+        }
+        foreach (var song in r.Library.Snapshot())
+        {
+            if (song.Id != r.Songs[201].Id) Cover(song, 1);     // 201 has none
+            var file = new FileInfo(song.Path);
+            (song.FileSize, song.FileModifiedUtc) = (file.Length, file.LastWriteTimeUtc);
+        }
+        IpodSyncInput Now() => Input(r) with { CoverHash = IpodSyncRunner.CoverHashOf };
+        IpodSongLink Link(int n) => r.Records.Load(Identity)!.Songs.Single(l => l.LibraryTrackId == r.Songs[n].Id);
+        void Rate(int stars, params int[] songs) => r.Tags.ApplyAsync(songs.Select(n => r.Songs[n].Id).ToList(), new TagEdit { Stars = stars }).GetAwaiter().GetResult();
+
+        var input = Now();
+        t.True("rated: setup sync succeeds", r.Runner.Run(r.Root, IpodSyncPlanner.Plan(input), input) is { Synced: true, Added: 2 });
+        t.True("rated: the first sync remembers every song's cover, matched and added ones, and which have none",
+            Link(1).CoverHash is { Length: 64 } && Link(200).CoverHash is { Length: 64 } && Link(201).CoverHash == IpodSongLink.NoCover);
+
+        Rate(5, 1, 200, 201);
+        var plan = IpodSyncPlanner.Plan(Now());
+        t.True("rated: the files did change", Link(1).FileModifiedUtc != r.Library.Get(r.Songs[1].Id)!.FileModifiedUtc);
+        t.True("rated: only the ratings are sent, no cover", plan.Update.Count == 0 && plan.NewCoverHashes.Count == 0 && plan.PlaysAndRatings.Count == 3
+            && IpodPreview.Sections(plan).Single(s => s.Kind == IpodPreviewKind.Plays).Lines.All(l => l.Detail == "rating from Wheelhouse"));
+
+        // Notes from before covers were remembered: nothing is known about any of them.
+        var record = r.Records.Load(Identity)!;
+        foreach (var link in record.Songs) link.CoverHash = null;
+        r.Records.Save(Identity, record);
+        plan = IpodSyncPlanner.Plan(Now());
+        // Song 1 was on the iPod before, without a cover; 200 went there with one.
+        t.True("rated: the same with notes that know no covers, for a song whose cover the iPod shows (and one that has none)",
+            plan.Update.All(u => u.Song.Id == r.Songs[1].Id) && plan.PlaysAndRatings.Count == 3);
+        t.True("rated: …but a cover the iPod doesn't show at all is offered, and the line names the rating too", plan.Update.Count == 1
+            && IpodPreview.Sections(plan).Single(s => s.Kind == IpodPreviewKind.Update).Lines.Single().Detail == "cover, rating");
+
+        input = Now();
+        t.True("rated: that sync succeeds", r.Runner.Run(r.Root, IpodSyncPlanner.Plan(input), input).Synced);
+        t.True("rated: the ratings are on the iPod", OnIpod(r, Link(1).IpodPersistentId)!.Rating == 100 && OnIpod(r, Link(200).IpodPersistentId)!.Rating == 100);
+        plan = IpodSyncPlanner.Plan(Now());
+        t.True("rated: now every cover is known, and nothing is left to do", r.Records.Load(Identity)!.Songs.All(l => l.CoverHash is not null)
+            && plan.Update.Count + plan.Add.Count + plan.PlaysAndRatings.Count == 0);
+
+        Cover(r.Library.Get(r.Songs[1].Id)!, 2);
+        Cover(r.Library.Get(r.Songs[201].Id)!, 2);
+        plan = IpodSyncPlanner.Plan(Now());
+        t.True("rated: a really changed cover, and a first one, are still sent",
+            plan.Update.Select(u => u.Song.Id).Order().SequenceEqual(new[] { r.Songs[1].Id, r.Songs[201].Id }.Order()) && plan.NewCoverHashes.Count == 2);
     }
 
     /// <summary>An empty library, or one that lost most of what was synced, doesn't produce ticked removals.</summary>

@@ -460,7 +460,9 @@ public static partial class IpodSyncPlanner
             if (fileChanged)
             {
                 var cover = CoverNow[t.Id] = In.CoverHash(t);
-                coverChanged = cover != last.CoverHash;
+                // Never looked at before: the file may have changed for another reason (its stars are written into it), so the cover counts
+                // as new only when the iPod shows none.
+                coverChanged = last.CoverHash is { } known ? (cover ?? IpodSongLink.NoCover) != known : cover is not null && !song.HasArtwork;
                 if (coverChanged) NewCovers[t.Id] = cover;
             }
             var audioChanged = last.AudioKey != IpodSongFacts.AudioKey(t) || last.LyricsHash != t.LyricsHash;

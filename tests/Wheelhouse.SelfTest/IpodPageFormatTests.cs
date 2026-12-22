@@ -87,7 +87,12 @@ public static class IpodPageFormatTests
             && r.Records.Load(IpodSyncRunnerTests.Identity) is { ConvertTo: "alac", ChooseFormat: false }
             && spy.LastInput.FormatSettings is { ConvertTo: "alac", ChooseFormat: false } && page.Plan!.Formats[flac.Id].Action == IpodAction.ToAlac,
             page.Plan?.Formats[flac.Id].Label);
+        t.True("choose format: off, the overview has no \"Keep … songs as they are\" line", page.Line(IpodPreviewKind.Kept) is null
+            && page.Line(IpodPreviewKind.Add) is not null);
         page.ChoosesOwnFormat = true;
+        await page.WhenIdleAsync();
+        t.True("choose format: on, the overview says which songs are kept as they are, even with ALAC still chosen",
+            page.ConvertTo == IpodFormatChoice.Alac && page.Line(IpodPreviewKind.Kept)?.Title.EndsWith("as they are") == true);
         page.FormatChoice = IpodFormatChoice.Aac256;
         await page.WhenIdleAsync();
         t.True("choose format: on again, AAC 256 can be chosen again", page.ChoosesOwnFormat && page.ConvertTo == IpodFormatChoice.Aac256

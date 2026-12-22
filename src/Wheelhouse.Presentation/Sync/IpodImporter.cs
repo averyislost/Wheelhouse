@@ -201,7 +201,7 @@ public sealed class IpodImporter(MusicLibrary library, IIpodAccess access)
                 if (!ReferenceEquals(added, track))
                     _library.Update([added.Id], t => { Fill(t, song); SetPlays(t, song, plays, Unix(song.DateAddedRaw)); });
                 string? cover = null;
-                try { cover = importer._access.CoverHash(added); }
+                try { cover = importer._access.CoverHash(added) ?? IpodSongLink.NoCover; }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                 var link = IpodSyncPlanner.Facts(added, song.DbTrackId, cover);
                 // What the iPod has now: plays from here on count as new, on either side.

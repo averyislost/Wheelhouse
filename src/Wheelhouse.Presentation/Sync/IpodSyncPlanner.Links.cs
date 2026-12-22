@@ -79,7 +79,7 @@ public static partial class IpodSyncPlanner
                 }
                 var t = ById[link.LibraryId];
                 var refreshed = sent.Contains(t.Id) || FileOnly.Contains(t.Id);
-                var cover = NewCovers.TryGetValue(t.Id, out var c) ? c : CoverNow.TryGetValue(t.Id, out var now) ? now : last.CoverHash;
+                var cover = CoverNow.TryGetValue(t.Id, out var now) ? now ?? IpodSongLink.NoCover : last.CoverHash;
                 var kept = refreshed ? Facts(t, song.DbTrackId, cover) : Clone(last);
                 kept.HandPaired = last.HandPaired;
                 kept.SentAs = replaced.Contains(t.Id) ? FormatInfo.SentAsKey(Formats[t.Id]) : last.SentAs;

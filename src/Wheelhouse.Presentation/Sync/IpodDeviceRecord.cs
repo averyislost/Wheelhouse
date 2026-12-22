@@ -169,7 +169,12 @@ public sealed class IpodSongLink
     public string? LyricsHash { get; set; }
     /// <summary>IpodSongFacts.TagHash of what was sent.</summary>
     public string TagHash { get; set; } = "";
+    /// <summary>
+    /// The fingerprint of the library file's cover at the last sync; <see cref="NoCover"/> when it had none. Null = not looked at yet
+    /// (a song just added or matched): that isn't "no cover", so a difference from it says nothing. The runner fills it in after a sync.
+    /// </summary>
     public string? CoverHash { get; set; }
+    public const string NoCover = "none";
     /// <summary>0-100, both sides equal after the sync.</summary>
     public int Rating { get; set; }
     public int PlayCount { get; set; }
