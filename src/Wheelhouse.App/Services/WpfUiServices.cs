@@ -95,6 +95,9 @@ public sealed class WpfUiServices : IUiServices
         window.ShowDialog();
     }
 
+    public void ShowLibraryCheckup(LibraryCheckupViewModel viewModel) =>
+        new LibraryCheckupWindow { DataContext = viewModel, Owner = DialogOwner() }.ShowDialog();
+
     public string? Prompt(string title, string message, string initialText)
     {
         var window = new PromptWindow(title, message, initialText) { Owner = DialogOwner() };

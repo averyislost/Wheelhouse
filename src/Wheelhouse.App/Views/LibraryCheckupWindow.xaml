@@ -1,0 +1,135 @@
+<Window x:Class="Wheelhouse.App.Views.LibraryCheckupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:conv="clr-namespace:Wheelhouse.App.Converters"
+        Title="Library Checkup" Width="940" Height="640" MinWidth="760" MinHeight="420" ResizeMode="CanResizeWithGrip" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource ContentBackground}"
+        Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True"
+        FontFamily="{StaticResource UiFont}" FontSize="13" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
+    <!-- File ▸ Library Checkup… (layout only; LibraryCheckupViewModel holds the logic). The buttons open the usual tools; nothing changes by itself. -->
+    <Window.Resources>
+        <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+        <conv:NotEmptyToVisibilityConverter x:Key="NotEmptyToVis" />
+
+        <Style x:Key="CheckItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlainListItem}">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" />
+        </Style>
+        <Style x:Key="FoundItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlainListItem}">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" />
+            <Style.Triggers>
+                <!-- A song's name above its copies can't be chosen itself. -->
+                <DataTrigger Binding="{Binding IsHeading}" Value="True">
+                    <Setter Property="Focusable" Value="False" />
+                    <Setter Property="IsHitTestVisible" Value="False" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ListBoxItem">
+                                <Border Background="Transparent" Padding="8,9,8,2">
+                                    <ContentPresenter />
+                                </Border>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <DataTemplate x:Key="FoundRow">
+            <Grid x:Name="Row" Margin="0,2" ToolTip="{Binding Subtitle}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock x:Name="TitleText" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,4,0">
+                    <TextBlock Text="{Binding Note}" MaxWidth="300" Foreground="{DynamicResource TextMuted}" FontSize="12" HorizontalAlignment="Right" TextAlignment="Right"
+                               TextWrapping="Wrap" Typography.NumeralAlignment="Tabular" Visibility="{Binding Note, Converter={StaticResource NotEmptyToVis}}" />
+                    <TextBlock Text="Ignored" FontSize="12" FontStyle="Italic" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Right"
+                               Visibility="{Binding IsIgnored, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsHeading}" Value="True">
+                    <Setter TargetName="TitleText" Property="FontWeight" Value="SemiBold" />
+                    <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsCopy}" Value="True">
+                    <Setter TargetName="Row" Property="Margin" Value="18,2,0,2" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid Margin="22,20,22,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <TextBlock Grid.ColumnSpan="2" Text="Library Checkup" FontSize="20" FontWeight="SemiBold" Margin="2,0,0,12" />
+
+        <ListBox Grid.Row="1" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource CheckItem}" ItemsSource="{Binding Checks}"
+                 SelectedItem="{Binding SelectedCheck}" AutomationProperties.Name="Checks">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <DockPanel Margin="0,5">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Foreground="{DynamicResource TextMuted}" Margin="10,0,2,0" Typography.NumeralAlignment="Tabular" />
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <Grid Grid.Row="1" Grid.Column="1" Margin="16,0,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Text="{Binding SelectedCheck.About}" FontSize="12" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" MinHeight="17" Margin="2,0,0,8" />
+
+            <!-- Filled in the code-behind: the chosen lines must survive a new list. -->
+            <ListBox x:Name="Found" Grid.Row="1" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource FoundItem}" ItemTemplate="{StaticResource FoundRow}"
+                     SelectionMode="Extended" SelectionChanged="OnFoundSelectionChanged" AutomationProperties.Name="{Binding SelectedCheck.Name}" />
+            <TextBlock Grid.Row="1" Text="{Binding EmptyText}" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       TextWrapping="Wrap" Margin="24" IsHitTestVisible="False" />
+
+            <WrapPanel Grid.Row="2" Margin="0,6,0,0">
+                <WrapPanel.Resources>
+                    <Style TargetType="Button" BasedOn="{StaticResource RaisedButton}">
+                        <Setter Property="Margin" Value="0,6,8,0" />
+                    </Style>
+                </WrapPanel.Resources>
+                <Button Content="Look Up Album Art…" Command="{Binding LookUpCoverCommand}" Visibility="{Binding ShowsLookUp, Converter={StaticResource BoolToVis}}" />
+                <Button Content="Choose Cover from File…" Command="{Binding ChooseCoverCommand}" Visibility="{Binding ShowsCoverButtons, Converter={StaticResource BoolToVis}}" />
+                <Button Content="Get Info…" Command="{Binding GetInfoCommand}" Visibility="{Binding ShowsGetInfo, Converter={StaticResource BoolToVis}}" />
+                <Button Content="Show in File Explorer" Command="{Binding ShowCommand}" Visibility="{Binding ShowsShow, Converter={StaticResource BoolToVis}}" />
+                <Button Content="Remove from Library…" Command="{Binding RemoveCommand}" Visibility="{Binding ShowsRemove, Converter={StaticResource BoolToVis}}" />
+                <Button Content="{Binding IgnoreText}" Command="{Binding IgnoreCommand}" MinWidth="80" />
+            </WrapPanel>
+        </Grid>
+
+        <Grid Grid.Row="2" Grid.ColumnSpan="2" Margin="0,16,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <CheckBox Content="Show ignored" IsChecked="{Binding ShowIgnored}" VerticalAlignment="Center" Margin="2,0,0,0" />
+            <TextBlock Grid.Column="1" Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="20,0,16,0"
+                       AutomationProperties.LiveSetting="Polite" />
+            <Button Grid.Column="2" Style="{StaticResource RaisedButton}" Content="Check Again" Command="{Binding CheckAgainCommand}" MinWidth="104" Margin="0,0,10,0" />
+            <Button Grid.Column="3" Style="{StaticResource AccentButton}" Content="Close" IsCancel="True" MinWidth="96" Click="OnClose" />
+        </Grid>
+    </Grid>
+</Window>

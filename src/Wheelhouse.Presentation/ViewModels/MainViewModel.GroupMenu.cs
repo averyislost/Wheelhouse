@@ -195,7 +195,12 @@ public sealed partial class MainViewModel
 
     private async Task LookUpAlbumArtAsync(object target)
     {
-        if (_coverSearch is not { } search || await OneAlbumAsync(target) is not { } songs) return;
+        if (_coverSearch is not null && await OneAlbumAsync(target) is { } songs) await LookUpAlbumArtAsync(songs);
+    }
+
+    private async Task LookUpAlbumArtAsync(List<Track> songs)
+    {
+        if (_coverSearch is not { } search) return;
         using var lookup = new CoverLookupViewModel(search, _ui, new CoverQuestion(songs[0].EffectiveAlbumArtist.Trim(), songs[0].Album.Trim()), _onCoverError);
         _ = lookup.SearchAsync();
         if (_ui.ShowCoverLookup(lookup) && lookup.Selected is { } chosen) await SetCoverAsync(songs, chosen.Picture);
@@ -203,7 +208,12 @@ public sealed partial class MainViewModel
 
     private async Task ChooseAlbumArtAsync(object target)
     {
-        if (await OneAlbumAsync(target) is not { } songs || _ui.PickPicture("Choose a cover") is not { } path) return;
+        if (await OneAlbumAsync(target) is { } songs) await ChooseAlbumArtAsync(songs);
+    }
+
+    private async Task ChooseAlbumArtAsync(List<Track> songs)
+    {
+        if (_ui.PickPicture("Choose a cover") is not { } path) return;
         if (await Task.Run(() => _ui.ReadPicture(path, CoverSide)) is { Length: > 0 } picture) await SetCoverAsync(songs, picture);
         else _ui.ShowError("Couldn't use that picture", $"Windows can't open “{Path.GetFileName(path)}” as a picture.");
     }

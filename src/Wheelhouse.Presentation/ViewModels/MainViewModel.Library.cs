@@ -18,7 +18,7 @@ public sealed partial class MainViewModel
 {
     /// <summary>
     /// Removes songs from the library after asking. Parameter: null = the selected songs; an <see cref="AlbumViewModel"/>
-    /// = that album (Cover Flow); a <see cref="BrowserTarget"/> = that artist or album in the column browser (not "All").
+    /// = that album (Cover Flow); a list of songs = those (Library Checkup); a <see cref="BrowserTarget"/> = that artist or album in the column browser (not "All").
     /// </summary>
     public RelayCommand RemoveFromLibraryCommand { get; private set; } = null!;
 
@@ -35,6 +35,7 @@ public sealed partial class MainViewModel
     {
         RemoveFromLibraryCommand = new RelayCommand(p => _ = RemoveFromLibraryAsync(p), CanRemoveFromLibrary);
         MusicFoldersCommand = new RelayCommand(OpenMusicFolders);
+        LibraryCheckupCommand = new RelayCommand(OpenLibraryCheckup);
     }
 
     /// <summary>
@@ -45,6 +46,7 @@ public sealed partial class MainViewModel
     {
         null => HasSelection,
         AlbumViewModel => true,
+        IReadOnlyList<Track> songs => songs.Count > 0,
         LibraryTile tile => tile.Kind != TileKind.Genre,
         BrowserTarget b => b.Item.Value is not null && b.Column != BrowserColumn.Genre,
         _ => false,
@@ -68,7 +70,7 @@ public sealed partial class MainViewModel
         SetRemoving(true);
         try
         {
-            var selected = target is null ? SelectedTrackList() : null;
+            var selected = target is null ? SelectedTrackList() : (target as IReadOnlyList<Track>)?.ToList();
             var artist = _selectedArtist?.Value;
             var here = SongsOfThisPage();
             var (songs, what, severalArtists) = await Task.Run(() =>
@@ -79,12 +81,12 @@ public sealed partial class MainViewModel
             var watched = _library.WatchFolders;
             var recycler = Recycler;
             var canRecycle = CanRecycle;
-            var (onIpod, stillInFolder, files) = await Task.Run(() =>
+            var (onIpod, stillInFolder, noFiles, files) = await Task.Run(() =>
             {
                 var ipod = LibraryRemoval.AnyOnIpod(ids, linked);
                 var roots = LibraryRemoval.Prefixes(watched).Where(Directory.Exists).ToList();
                 var stays = songs.Any(t => LibraryRemoval.IsUnder(t.Path, roots) && File.Exists(t.Path));
-                return (ipod, stays, recycler is null ? RemovalFiles.Empty : RemovalFiles.Sort(songs, canRecycle, recycler.RecycleBinRoom, recycler.VolumeOf));
+                return (ipod, stays, !stays && !songs.Any(t => File.Exists(t.Path)), recycler is null ? RemovalFiles.Empty : RemovalFiles.Sort(songs, canRecycle, recycler.RecycleBinRoom, recycler.VolumeOf));
             });
             if (_isScanning)
             {
@@ -98,7 +100,7 @@ public sealed partial class MainViewModel
                 choice = _ui.AskRemoveFromLibrary(LibraryRemoval.RecycleTitle(ids.Count, what),
                     LibraryRemoval.RecycleMessage(ids.Count, what, onIpod, stillInFolder, severalArtists, files.NoRecycleBin.Count, files.TooBig.Count),
                     cancelIsDefault: FileRecycling.IsBigRemoval(ids.Count, files.RecyclableBytes));
-            else if (_ui.Confirm("Remove from Library?", LibraryRemoval.SongsMessage(ids.Count, what, onIpod, stillInFolder, severalArtists)
+            else if (_ui.Confirm("Remove from Library?", LibraryRemoval.SongsMessage(ids.Count, what, onIpod, stillInFolder, severalArtists, noFiles)
                          + LibraryRemoval.NotTriedSentences(files.NoRecycleBin.Count, files.TooBig.Count, files.AllFiles)))
                 choice = RemoveChoice.LibraryOnly;
             if (choice == RemoveChoice.Cancel) return 0;
@@ -389,17 +391,16 @@ public static class LibraryRemoval
 
     /// <summary>
     /// The question asked before songs are removed. <paramref name="what"/> names an album or artist ("the album “X”"),
-    /// or is null for selected songs.
+    /// or is null for selected songs. <paramref name="noFiles"/>: none of their files is there, so nothing is said about them.
     /// </summary>
-    public static string SongsMessage(int count, string? what, bool onIpod, bool stillInFolder, bool severalArtists = false)
+    public static string SongsMessage(int count, string? what, bool onIpod, bool stillInFolder, bool severalArtists = false, bool noFiles = false)
     {
         var one = count == 1;
         var songs = TimeFormat.Count(count, "song", "songs");
         if (severalArtists) songs += ", by several artists";
         var text = what is null ? $"Remove {songs} from your library?" : $"Remove {what} ({songs}) from your library?";
-        text += one
-            ? " Its play count and rating in Wheelhouse are lost. The music file stays where it is."
-            : " Their play counts and ratings in Wheelhouse are lost. The music files stay where they are.";
+        text += one ? " Its play count and rating in Wheelhouse are lost." : " Their play counts and ratings in Wheelhouse are lost.";
+        if (!noFiles) text += one ? " The music file stays where it is." : " The music files stay where they are.";
         if (stillInFolder)
             text += one
                 ? " The file is still in one of your music folders, so it comes back the next time Wheelhouse checks that folder. To stop that, remove the folder in ⋯ > Music Folders."

@@ -275,6 +275,9 @@ internal sealed class FakeUi : IUiServices
     /// <summary>The Music Folders window last "shown".</summary>
     public MusicFoldersViewModel? LastMusicFolders { get; private set; }
     public void ShowMusicFolders(MusicFoldersViewModel viewModel) => LastMusicFolders = viewModel;
+    /// <summary>What the person does in the Library Checkup window (it closes again at once).</summary>
+    public Action<LibraryCheckupViewModel>? OnLibraryCheckup { get; set; }
+    public void ShowLibraryCheckup(LibraryCheckupViewModel viewModel) => OnLibraryCheckup?.Invoke(viewModel);
     /// <summary>What PickFolder answers (null = cancelled).</summary>
     public string? PickFolderAnswer { get; set; }
     /// <summary>What Confirm answers.</summary>

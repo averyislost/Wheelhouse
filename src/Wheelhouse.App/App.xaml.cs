@@ -91,7 +91,7 @@ public partial class App : Application
             // practice run never saves to the real library.json or ArtworkCache. Both go with the temp folder on exit.
             libraryFolder = Directory.CreateDirectory(Path.Combine(_debugFolder!, "library")).FullName;
             // WHEELHOUSE_DEBUG_LIBRARY=50000: made-up songs (added below) instead of a copy of the real library.
-            if (MadeUpSongCount() == 0)
+            if (MadeUpSongCount() == 0 && PracticeOpen != "checkup-made-up")
                 foreach (var f in Directory.GetFiles(DataFolder, "library*.json"))
                     File.Copy(f, Path.Combine(libraryFolder, Path.GetFileName(f)));
             artworkFolder = Path.Combine(_debugFolder!, "ArtworkCache");
@@ -122,6 +122,7 @@ public partial class App : Application
 
 #if DEBUG
         if (IsPracticeMode && MadeUpSongCount() is > 0 and var made) _library.AddOrUpdateFromScan(MadeUpSongs(made));
+        if (PracticeOpen == "checkup-made-up") _library.AddOrUpdateFromScan(Practice.CheckupSongs.Create(Path.Combine(_debugFolder!, "checkup-music")));
 #endif
         var scanner = new LibraryScanner(_library);
         // The practice modes edit only their temp copy of the library: ratings, Get Info and Undo never write to the
@@ -134,6 +135,11 @@ public partial class App : Application
         _player = new NAudioPlayer(openStream: cdPlayback.Open);
         var ui = new WpfUiServices(Dispatcher);
         _viewModel = new MainViewModel(_library, scanner, editor, _player, ui, settings, settingsStore);
+        var ignoredFolder = DataFolder;
+#if DEBUG
+        ignoredFolder = _debugFolder ?? DataFolder;
+#endif
+        _viewModel.CheckupIgnored = new CheckupIgnored(ignoredFolder);
         _viewModel.ThemeChanged += (_, theme) => ApplyTheme(theme);
         _viewModel.AccentChanged += (_, accent) => ApplyAccent(accent);
         _viewModel.DisplayColourChanged += (_, colour) => ApplyDisplay(colour);

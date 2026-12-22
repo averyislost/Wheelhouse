@@ -40,6 +40,9 @@ public interface IUiServices
     /// <summary>Shows the Music Folders window (modal).</summary>
     void ShowMusicFolders(MusicFoldersViewModel viewModel);
 
+    /// <summary>Shows the Library Checkup window (modal).</summary>
+    void ShowLibraryCheckup(LibraryCheckupViewModel viewModel);
+
     /// <summary>Asks for a line of text (e.g. a playlist name). Null if cancelled.</summary>
     string? Prompt(string title, string message, string initialText);
 

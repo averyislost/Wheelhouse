@@ -7,6 +7,10 @@ public static class ArtworkExtractor
         "cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.jpeg", "folder.png", "front.jpg", "front.png", "albumart.jpg", "album.jpg",
     };
 
+    /// <summary>A file of this name beside the songs is used as their cover.</summary>
+    public static bool IsFolderImage(string fileName) => FolderImageNames.Contains(fileName, StringComparer.OrdinalIgnoreCase)
+        || (fileName.StartsWith("AlbumArt", StringComparison.OrdinalIgnoreCase) && fileName.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Returns the album cover for a track: embedded front cover first, then an image in the same folder.</summary>
     public static byte[]? TryGetImageBytes(string trackPath)
     {

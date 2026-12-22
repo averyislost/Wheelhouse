@@ -49,6 +49,7 @@
                 <MenuItem Header="_Add Folder to Library…" Command="{Binding AddMusicFolderCommand}" InputGestureText="Ctrl+O" />
                 <MenuItem Header="Music _Folders…" Command="{Binding MusicFoldersCommand}" />
                 <MenuItem Header="_Check Music Folders for Changes" Command="{Binding RescanCommand}" InputGestureText="F5" />
+                <MenuItem Header="_Library Checkup…" Command="{Binding LibraryCheckupCommand}" />
                 <Separator />
                 <MenuItem Header="Show in File _Explorer" Command="{Binding ShowInExplorerCommand}" IsEnabled="{Binding CanShowInExplorer}" />
                 <Separator />
