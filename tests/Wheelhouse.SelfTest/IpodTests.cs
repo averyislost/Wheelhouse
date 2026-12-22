@@ -160,6 +160,7 @@ public static class IpodTests
         LibraryViewsTests.Run(t);         // Artists, Albums, Genres, Recently Added
         GroupMenuTests.Run(t);            // right-click menus of artists, albums and genres
         LibraryCheckupTests.Run(t);       // File > Library Checkup
+        PortholeTests.Run(t);             // the porthole visualizer
         AudiobookTests.Run(t);            // audiobooks: kinds, carrying on where they were left, Shuffle
         PodcastTests.Run(t);              // podcasts: feeds, the directory, downloads, the page
         ArtistPhotoTests.Run(t);          // artist photos: matching names, the finder, the store, the window

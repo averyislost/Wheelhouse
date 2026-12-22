@@ -113,7 +113,7 @@ public partial class MainWindow : Window
     /// "cd-import" imports it.</summary>
     private async Task OpenPracticeIpodAsync(string mode)
     {
-        if (mode == "mini")
+        if (mode is "mini" or "porthole")
         {
             // "music", then a song of the library copy playing muted (this run's settings aren't kept), in the mini player.
             _vm.SelectedSource = _vm.MusicSource;
@@ -126,7 +126,12 @@ public partial class MainWindow : Window
                 _vm.Volume = 0;
                 _vm.PlayFrom(songs, playable, "Music");
             }
-            _vm.SetMiniPlayer(true);
+            if (mode == "mini") _vm.SetMiniPlayer(true);
+            else
+            {
+                _vm.Spot = NowPlayingSpot.Porthole;
+                _vm.IsPortholeOpen = true;
+            }
             return;
         }
         if (mode is "music" or "about" or "get-info" or "equalizer" or "checkup" or "checkup-made-up")
@@ -433,6 +438,25 @@ public partial class MainWindow : Window
             UpdateThumbButtons();
         if (e.PropertyName == nameof(MainViewModel.Taskbar)) UpdateTaskbarProgress();
         if (e.PropertyName == nameof(MainViewModel.IsMiniPlayer)) ApplyMiniPlayer();
+        if (e.PropertyName == nameof(MainViewModel.IsPortholeOpen)) FocusPorthole();
+    }
+
+    /// <summary>The keys go to the porthole while it is up (not to the page behind it), and back to the page afterwards.</summary>
+    private void FocusPorthole()
+    {
+        if (_vm.IsPortholeOpen) Dispatcher.BeginInvoke(() => { if (_vm.IsPortholeOpen) PortholePage.Focus(); }, DispatcherPriority.Input);
+        else if (PortholePage.IsKeyboardFocusWithin)
+        {
+            if (_vm.IsTilePage) TilePage.Focus();
+            else SongGrid.Focus();
+        }
+    }
+
+    /// <summary>A click on the page that is chosen already changes nothing by itself, but it too goes back from the porthole.</summary>
+    private void OnSidebarClick(object sender, MouseButtonEventArgs e)
+    {
+        for (var at = e.OriginalSource as DependencyObject; at is Visual; at = VisualTreeHelper.GetParent(at))
+            if (at is ListBoxItem) { _vm.ClosePorthole(); return; }
     }
 
     // ---------- Keyboard shortcuts ----------
@@ -450,6 +474,13 @@ public partial class MainWindow : Window
             _vm.SearchText = "";
             if (_vm.IsTilePage) TilePage.Focus();
             else SongGrid.Focus();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Escape && !typing && _vm.IsPortholeOpen)
+        {
+            _vm.ClosePorthole();
             e.Handled = true;
             return;
         }

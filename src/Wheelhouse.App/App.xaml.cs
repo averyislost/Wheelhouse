@@ -388,6 +388,9 @@ public partial class App : Application
         res["SelectionActiveStarDot"] = Solid(c.SelectionActiveStarDot);
         res["SelectionBackground"] = Solid(c.SelectionSoft);
         res["NowPlayingBrush"] = Solid(c.NowPlaying);
+        var porthole = PortholeColors.For(CurrentAccent);
+        res["PortholeGlass"] = Vertical(porthole.GlassTop, porthole.GlassBottom);
+        res["PortholeBars"] = Vertical(porthole.BarTop, porthole.BarBottom);
         ApplyDisplay(CurrentDisplay);   // "Match Accent Colour" follows the accent
     }
 

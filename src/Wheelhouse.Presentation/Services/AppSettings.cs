@@ -34,7 +34,10 @@ public sealed class AppSettings
     public double Volume { get; set; } = 1.0;
     public LibraryViewMode ViewMode { get; set; } = LibraryViewMode.CoverFlow;
     public bool ShowUpNext { get; set; } = true;
-    /// <summary>Now Playing shows the visualizer (true) or the song's audio format (false).</summary>
+    /// <summary>What the left of Now Playing shows: "Bars", "Porthole" or "Format". Null (older settings files) or anything else = what
+    /// <see cref="ShowVisualizer"/> says. Text, so that a name this version doesn't know can't spoil the whole file.</summary>
+    public string? NowPlayingShows { get; set; }
+    /// <summary>The older setting: the visualizer (true) or the song's audio format (false).</summary>
     public bool ShowVisualizer { get; set; } = true;
     /// <summary>The mouse wheel glides instead of jumping (View ▸ Smooth Scrolling). Older settings files don't have it: on.</summary>
     public bool SmoothScrolling { get; set; } = true;

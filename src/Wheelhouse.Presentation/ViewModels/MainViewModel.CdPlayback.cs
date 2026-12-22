@@ -62,6 +62,7 @@ public sealed partial class MainViewModel
     {
         if (_cds.FirstOrDefault(c => ReferenceEquals(c.Player, player)) is not { } cd) return;
         SelectedSource = cd.Item;
+        ClosePorthole();   // also when it was selected already
         ShowPage(cd, import);
     }
 

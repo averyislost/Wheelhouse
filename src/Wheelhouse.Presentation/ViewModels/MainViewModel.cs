@@ -100,6 +100,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         set
         {
             if (value is null || !Set(ref _selectedSource, value)) return;
+            ClosePorthole();
             OnPropertyChanged(nameof(IsMusicSource));
             OnPropertyChanged(nameof(IsPlaylistSource));
             OnPropertyChanged(nameof(ShowCoverFlow));
@@ -143,6 +144,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void SetViewMode(LibraryViewMode mode)
     {
+        ClosePorthole();
         var switching = IsMusicSource;   // from the one view to the other, not from a playlist or page
         if (!switching) SelectedSource = MusicSource;
         if (_settings.ViewMode == mode) return;
@@ -173,6 +175,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         set
         {
             if (!Set(ref _searchText, value ?? "")) return;
+            if (_searchText.Length > 0) ClosePorthole();   // to see what was found
             _searchTimer.Change(TimeSpan.FromMilliseconds(180), Timeout.InfiniteTimeSpan);
         }
     }

@@ -36,9 +36,10 @@ public static class FakeIpod
     /// the library copy, two of them given different equalizer presets (so that field shows "Mixed"); "equalizer" is
     /// "music" with the Equalizer window open (its changes go to the run's temp settings only); "mini" is "music" with a
     /// song of the library copy playing muted (only read, never written) and the mini player shown instead of the window.
+    /// "porthole" plays a song muted like "mini", with the big porthole open and the small one in Now Playing.
     /// "checkup" opens the Library Checkup on the library copy, "checkup-made-up" on a few made-up songs with something wrong (<see cref="CheckupSongs"/>).
     /// Every practice mode starts in the full window, whatever the real settings say (the switch is saved to the temp ones only).</summary>
-    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-overview", "ipod-overview-open", "ipod-unsupported", "ipod-contents", "ipod-backups", "ipod-restore", "music", "recent", "artists", "albums", "genres", "audiobooks", "podcasts", "cd", "cd-play", "cd-import", "cd-cover", "about", "get-info", "equalizer", "mini", "checkup", "checkup-made-up"];
+    public static readonly string[] Modes = ["ipod", "ipod-review", "ipod-sync", "ipod-selected", "ipod-overview", "ipod-overview-open", "ipod-unsupported", "ipod-contents", "ipod-backups", "ipod-restore", "music", "recent", "artists", "albums", "genres", "audiobooks", "podcasts", "cd", "cd-play", "cd-import", "cd-cover", "about", "get-info", "equalizer", "mini", "checkup", "checkup-made-up", "porthole"];
 
     /// <summary>The practice CD's converter: the usual one, else the copy in the project's tools\ffmpeg (build.cmd puts
     /// it beside the app, a Debug build doesn't). Null when neither is there: Import is then off with its reason.</summary>

@@ -79,7 +79,12 @@
                 <MenuItem Header="Column _Browser" Command="{Binding ShowBrowserCommand}" IsChecked="{Binding ShowBrowser, Mode=OneWay}" InputGestureText="Ctrl+2" />
                 <Separator />
                 <MenuItem Header="_Up Next" Command="{Binding ToggleUpNextCommand}" IsChecked="{Binding ShowUpNext, Mode=OneWay}" InputGestureText="Ctrl+U" />
-                <MenuItem Header="_Visualizer in Now Playing" Command="{Binding ToggleVisualizerCommand}" IsChecked="{Binding ShowVisualizer, Mode=OneWay}" />
+                <MenuItem Header="P_orthole" Command="{Binding TogglePortholeCommand}" IsChecked="{Binding IsPortholeOpen, Mode=OneWay}" />
+                <MenuItem Header="Now Playing Sho_ws">
+                    <MenuItem Header="_Bars" Command="{Binding SetSpotCommand}" CommandParameter="Bars" IsChecked="{Binding SpotIsBars, Mode=OneWay}" />
+                    <MenuItem Header="_Porthole" Command="{Binding SetSpotCommand}" CommandParameter="Porthole" IsChecked="{Binding SpotIsPorthole, Mode=OneWay}" />
+                    <MenuItem Header="_Audio Format" Command="{Binding SetSpotCommand}" CommandParameter="Format" IsChecked="{Binding SpotIsFormat, Mode=OneWay}" />
+                </MenuItem>
                 <MenuItem Header="Show Current _Song" Command="{Binding FocusNowPlayingCommand}" InputGestureText="Ctrl+L" IsEnabled="{Binding HasNowPlaying}" />
                 <Separator />
                 <MenuItem Header="_Dark Mode" Command="{Binding ToggleThemeCommand}" IsChecked="{Binding IsDarkTheme, Mode=OneWay}" />
@@ -305,16 +310,26 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <!-- Click to switch between the visualizer and the song's audio format. -->
-                            <Border Width="70" Height="40" VerticalAlignment="Center" Background="Transparent" Cursor="Hand"
-                                    ToolTip="Click to switch between the visualizer and the audio format">
+                            <!-- The bars, the small porthole or the song's audio format (Spot): a click switches or opens the big porthole. -->
+                            <Border Width="70" Height="54" VerticalAlignment="Center" Background="Transparent" Cursor="Hand"
+                                    ToolTip="{Binding SpotToolTip}">
+                                <Border.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="_Bars" Command="{Binding SetSpotCommand}" CommandParameter="Bars" IsChecked="{Binding SpotIsBars, Mode=OneWay}" />
+                                        <MenuItem Header="_Porthole" Command="{Binding SetSpotCommand}" CommandParameter="Porthole" IsChecked="{Binding SpotIsPorthole, Mode=OneWay}" />
+                                        <MenuItem Header="_Audio Format" Command="{Binding SetSpotCommand}" CommandParameter="Format" IsChecked="{Binding SpotIsFormat, Mode=OneWay}" />
+                                    </ContextMenu>
+                                </Border.ContextMenu>
                                 <Border.InputBindings>
-                                    <MouseBinding Gesture="LeftClick" Command="{Binding ToggleVisualizerCommand}" />
+                                    <MouseBinding Gesture="LeftClick" Command="{Binding ClickSpotCommand}" />
                                 </Border.InputBindings>
                                 <Grid>
                                     <c:Visualizer Height="32" VerticalAlignment="Center" Player="{Binding Player}" BarBrush="{DynamicResource LcdInk}" BarCount="14"
-                                                  Visibility="{Binding ShowVisualizer, Converter={StaticResource BoolToVis}}" />
-                                    <StackPanel VerticalAlignment="Center" Visibility="{Binding ShowVisualizer, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                                                  Visibility="{Binding SpotIsBars, Converter={StaticResource BoolToVis}}" />
+                                    <c:Porthole Height="54" Width="54" BarCount="{x:Static svc:PortholeLayout.SmallBars}" Visibility="{Binding SpotIsPorthole, Converter={StaticResource BoolToVis}}" Player="{Binding Player}" IsPlaying="{Binding IsPlaying}"
+                                                Rim="{DynamicResource PortholeRim}" Lip="{DynamicResource PortholeLip}" Edge="{DynamicResource PortholeEdge}" Rivet="{DynamicResource PortholeRivet}"
+                                                RivetEdge="{DynamicResource PortholeRivetEdge}" Glass="{DynamicResource PortholeGlass}" Bars="{DynamicResource PortholeBars}" Shine="{DynamicResource PortholeShine}" />
+                                    <StackPanel VerticalAlignment="Center" Visibility="{Binding SpotIsFormat, Converter={StaticResource BoolToVis}}">
                                         <TextBlock Text="{Binding NowFormatName}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource LcdText}" HorizontalAlignment="Center" />
                                         <TextBlock Text="{Binding NowFormatDetail}" FontSize="10" Foreground="{DynamicResource LcdSubtext}" HorizontalAlignment="Center"
                                                    TextTrimming="CharacterEllipsis" Typography.NumeralAlignment="Tabular" />
@@ -437,7 +452,8 @@
             <Border Background="{DynamicResource SidebarBackground}">
                 <!-- Not focusable: a click in an empty part of the sidebar (e.g. just beside the divider) would otherwise
                      focus this scroll area and draw a dashed box around the whole sidebar. -->
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" FocusVisualStyle="{x:Null}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" FocusVisualStyle="{x:Null}"
+                              PreviewMouseLeftButtonUp="OnSidebarClick">
                     <StackPanel Margin="10,0,10,16">
                         <TextBlock Text="LIBRARY" Style="{StaticResource SectionHeader}" />
                         <ListBox Style="{StaticResource SidebarList}" ItemsSource="{Binding LibrarySources}" SelectedItem="{Binding SelectedSource, Converter={StaticResource SourceForList}, ConverterParameter=Library}">
@@ -794,6 +810,22 @@
                        Focusable="False" FocusVisualStyle="{x:Null}"
                        Visibility="{Binding ShowBrowser, Converter={StaticResource BoolToVis}}"
                        DragStarted="OnSplitterDragStarted" DragDelta="OnSplitterDragDelta" PreviewMouseLeftButtonDown="OnSplitterMouseDown" />
+
+                <!-- View ▸ Porthole: over the whole page, whichever it is, and its dividers (they have a ZIndex). -->
+                <Grid x:Name="PortholePage" Grid.RowSpan="2" Panel.ZIndex="20" Background="{DynamicResource ContentBackground}" Focusable="True" FocusVisualStyle="{x:Null}"
+                      AutomationProperties.Name="Porthole" Visibility="{Binding IsPortholeOpen, Converter={StaticResource BoolToVis}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <c:Porthole IsBig="True" Margin="28,28,28,0" BarCount="{x:Static svc:PortholeLayout.BigBars}" Player="{Binding Player}" IsPlaying="{Binding IsPlaying}"
+                                Rim="{DynamicResource PortholeRim}" Lip="{DynamicResource PortholeLip}" Edge="{DynamicResource PortholeEdge}" Rivet="{DynamicResource PortholeRivet}"
+                                RivetEdge="{DynamicResource PortholeRivetEdge}" Glass="{DynamicResource PortholeGlass}" Bars="{DynamicResource PortholeBars}" Shine="{DynamicResource PortholeShine}" />
+                    <StackPanel Grid.Row="1" Margin="28,18,28,26">
+                        <TextBlock Text="{Binding PortholeTitle}" FontSize="22" FontWeight="SemiBold" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding PortholeArtist}" FontSize="15" Foreground="{DynamicResource TextMuted}" TextAlignment="Center" TextTrimming="CharacterEllipsis" MinHeight="20" Margin="0,3,0,0" />
+                    </StackPanel>
+                </Grid>
             </Grid>
 
             <!-- Up Next (its left-hand line is drawn by the divider) -->

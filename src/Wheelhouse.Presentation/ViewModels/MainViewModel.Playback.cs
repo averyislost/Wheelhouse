@@ -47,19 +47,6 @@ public sealed partial class MainViewModel
         return t.Bitrate > 0 ? $"{t.Bitrate} kbps" : khz;
     }
 
-    /// <summary>Visualizer or audio-format readout in the Now Playing display (click toggles).</summary>
-    public bool ShowVisualizer
-    {
-        get => _settings.ShowVisualizer;
-        set
-        {
-            if (_settings.ShowVisualizer == value) return;
-            _settings.ShowVisualizer = value;
-            OnPropertyChanged();
-            SaveSettings();
-        }
-    }
-
     /// <summary>View ▸ Smooth Scrolling: the mouse wheel glides (the App's <c>SmoothScrolling</c> follows this).</summary>
     public bool SmoothScrolling
     {
@@ -521,6 +508,8 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(NowTitle));
         OnPropertyChanged(nameof(NowSubtitle));
         OnPropertyChanged(nameof(NowFormatName));
+        OnPropertyChanged(nameof(PortholeTitle));
+        OnPropertyChanged(nameof(PortholeArtist));
         OnPropertyChanged(nameof(NowFormatDetail));
         OnPropertyChanged(nameof(NowArtworkPath));
         OnPropertyChanged(nameof(NowArtworkPicture));

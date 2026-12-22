@@ -173,4 +173,32 @@
     <!-- Under the cover in Now Playing and the mini player: Cover Flow's shadow, made small -->
     <DropShadowEffect x:Key="LcdCoverShadow" BlurRadius="7" ShadowDepth="2" Direction="270" Opacity="0.7" Color="Black" />
     <Color x:Key="LcdShadowColor">#000000</Color>
+
+    <!-- The porthole visualizer: metal like Wheelhouse's icon, the same in both themes. App.ApplyAccent paints the glass and the bars
+         (PortholeColors); here they are Blue's. -->
+    <LinearGradientBrush x:Key="PortholeRim" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Offset="0" Color="#FFFFFF" />
+        <GradientStop Offset="0.45" Color="#C6D1DE" />
+        <GradientStop Offset="1" Color="#5F6E82" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="PortholeLip" StartPoint="1,1" EndPoint="0,0">
+        <GradientStop Offset="0" Color="#FFFFFF" />
+        <GradientStop Offset="0.5" Color="#B5C2D2" />
+        <GradientStop Offset="1" Color="#5F6E82" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="PortholeEdge" Color="#44515F" />
+    <SolidColorBrush x:Key="PortholeRivet" Color="#56657A" />
+    <SolidColorBrush x:Key="PortholeRivetEdge" Color="#FFFFFF" />
+    <LinearGradientBrush x:Key="PortholeShine" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#4DFFFFFF" />
+        <GradientStop Offset="1" Color="#0AFFFFFF" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="PortholeGlass" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#153975" />
+        <GradientStop Offset="1" Color="#0B182E" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="PortholeBars" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Offset="0" Color="#C7DCFB" />
+        <GradientStop Offset="1" Color="#74A7F4" />
+    </LinearGradientBrush>
 </ResourceDictionary>

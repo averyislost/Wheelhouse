@@ -79,7 +79,7 @@ public sealed partial class MainViewModel
     private bool _wasTilePage;
 
     /// <summary>Library songs can be selected here: in the song list or in a page's open album.</summary>
-    public bool ShowsSongs => ShowSongList || IsTilePage;
+    public bool ShowsSongs => (ShowSongList || IsTilePage) && !IsPortholeOpen;
 
     /// <summary>A drag of an album's, artist's or genre's songs.</summary>
     public static SongDrag DragTile(LibraryTile tile) => new(SongDragOrigin.Album, tile.Songs().Select(s => s.Id).ToList());
