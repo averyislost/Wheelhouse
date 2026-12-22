@@ -118,9 +118,9 @@ internal static class CdLookupTests
             t.True("musicbrainz: release, release-group, artist and recording ids",
                 c.ReleaseId == Guid1 && c.ReleaseGroupId == "rg-" + Guid1 && c.AlbumArtistId == "a1" && c.Tracks[0].RecordingId == "r1-0000"
                 && c.Tracks[0].ArtistId == "a1" && c.DiscId == ExampleId);
-            t.True("musicbrainz: the user agent is Wheelhouse/<version> (personal music player)",
-                System.Text.RegularExpressions.Regex.IsMatch(http.Requests[0].UserAgent, @"^Wheelhouse/\d+(\.\d+)* \(personal music player\)$"), http.Requests[0].UserAgent);
-            t.True("musicbrainz: … with no email or other contact details", !http.Requests[0].UserAgent.Contains('@') && !http.Requests[0].UserAgent.Contains("mailto")
+            t.True("musicbrainz: the user agent is Wheelhouse/<version> (the project's page)",
+                System.Text.RegularExpressions.Regex.IsMatch(http.Requests[0].UserAgent, @"^Wheelhouse/\d+(\.\d+)* \(https://github\.com/averyislost/Wheelhouse\)$"), http.Requests[0].UserAgent);
+            t.True("musicbrainz: … with no email address", !http.Requests[0].UserAgent.Contains('@') && !http.Requests[0].UserAgent.Contains("mailto")
                 && !http.Requests[0].HasCookie);
         }
 
@@ -360,7 +360,7 @@ internal static class CdLookupTests
             t.Equal("look up cover: every edition that has a cover, named", (true, both), Ask(new("The \"Band\"", "It's \\ Awful")));
             t.Equal("look up cover: the question is the artist and album, quoted", "https://musicbrainz.org/ws/2/release-group?query=releasegroup:\"It's \\\\ Awful\" AND artist:\"The \\\"Band\\\"\"&fmt=json&limit=10", Uri.UnescapeDataString(http.Requests[0].Url));
             t.True("look up cover: an edition without a cover isn't asked for", !http.Requests.Any(r => r.Url.Contains(e1)));
-            t.True("look up cover: same user agent", http.Requests.All(r => r.UserAgent.EndsWith("(personal music player)", StringComparison.Ordinal)));
+            t.True("look up cover: same user agent", http.Requests.All(r => r.UserAgent.EndsWith("(https://github.com/averyislost/Wheelhouse)", StringComparison.Ordinal)));
             t.Equal("look up cover: an album known already comes first, and only once", (true, both), Ask(new("", "Awful", g1)));
             t.True("look up cover: … without an artist only the album is asked for", http.Requests[0].Url.Contains("release-group=" + g1) && http.Requests.Count(r => r.Url.Contains("release-group=" + g1)) == 1 && !http.Requests.Any(r => r.Url.Contains("artist")));
             t.Equal("look up cover: no album's name → the known one only", (true, both), Ask(new("The Band", "", g1)));
@@ -386,7 +386,7 @@ internal static class CdLookupTests
             var cover = art.FrontCoverAsync(Guid1, CancellationToken.None).GetAwaiter().GetResult();
             t.Equal("cover: the front-500 request", $"https://coverartarchive.org/release/{Guid1}/front-500", http.Requests.Single().Url);
             t.True("cover: the picture's bytes", cover is not null && cover.SequenceEqual(jpeg));
-            t.True("cover: same user agent", http.Requests[0].UserAgent.StartsWith("Wheelhouse/", StringComparison.Ordinal) && http.Requests[0].UserAgent.EndsWith("(personal music player)", StringComparison.Ordinal));
+            t.True("cover: same user agent", http.Requests[0].UserAgent.StartsWith("Wheelhouse/", StringComparison.Ordinal) && http.Requests[0].UserAgent.EndsWith("(https://github.com/averyislost/Wheelhouse)", StringComparison.Ordinal));
             t.True("cover: not a release id → nothing asked", art.FrontCoverAsync("../x?y", CancellationToken.None).GetAwaiter().GetResult() is null && http.Requests.Count == 1);
             http.Respond = (_, _) => Task.FromResult(FakeHttp.Bytes([(byte)'<', (byte)'h', (byte)'t']));
             t.True("cover: something that isn't a picture → no cover", art.FrontCoverAsync(Guid1, CancellationToken.None).GetAwaiter().GetResult() is null);
@@ -411,7 +411,7 @@ internal static class CdLookupTests
             var r = Ask();
             t.Equal("ctdb: only the table of contents is sent", DiscIds.CtdbUrl(CdTests.RealDisc), http.Requests.Single().Url);
             t.Equal("ctdb: 404 → not in the database", CtdbLookupStatus.NotInDatabase, r.Status);
-            t.True("ctdb: same user agent", http.Requests[0].UserAgent.EndsWith("(personal music player)", StringComparison.Ordinal));
+            t.True("ctdb: same user agent", http.Requests[0].UserAgent.EndsWith("(https://github.com/averyislost/Wheelhouse)", StringComparison.Ordinal));
 
             http.Respond = (_, _) => Task.FromResult(Xml(CdTests.RealAnswer));
             t.True("ctdb: the answer's entries", Ask() is { Status: CtdbLookupStatus.Found, Response.Entries: [{ Confidence: 8 }, { Confidence: 1 }] });

@@ -94,7 +94,7 @@ public static class PodcastTests
         var found = await client.SearchAsync(" one & two ", default);
         t.True("search: shows with a feed, once each", found.Count == 1 && found[0] is { Title: "One", Author: "Ann", EpisodeCount: 12, Genre: "News", Feed: "https://a.test/1" });
         t.True("search: only the words are sent", http.Requests.Single() is var r && r.Url == "https://itunes.apple.com/search?media=podcast&limit=50&term=one%20%26%20two" && !r.HasCookie
-            && System.Text.RegularExpressions.Regex.IsMatch(r.UserAgent, @"^Wheelhouse/[\d.]+ \(personal music player\)$"));
+            && System.Text.RegularExpressions.Regex.IsMatch(r.UserAgent, @"^Wheelhouse/[\d.]+ \(https://github\.com/averyislost/Wheelhouse\)$"));
 
         async Task<string> Fails(Func<Task> work)
         {

@@ -965,7 +965,7 @@ internal static class CdPageTests
         services.Releases.LookupAsync(rig.Drive.Toc, CancellationToken.None).GetAwaiter().GetResult();
         var agents = http.Requests.Select(x => x.UserAgent).Distinct().ToList();
         t.True("services: every look-up goes through the one handler, with the generic User-Agent", http.Requests.Any(x => x.Url.Contains("coverartarchive")) && http.Requests.Any(x => x.Url.Contains("musicbrainz"))
-            && agents.Count == 1 && agents[0].EndsWith("(personal music player)") && http.Requests.All(x => !x.HasCookie), string.Join(", ", agents));
+            && agents.Count == 1 && agents[0].EndsWith("(https://github.com/averyislost/Wheelhouse)") && http.Requests.All(x => !x.HasCookie), string.Join(", ", agents));
         services.Dispose();
         services.Dispose();
     }

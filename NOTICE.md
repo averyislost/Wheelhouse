@@ -37,7 +37,8 @@ The iTunesDB test fixtures in `tests/Wheelhouse.SelfTest/Fixtures/iTunesDB` are 
 
 When an audio CD is put in, Wheelhouse looks it up with numbers worked out from its table of contents, and asks
 for the cover with the ids MusicBrainz answered. Only if you use "Look Up Cover…" (right-click on the cover) or "Look Up Album Art…" (right-click on an album in
-the library) are the artist and album in that window sent to MusicBrainz too. Nothing else is sent (no account, no drive serial). None of these services' code is part of Wheelhouse.
+the library) are the artist and album in that window sent to MusicBrainz too. Nothing else is sent (no account, no drive serial).
+Every request names the app, its version and its page (<https://github.com/averyislost/Wheelhouse>), never the person using it. None of these services' code is part of Wheelhouse.
 
 Artists shows album art. Only when you right-click an artist and use "Choose Artist Photo…" does Wheelhouse look for photos. It
 sends the artist's name and up to three of their album titles to MusicBrainz, then ids, file names and category names to Wikidata

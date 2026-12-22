@@ -19,6 +19,9 @@ public sealed class LookupOptions
     /// <summary>The version in the User-Agent; the app's own by default.</summary>
     public string Version { get; init; } = AppVersion;
 
+    /// <summary>Wheelhouse's own page: where a service can reach the people behind the app. MusicBrainz asks every app for one.</summary>
+    public const string ProjectPage = "https://github.com/averyislost/Wheelhouse";
+
     public static string AppVersion => typeof(LookupOptions).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
 }
 
@@ -33,8 +36,8 @@ internal sealed record LookupResponse(HttpStatusCode? Status, byte[]? Body, Time
 }
 
 /// <summary>
-/// The one way the look-ups reach the network: GET only, the User-Agent <c>Wheelhouse/&lt;version&gt; (personal music
-/// player)</c> and nothing else that identifies anyone (no email, no cookies), requests spaced at least
+/// The one way the look-ups reach the network: GET only, the User-Agent <c>Wheelhouse/&lt;version&gt; (the
+/// project's page)</c> and nothing about the person using it (no email, no cookies), requests spaced at least
 /// <see cref="LookupOptions.Spacing"/> apart, a timeout per request, and answers capped at 16 MB. A busy
 /// service is asked again a few times. Network trouble is
 /// an <see cref="LookupResponse.Offline"/> response; only the caller's own cancel throws.
@@ -54,7 +57,7 @@ internal sealed class LookupHttp : IDisposable
         _client = new HttpClient(handler, disposeHandler: false) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
     }
 
-    public string UserAgent => $"Wheelhouse/{_options.Version} (personal music player)";
+    public string UserAgent => $"Wheelhouse/{_options.Version} ({LookupOptions.ProjectPage})";
 
     public async Task<LookupResponse> GetAsync(string url, string? accept, CancellationToken ct)
     {

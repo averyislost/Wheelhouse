@@ -34,7 +34,7 @@ public sealed partial class WikimediaClient(HttpMessageHandler handler, LookupOp
     /// <summary>The pictures themselves come from servers made for many requests.</summary>
     private readonly LookupHttp _pictures = new(handler, ForPictures(options ?? new LookupOptions()));
 
-    /// <summary>Wikimedia answers 10 questions a minute from an app that gives no contact address (ours gives none), and then says
+    /// <summary>Wikimedia answers 10 questions a minute from an app that gives no contact address (ours gives its project page; it may allow more now), and then says
     /// how long to wait, up to a minute. A search takes 3 to 5, so that is rare; then it waits as long as it says.</summary>
     private static LookupOptions ForQuestions(LookupOptions o) => new()
     {
